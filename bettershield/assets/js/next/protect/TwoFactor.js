@@ -40,6 +40,7 @@ import Codes from './Codes';
 import Passkeys from './Passkeys';
 import PeoplePicker from './PeoplePicker';
 import SafeMode from './SafeMode';
+import { listOf } from '../../setup/format';
 
 
 /**
@@ -772,11 +773,21 @@ function RolePolicy() {
 								layout="default"
 								title={ __( 'A two-factor rule is waiting to come over', 'bettershield' ) }
 								desc={ [
-									sprintf(
-										/* translators: %s: role names, e.g. "Administrator, Editor". */
-										__( 'Two-factor required for %s, from the plugin you switched from.', 'bettershield' ),
-										held.roles.map( ( slug ) => ( ( saved.available_roles || [] ).find( ( role ) => role.slug === slug ) || {} ).label || slug ).join( ', ' )
-									),
+									// Named, with its wait: the plugin is often still on (#3116).
+									( held.waits_for || [] ).length
+										? sprintf(
+												/* translators: 1: role names, e.g. "Administrator and Editor", 2: number of days, 3: one or more plugin names. */
+												_n( 'Two-factor required for %1$s within %2$d day, from %3$s.', 'Two-factor required for %1$s within %2$d days, from %3$s.', Number( held.grace_days ) || 0, 'bettershield' ),
+												listOf( held.roles.map( ( slug ) => ( ( saved.available_roles || [] ).find( ( role ) => role.slug === slug ) || {} ).label || slug ) ),
+												Number( held.grace_days ) || 0,
+												listOf( held.waits_for )
+										  )
+										: sprintf(
+												/* translators: 1: role names, e.g. "Administrator and Editor", 2: number of days. */
+												_n( 'Two-factor required for %1$s within %2$d day, from the plugin you switched from.', 'Two-factor required for %1$s within %2$d days, from the plugin you switched from.', Number( held.grace_days ) || 0, 'bettershield' ),
+												listOf( held.roles.map( ( slug ) => ( ( saved.available_roles || [] ).find( ( role ) => role.slug === slug ) || {} ).label || slug ) ),
+												Number( held.grace_days ) || 0
+										  ),
 									/*
 									 * What it still waits for, each said once: the
 									 * plugin it came from, which asks for its own

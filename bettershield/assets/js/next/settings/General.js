@@ -1807,7 +1807,10 @@ export function SettingsTransfer() {
 											importSettings( document_, true, afterApply( ( result ) => setPlan( result ) ) )
 										}
 									>
-										{ plan.changes === 0 && nothingRead( plan )
+										{ plan.changes === 0 && nothingRead( plan ) && source
+											? // Another plugin's settings were read; they could not be used (#3119).
+											  __( 'Nothing Here Can Be Brought Over', 'bettershield' )
+											: plan.changes === 0 && nothingRead( plan )
 											? __( 'Nothing in This File Could Be Read', 'bettershield' )
 											: plan.changes === 0
 											? __( 'Nothing to Change', 'bettershield' )

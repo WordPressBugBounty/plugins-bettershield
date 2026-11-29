@@ -77,6 +77,13 @@ final class LoginController {
 								// them is made.
 								'also_limiting'     => \BetterShield\Onboarding\Coexistence::doing( 'login_limits' ),
 								'coexistence_url'   => \BetterShield\Onboarding\QuickSetup::url(),
+								/*
+								 * Once this plugin is chosen for the job, what is
+								 * left is switching the other one off, not
+								 * choosing again (#3116).
+								 */
+								'limits_chosen'     => 'bettershield' === \BetterShield\Onboarding\Coexistence::choice_of( 'login_limits', \BetterShield\Onboarding\QuickSetup::state()['coexistence_saved'] ? \BetterShield\Onboarding\QuickSetup::state()['coexistence'] : array() ),
+								'plugins_url'       => is_multisite() && is_network_admin() ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ),
 							)
 						);
 					},

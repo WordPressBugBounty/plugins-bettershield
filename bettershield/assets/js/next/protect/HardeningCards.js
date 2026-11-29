@@ -15,8 +15,27 @@ import Alert from '../ui/Alert';
 import Badge from '../ui/Badge';
 import { SettingsCard } from '../ui/Setting';
 import Skeleton, { CardBone } from '../ui/Skeleton';
+import SectionNav from '../ui/SectionNav';
 import { EmptyState, Resource } from '../ui/States';
 import HardeningRow from './HardeningRow';
+
+/**
+ * Each group's name in the row of section links: the card's own title is
+ * too long to sit four across (#3121).
+ *
+ * @return {Object<string, string>} By group key.
+ */
+function shortNames() {
+	return {
+		accounts: __( 'Roles', 'bettershield' ),
+		exposure: __( 'Site details', 'bettershield' ),
+		execution: __( 'Code', 'bettershield' ),
+		browser: __( 'HTTPS', 'bettershield' ),
+	};
+}
+
+/** The id of a group's card heading, for the section links to reach. */
+const groupId = ( key ) => `bs-ds-hgroup-${ key }`;
 
 /** Each group's tile, by its key in the registry. */
 const GROUP_ICONS = {
@@ -102,8 +121,9 @@ export function HardeningCardsBone( { cards = [ 3 ] } ) {
  * @param {string} props.empty   What to say when the screen has no items; nothing is drawn without it.
  * @param {Array}  props.loading How many rows each card's stand-in holds.
  * @param {string} props.undoNote What is said once above the cards about undo, while something is on.
+ * @param {string} props.sections The name of the row of links to the cards, held under the admin bar; none without it.
  */
-export default function HardeningCards( { screen, empty = '', loading = [ 3 ], undoNote = '' } ) {
+export default function HardeningCards( { screen, empty = '', loading = [ 3 ], undoNote = '', sections = '' } ) {
 	const { resource, reload } = useResource( 'hardening' );
 
 	return (
@@ -124,8 +144,13 @@ export default function HardeningCards( { screen, empty = '', loading = [ 3 ], u
 				// on (#2606); an item undo can't fully reach still says so.
 				const undoable = shown.some( ( [ , , list ] ) => list.some( ( item ) => item.active && false !== item.reversible ) );
 
+				const names = shortNames();
+
 				return (
 					<>
+						{ sections ? (
+							<SectionNav label={ sections } sections={ shown.map( ( [ key, group ] ) => ( { id: groupId( key ), label: names[ key ] || group.title } ) ) } />
+						) : null }
 						{ undoable ? <p className="bs-ds-hcards__note">{ undoNote || __( 'Every protection here can be undone.', 'bettershield' ) }</p> : null }
 						{ /* Said for the rows the chip marks, rather than in the words
 						     each row would use on its own (#2821). */ }
@@ -142,7 +167,7 @@ export default function HardeningCards( { screen, empty = '', loading = [ 3 ], u
 							/>
 						) : null }
 						{ shown.map( ( [ key, group, list ] ) => (
-							<SettingsCard key={ key } icon={ GROUP_ICONS[ key ] || 'shield' } title={ group.title } trailing={ <Badge>{ itemsOn( list ) }</Badge> }>
+							<SettingsCard key={ key } id={ groupId( key ) } icon={ GROUP_ICONS[ key ] || 'shield' } title={ group.title } trailing={ <Badge>{ itemsOn( list ) }</Badge> }>
 								{ list.map( ( item ) => (
 									<HardeningRow key={ item.id } item={ item } sharedNote={ note } />
 								) ) }

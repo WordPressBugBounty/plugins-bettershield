@@ -636,11 +636,59 @@ final class QuickSetup {
 			self::bring_held_rule( $rule );
 		}
 
-		if ( array() === $keys ) {
+		if ( array() !== $keys ) {
+			self::bring_held_address( $keys );
+		}
+	}
+
+	/**
+	 * Bring over the sign-in address held for the way back in, and mark the
+	 * plugins it came from for the setup to switch off.
+	 *
+	 * @param string[] $keys The held sources, by key.
+	 */
+	private static function bring_held_address( array $keys ): void {
+		/*
+		 * Only from a plugin that is still on: the address is read from its
+		 * settings, and one switched off has nothing to bring. Its key stays
+		 * held, so switching it back on brings the address once the way back
+		 * in exists, rather than the hold being cleared with nothing moved.
+		 */
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		/*
+		 * The owner set an address of their own since: the hold is over.
+		 * Brought over, the held address replaced the one they chose, which
+		 * then led to a missing page (#3120).
+		 */
+		if ( \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) ) {
+			self::save( array( 'held_import' => array() ) );
+
 			return;
 		}
 
-		$done = Coexistence::import_held( $keys );
+		$ready = array_values(
+			array_filter(
+				$keys,
+				static function ( string $key ): bool {
+					foreach ( \BetterShield\Operator\Migrate::files_of( $key ) as $file ) {
+						if ( is_plugin_active( $file ) ) {
+							return true;
+						}
+					}
+
+					return false;
+				}
+			)
+		);
+
+		if ( array() === $ready ) {
+			return;
+		}
+
+		$done = Coexistence::import_held( $ready );
 
 		if ( is_wp_error( $done ) ) {
 			return;
@@ -659,7 +707,7 @@ final class QuickSetup {
 
 		self::save(
 			array(
-				'held_import' => array(),
+				'held_import' => array_values( array_diff( $keys, $ready ) ),
 				'switch_off'  => array_values( array_unique( $off ) ),
 				'imported'    => array_map(
 					static fn( string $name, int $count ): array => array(
@@ -674,37 +722,63 @@ final class QuickSetup {
 	}
 
 	/**
+	 * The held sign-in address, brought over on its own once the way back in
+	 * exists, as the held rule is (bring_held_rule_if_ready()): a recovery
+	 * link set up after the setup's end would otherwise leave it with the
+	 * other plugin for good. Read only while that plugin is on.
+	 */
+	public static function bring_held_address_if_ready(): void {
+		if ( ! current_user_can( \BetterShield\Capabilities::MANAGE ) ) {
+			return;
+		}
+
+		$keys = self::state()['held_import'];
+
+		if ( array() === $keys || ! self::is_done() || null !== Preflight::failure() ) {
+			return;
+		}
+
+		self::bring_held_address( $keys );
+	}
+
+	/**
 	 * Bring over the rule for who must use two-factor that Coexistence held,
 	 * added to this site's own as the import adds it (#2984), while
-	 * two-factor is still BetterShield's. Forgotten once applied, or once
-	 * two-factor went to another plugin.
+	 * two-factor is BetterShield's. Forgotten once applied.
+	 *
+	 * While two-factor is kept with another plugin it stays held: forgotten
+	 * then, the rule was gone without a word once that plugin was switched
+	 * off, and a later Migrate had nothing to bring (#3117). Handed back to
+	 * BetterShield, it is brought over as before.
 	 *
 	 * @param array{roles: string[], grace_days: int} $rule
 	 */
 	private static function bring_held_rule( array $rule ): void {
-		if ( 'bettershield' === Coexistence::choice_of( 'two_factor', self::state()['coexistence'] ) ) {
-			$result = SettingsDocument::apply(
-				array(
-					'format'            => SettingsDocument::FORMAT,
-					'version'           => SettingsDocument::VERSION,
-					// Added to the site's requirement as it stands now, which may
-					// have changed since the rule was held (#2984).
-					'two_factor_policy' => \BetterShield\Operator\Migrate::added_to_current( $rule ),
-				),
-				false,
-				'dashboard'
-			);
-
-			if ( is_wp_error( $result ) ) {
-				return;
-			}
-
-			Writer::instance()->record(
-				'two_factor_rule_imported',
-				Writer::SEVERITY_MEDIUM,
-				array( 'context' => array( 'roles' => $rule['roles'], 'grace_days' => $rule['grace_days'] ) )
-			);
+		if ( 'bettershield' !== Coexistence::choice_of( 'two_factor', self::state()['coexistence'] ) ) {
+			return;
 		}
+
+		$result = SettingsDocument::apply(
+			array(
+				'format'            => SettingsDocument::FORMAT,
+				'version'           => SettingsDocument::VERSION,
+				// Added to the site's requirement as it stands now, which may
+				// have changed since the rule was held (#2984).
+				'two_factor_policy' => \BetterShield\Operator\Migrate::added_to_current( $rule ),
+			),
+			false,
+			'dashboard'
+		);
+
+		if ( is_wp_error( $result ) ) {
+			return;
+		}
+
+		Writer::instance()->record(
+			'two_factor_rule_imported',
+			Writer::SEVERITY_MEDIUM,
+			array( 'context' => array( 'roles' => $rule['roles'], 'grace_days' => $rule['grace_days'] ) )
+		);
 
 		self::save( array( 'held_rule' => null ) );
 	}
@@ -1913,14 +1987,25 @@ final class QuickSetup {
 	 * whatever this site's own list says, and its window is the shorter of
 	 * the two — so the setup says what will happen at the next sign-in.
 	 *
-	 * @return array{required: bool, by_network: bool, grace_days: int}
+	 * @return array{required: bool, by_network: bool, grace_days: int, roles: string[]}
 	 */
 	private static function admin_requirement(): array {
 		$policy = TwoFactorPolicy::instance()->settings();
 		$roles  = NetworkPolicies::effective_two_factor_roles( $policy['roles'] );
+		$names  = wp_roles()->roles;
 
 		return array(
 			'required'   => in_array( 'administrator', $roles, true ),
+			/*
+			 * Every role it is required of, by the name the site shows: the
+			 * summary said "administrators" with Editor required too (#3118).
+			 */
+			'roles'      => array_values(
+				array_map(
+					static fn( string $role ): string => isset( $names[ $role ]['name'] ) ? translate_user_role( (string) $names[ $role ]['name'] ) : $role,
+					$roles
+				)
+			),
 			'by_network' => in_array( 'administrator', NetworkPolicies::two_factor()['roles'], true ),
 			// A policy that names nobody has no window anybody chose: this is
 			// the one requiring it here would start.
@@ -2001,7 +2086,11 @@ final class QuickSetup {
 				'handled_by' => Coexistence::two_factor_elsewhere( $state['coexistence'] ),
 				'required'   => $require['required'],
 				'grace_days' => $require['grace_days'],
+				'roles'      => $require['roles'],
 			),
+			// Whether a custom sign-in address answers now, brought over or set:
+			// the summary said it was left off while it was live (#3118).
+			'address_on'  => \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ),
 			'fixes'       => array(
 				'on'      => count( array_filter( $fixes, static fn( array $fix ): bool => (bool) $fix['on'] ) ),
 				'total'   => count( $fixes ),

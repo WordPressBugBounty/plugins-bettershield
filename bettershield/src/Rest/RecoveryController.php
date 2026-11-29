@@ -172,8 +172,13 @@ final class RecoveryController {
 				},
 				// Ending safe mode slams the recovery window shut — the state
 				// an owner is in because they were locked out. Only a person
-				// at a browser may do that, same as every other weakening act.
-				'permission_callback' => $interactive_manage,
+				// at a browser may do that. It puts every protection back, so
+				// the password is not asked again: that gate is for taking a
+				// protection away, and asking here told the owner that ending
+				// the pause "removes a protection".
+				'permission_callback' => static function () {
+					return Permissions::interactive_manage_if( false );
+				},
 			)
 		);
 

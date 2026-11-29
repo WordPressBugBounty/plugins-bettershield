@@ -33,6 +33,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { activityAreas, cameFromAlert, incidentUrl, linkedLogFilters, linkedSearch, NAVIGATED, writeNarrowing } from '../../nav';
 import { logQuery } from '../../rest';
+import { formatCount } from '../../ui/count';
 import { download } from '../../ui/download';
 import { revealWhenPlaced } from '../../ui/revealWhenPlaced';
 import { reviewToken } from '../data/observed';
@@ -115,7 +116,7 @@ const COLUMNS = () => [
  * @param {Function} props.onReview   Opens this row's review, or closes it with null.
  * @param {boolean}  props.network    The row is on the network's log, which names its site.
  */
-function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false, onReview, network = false } ) {
+function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false, onReview, network = false, more = null } ) {
 	const toggle = useRef( null );
 	const details = summarize( event );
 	const who = actorOf( event );
@@ -140,7 +141,7 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 	// number with nothing to follow (#2242). The network's log names a row
 	// of another site, whose incidents are on that site's own screen.
 	const incident = ! network && 'incident' === event.object_type && /^[1-9][0-9]*$/.test( String( event.object_id || '' ) ) ? Number( event.object_id ) : 0;
-	const actions = ( onNarrow && ( person || place ) ) || incident > 0 || null !== token;
+	const actions = ( onNarrow && ( person || place ) ) || incident > 0 || null !== token || null !== more;
 
 	return (
 		<>
@@ -149,7 +150,7 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 					<span className="bs-ds-event__what">
 						<Icon name={ eventIcon( event ) } size={ 16 } tone="2" />
 						<span className="bs-ds-event__text">
-							<span className="bs-ds-event__label">
+							<span className="bs-ds-event__label" id={ `bs-ds-event-${ event.id }` } tabIndex={ -1 }>
 								{ event.label }
 								{ severity ? (
 									<Badge tone={ severity.tone } icon={ severity.icon }>
@@ -164,6 +165,15 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 								     same name. */ }
 								{ network ? <span className="bs-ds-event__site">{ event.site_label }</span> : null }
 								<span>{ who }</span>
+								{ more ? (
+									<span className="bs-ds-event__detail is-words">
+										{ sprintf(
+											/* translators: %s: how many entries in a row. */
+											_n( '%s in a row', '%s in a row', more.count, 'bettershield' ),
+											formatCount( more.count )
+										) }
+									</span>
+								) : null }
 								{ details.map( ( detail, index ) => (
 									<span key={ index } className={ `bs-ds-event__detail${ detail.words ? ' is-words' : '' }` }>
 										{ detail.text }
@@ -234,6 +244,26 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 											{ __( 'Open Incident', 'bettershield' ) }
 										</Button>
 									) : null }
+									{ /* A run of the same entry, folded into its newest (#3122). */ }
+									{ more ? (
+										<Button
+											type="ghost"
+											size="sm"
+											className="bs-ds-event__review"
+											trailing={ more.open ? 'chevron-up' : 'chevron-down' }
+											trailingTone="3"
+											aria-expanded={ more.open }
+											onClick={ more.onToggle }
+										>
+											{ more.open
+												? __( 'Hide the Rest', 'bettershield' )
+												: sprintf(
+														/* translators: %s: how many more entries. */
+														_n( 'Show %s More', 'Show %s More', more.shown - 1, 'bettershield' ),
+														formatCount( more.shown - 1 )
+												  ) }
+										</Button>
+									) : null }
 									{ null !== token ? (
 										<Button
 											ref={ toggle }
@@ -279,6 +309,57 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 						/>
 					</div>
 				</div>
+			) : null }
+		</>
+	);
+}
+
+/**
+ * One entry, or a run of the same entry from the same source: the newest,
+ * with the rest a press away. The server groups them and gives the run its
+ * highest severity, so a serious entry can't hide in the fold.
+ *
+ * @param {Object} props As Event takes them.
+ */
+function Entry( props ) {
+	const { event } = props;
+	const [ open, setOpen ] = useState( false );
+
+	if ( ! event.group ) {
+		return <Event { ...props } />;
+	}
+
+	const rest = event.group.events.slice( 1 );
+	// A long run comes with its newest rows only; the count is the whole run's.
+	const unsent = Math.max( 0, event.group.count - event.group.events.length );
+
+	const onToggle = () => {
+		setOpen( ( was ) => ! was );
+
+		// Opened, the keyboard goes to the first entry shown.
+		if ( ! open && rest.length ) {
+			window.requestAnimationFrame( () => {
+				const first = document.getElementById( `bs-ds-event-${ rest[ 0 ].id }` );
+
+				if ( first ) {
+					first.focus();
+				}
+			} );
+		}
+	};
+
+	return (
+		<>
+			<Event { ...props } more={ { count: event.group.count, shown: event.group.events.length, open, onToggle } } />
+			{ open ? rest.map( ( inner ) => <Event key={ inner.id } { ...props } event={ inner } reviewing={ props.reviewingId === inner.id } /> ) : null }
+			{ open && unsent > 0 ? (
+				<WholeRow>
+					{ sprintf(
+						/* translators: %s: how many entries of the run are not listed here. */
+						_n( '%s more in this run. Search or filter the log to list it.', '%s more in this run. Search or filter the log to list them all.', unsent, 'bettershield' ),
+						formatCount( unsent )
+					) }
+				</WholeRow>
 			) : null }
 		</>
 	);
@@ -1247,9 +1328,10 @@ export default function SiteActivity( { network = false } ) {
 								byDay( events ).map( ( group ) => (
 									<Day key={ group.key } group={ group } seals={ seals }>
 										{ group.events.map( ( event ) => (
-											<Event
+											<Entry
 												key={ event.id }
 												event={ event }
+												reviewingId={ reviewing }
 												canManage={ canManage }
 												narrowedTo={ filters }
 												network={ network }

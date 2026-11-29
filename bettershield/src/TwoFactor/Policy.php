@@ -163,7 +163,7 @@ final class Policy {
 	 * @return mixed
 	 */
 	public function may_self_disable( $allowed, $user ) {
-		if ( ! $user instanceof \WP_User || SafeMode::is_active() ) {
+		if ( ! $user instanceof \WP_User || SafeMode::stands_aside_for( $user ) ) {
 			return $allowed;
 		}
 
@@ -705,7 +705,7 @@ final class Policy {
 		 * that lives only at the point of use is a guard the next caller does
 		 * not get, which is how the sign-in routes ended up with five holes.
 		 */
-		if ( SafeMode::is_active() ) {
+		if ( SafeMode::stands_aside_for( $user ) ) {
 			return $none;
 		}
 

@@ -541,7 +541,7 @@ final class Coexistence {
 	 * the sign-in address (#2755).
 	 *
 	 * @param array<string, string> $saved Job => choice, as last saved.
-	 * @return array{others: array<int, array{name: string, jobs: string[]}>, ours: string[], migrate: string[], double: string[]}|null
+	 * @return array{others: array<int, array{name: string, jobs: string[]}>, ours: string[], migrate: string[], double: string[], plugins_url: string}|null
 	 */
 	public static function split( array $saved ): ?array {
 		$active = self::active();
@@ -553,8 +553,9 @@ final class Coexistence {
 		$labels  = self::job_labels();
 		$others  = array();
 		$given   = array();
-		$migrate = array();
-		$double  = array();
+		$migrate  = array();
+		$double   = array();
+		$still_on = false;
 
 		/*
 		 * Whether this plugin's attempt limit is running, not what the
@@ -580,6 +581,23 @@ final class Coexistence {
 
 				if ( 'bettershield' === $choice ) {
 					$given[ $job ] = true;
+
+					/*
+					 * Handed over, and still limiting sign-ins until it is
+					 * switched off: both limit at once. The panel went quiet
+					 * while the Login screen said the lower limit applied
+					 * (#3118).
+					 */
+					if ( 'login_limits' === $job && $limits_on && 'patchstack/patchstack.php' !== $file ) {
+						$jobs[] = $labels[ $job ];
+
+						if ( ! in_array( $plugin['name'], $double, true ) ) {
+							$double[] = $plugin['name'];
+						}
+
+						$still_on = true;
+					}
+
 					continue;
 				}
 
@@ -625,10 +643,12 @@ final class Coexistence {
 		$ours[] = __( 'AI assistant access', 'bettershield' );
 
 		return array(
-			'others'  => $others,
-			'ours'    => $ours,
-			'migrate' => $migrate,
-			'double'  => $double,
+			'others'      => $others,
+			'ours'        => $ours,
+			'migrate'     => $migrate,
+			'double'      => $double,
+			// A plugin handed the job is switched off on the Plugins screen, not in the setup.
+			'plugins_url' => $still_on ? ( is_multisite() && is_network_admin() ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ) ) : '',
 		);
 	}
 
@@ -819,6 +839,11 @@ final class Coexistence {
 	 * @return mixed
 	 */
 	private static function plugin_option( string $option, $fallback ) {
+		// Kept for the whole network on a network, in the site's own options otherwise.
+		if ( in_array( $option, array( 'itsec-storage', 'wd_masking_login_settings' ), true ) ) {
+			return get_site_option( $option, $fallback );
+		}
+
 		if ( 'hmwp_options' === $option && is_multisite() ) {
 			return get_blog_option( defined( 'BLOG_ID_CURRENT_SITE' ) ? (int) BLOG_ID_CURRENT_SITE : get_main_site_id(), $option, $fallback );
 		}
@@ -931,7 +956,13 @@ final class Coexistence {
 		 */
 		$readable = array(
 			'wps-hide-login/wps-hide-login.php'               => array( 'whl_page', array(), 'login', 'home' ),
-			'rename-wp-login/rename-wp-login.php'             => array( 'rwl_page', array(), '', 'home' ),
+			// It answers at /login/ while none is saved (#3120).
+			'rename-wp-login/rename-wp-login.php'             => array( 'rwl_page', array(), 'login', 'home' ),
+			// Three more that keep the address they moved it to (#3120).
+			'all-in-one-wp-security-and-firewall/wp-security.php' => array( 'aio_wp_security_configs', array( 'aiowps_login_page_slug' ), '', 'home' ),
+			'better-wp-security/better-wp-security.php'       => array( 'itsec-storage', array( 'hide-backend', 'slug' ), 'wplogin', 'home' ),
+			'ithemes-security-pro/ithemes-security-pro.php'   => array( 'itsec-storage', array( 'hide-backend', 'slug' ), 'wplogin', 'home' ),
+			'defender-security/wp-defender.php'               => array( 'wd_masking_login_settings', array( 'mask_url' ), '', 'home' ),
 			'change-wp-admin-login/change-wp-admin-login.php' => array( 'rwl_page', array(), 'login', 'home' ),
 			'wp-hide-security-enhancer/wp-hide.php'           => array( 'wph_settings', array( 'module_settings', 'new_wp_login_php' ), '', 'home' ),
 			'sg-security/sg-security.php'                     => array( 'sg_security_login_url', array(), 'login', 'home' ),
@@ -1285,10 +1316,20 @@ final class Coexistence {
 					if ( is_string( $location ) && false !== strpos( $location, 'activate=true' ) && is_plugin_active( $file ) ) {
 						QuickSetup::forget_deactivated( $file );
 
-						// It does two-factor again, so its accounts go back to it.
+						/*
+						 * It does two-factor again, so its accounts go back to it.
+						 * The job goes back to the other plugins only when no
+						 * other plugin's accounts are still held here, as turning
+						 * it on from the Plugins screen does: handed back while
+						 * they were, the screens said both that another plugin
+						 * did two-factor and that two did (#3117).
+						 */
 						if ( in_array( 'two_factor', self::known()[ $file ] ?? array(), true ) ) {
-							QuickSetup::keep_two_factor_elsewhere();
 							\BetterShield\TwoFactor\Import::take_back( $file );
+
+							if ( array() === \BetterShield\TwoFactor\Import::open_imports() ) {
+								QuickSetup::keep_two_factor_elsewhere();
+							}
 						}
 
 						// It limits sign-ins again, beside this plugin's own limit.
@@ -1337,7 +1378,7 @@ final class Coexistence {
 	 * so: the import refuses it, as the same change made on its own screen
 	 * waits. Settings › General brings it over afterwards.
 	 *
-	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, limits: array{rank: int, waits: string, drops: string[]}|null}>
+	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, limits: array{rank: int, waits: string, drops: string[], numbers: array<string, int>, current: array<string, int>, looser: string[]}|null}>
 	 */
 	public static function imports(): array {
 		/*
@@ -1360,7 +1401,8 @@ final class Coexistence {
 
 			$out[] = array(
 				'key'     => $source['key'],
-				'name'    => $source['name'],
+				// By the name the cards use, not its full header (#3116).
+				'name'    => self::short_name( (string) $source['name'] ),
 				'carried' => $source['carried'],
 				// Carried only while sign-in limits, or the address, are given to BetterShield.
 				'waits'   => array_fill_keys( $waits, 'login_limits' ) + array_fill_keys( array_values( array_intersect( $source['carried'], self::address_titles() ) ), 'login_url' )
@@ -1375,9 +1417,15 @@ final class Coexistence {
 				 * plugin's are kept instead.
 				 */
 				'limits'  => isset( $rank[ $key ] ) ? array(
-					'rank'  => $rank[ $key ],
-					'waits' => null === ( $kept[ $key ]['limits'] ?? null ) ? 'login_limits' : '',
-					'drops' => array_values( array_diff( $source['carried'], $source['without'] ) ),
+					'rank'    => $rank[ $key ],
+					'waits'   => null === ( $kept[ $key ]['limits'] ?? null ) ? 'login_limits' : '',
+					'drops'   => array_values( array_diff( $source['carried'], $source['without'] ) ),
+					// The numbers themselves and the ones looser than this
+					// site's now: the card said only "Login protection" while
+					// a lockout fell from two hours to one minute (#3119).
+					'numbers' => $source['limits'],
+					'current' => self::current_limits(),
+					'looser'  => self::looser_than_here( (array) $source['limits'] ),
 				) : null,
 			);
 		}
@@ -1521,6 +1569,21 @@ final class Coexistence {
 	}
 
 	/**
+	 * This site's own attempt-limit numbers now.
+	 *
+	 * @return array{threshold: int, window_minutes: int, lockout_minutes: int}
+	 */
+	private static function current_limits(): array {
+		$here = \BetterShield\Login\Protection::instance()->settings();
+
+		return array(
+			'threshold'       => (int) $here['threshold'],
+			'window_minutes'  => (int) $here['window_minutes'],
+			'lockout_minutes' => (int) $here['lockout_minutes'],
+		);
+	}
+
+	/**
 	 * A document's attempt-limit numbers, or null where it carries none.
 	 *
 	 * @param array<string, mixed> $document
@@ -1568,9 +1631,12 @@ final class Coexistence {
 	 *
 	 * BetterShield keeps one set of numbers, so where several plugins bring
 	 * theirs, one whole set is kept, never a mix: the screen can then say
-	 * plainly whose. The strictest is kept, so moving over never loosens
-	 * the limit: the fewest attempts, then the longest lockout, then the
-	 * longest window; on a full tie, the plugin listed first.
+	 * plainly whose. The strictest is kept: the one that lets a guesser make
+	 * the fewest attempts in a day (see `guesses_a_day()`), then the fewest
+	 * attempts, the longest lockout and the longest window; on a full tie,
+	 * the plugin listed first. Ranked by the attempt count alone, three tries
+	 * with a one-minute lockout outranked five tries locked out for a day,
+	 * and the lockout fell from hours to a minute (#3119).
 	 *
 	 * @param array<int, array{key: string, document: array<string, mixed>}> $sources In the order the import reads them.
 	 * @return string[]
@@ -1584,7 +1650,7 @@ final class Coexistence {
 			if ( null !== $limits ) {
 				$found[] = array(
 					'key'   => (string) $source['key'],
-					'order' => array( $limits['threshold'], -$limits['lockout_minutes'], -$limits['window_minutes'], $at ),
+					'order' => array( self::guesses_a_day( $limits ), $limits['threshold'], -$limits['lockout_minutes'], -$limits['window_minutes'], $at ),
 				);
 			}
 		}
@@ -1592,6 +1658,61 @@ final class Coexistence {
 		usort( $found, static fn( array $a, array $b ): int => $a['order'] <=> $b['order'] );
 
 		return array_column( $found, 'key' );
+	}
+
+	/**
+	 * How many passwords a guesser can try in a day under these numbers, the
+	 * faster of two paces: staying one short of the limit in every window,
+	 * or reaching it and waiting out each lockout.
+	 *
+	 * The numbers kept run under BetterShield's own lockouts, which double
+	 * for each repeat within a day (`Gate::escalation()`), so that is the
+	 * pace counted. Counted as if each lockout stayed the same length, four
+	 * tries with a twenty-minute lockout read as 288 a day and lost to twenty
+	 * tries with a four-hour one, though doubling holds them to 28 against
+	 * that one's 114 (#3119).
+	 *
+	 * @param array{threshold: int, window_minutes: int, lockout_minutes: int} $limits
+	 */
+	public static function guesses_a_day( array $limits ): int {
+		$threshold = max( 1, (int) $limits['threshold'] );
+		$lockout   = max( 1, (int) $limits['lockout_minutes'] );
+		$under     = ( $threshold - 1 ) * (int) ceil( 1440 / max( 1, (int) $limits['window_minutes'] ) );
+
+		// Each round of guesses starts when the lockout before it ends.
+		$rounds = 0;
+
+		for ( $start = 0, $pause = $lockout; $start < 1440; $start += $pause, $pause = min( \BetterShield\Login\Gate::LONGEST_LOCKOUT_MINUTES, $pause * 2 ) ) {
+			++$rounds;
+		}
+
+		return max( $under, $threshold * $rounds );
+	}
+
+	/**
+	 * Which of the numbers kept would let more through than this site's own
+	 * do now, by name: `threshold`, `window_minutes`, `lockout_minutes`.
+	 * The screen names each one before Save, as the import's preview marks
+	 * a looser setting.
+	 *
+	 * @param array{threshold: int, window_minutes: int, lockout_minutes: int} $limits
+	 * @return string[]
+	 */
+	private static function looser_than_here( array $limits ): array {
+		$here   = \BetterShield\Login\Protection::instance()->settings();
+		$looser = array();
+
+		if ( $limits['threshold'] > (int) $here['threshold'] ) {
+			$looser[] = 'threshold';
+		}
+
+		foreach ( array( 'window_minutes', 'lockout_minutes' ) as $field ) {
+			if ( $limits[ $field ] < (int) $here[ $field ] ) {
+				$looser[] = $field;
+			}
+		}
+
+		return $looser;
 	}
 
 	/**
@@ -1939,20 +2060,251 @@ final class Coexistence {
 			}
 
 			$network = is_multisite() && is_plugin_active_for_network( $file );
+			$waits   = in_array( 'login_url', $handed, true ) && self::address_waits_for( $file );
+			$lost    = in_array( 'login_url', $handed, true ) && ! $waits && self::address_lost_with( $file );
 
 			$found[] = array(
 				'file'        => $file,
 				'name'        => (string) $plugin['name'],
 				'jobs'        => $handed,
+				/*
+				 * Its sign-in address is held for the way back in and comes
+				 * over only while it is still on. Switched off now, sign-in
+				 * goes back to the usual page, so no Deactivate is offered
+				 * until the address has come over.
+				 */
+				'address_waits' => $waits,
+				/*
+				 * Its address did not come over and nothing of this plugin's
+				 * answers in its place: switched off, sign-in is public at
+				 * the usual page. Said instead of "migrated", and no
+				 * Deactivate is offered (#3120).
+				 */
+				'address_lost'  => $lost,
+				'login_url'     => admin_url( 'admin.php?page=bettershield-protect&tab=login' ),
+				'recovery_url'  => admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ),
 				// What else switching it off stops, which BetterShield does not take over.
 				'also'        => self::kept_for( $jobs, $choices ),
 				'two_factor'  => in_array( 'two_factor', $handed, true ),
+				/*
+				 * Whether anything was brought over from it, and whether its
+				 * two-factor accounts move as it goes: "Settings have been
+				 * migrated" was said for every plugin handed a job, with
+				 * nothing imported from most of them (#3118).
+				 */
+				'brought'        => self::was_brought_from( (string) $plugin['name'] ),
+				'moves_accounts' => in_array( 'two_factor', $handed, true ) && \BetterShield\TwoFactor\Import::reads( $file ) && \BetterShield\TwoFactor\Import::preview( $file )['moving'] > 0,
+				'network'        => $network,
 				'plugins_url'    => $network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ),
-				'deactivate_url' => '' === self::why_not_deactivate( $file ) ? self::deactivate_url( $file ) : '',
+				'deactivate_url' => ! $waits && ! $lost && '' === self::why_not_deactivate( $file ) ? self::deactivate_url( $file ) : '',
+			);
+		}
+
+		return array_merge( $found, self::address_left_behind( $dismissed ) );
+	}
+
+	/**
+	 * Whether the setup brought anything over from this plugin, by the name
+	 * it was recorded under, its full header name, read as the screens name it.
+	 */
+	private static function was_brought_from( string $name ): bool {
+		foreach ( QuickSetup::state()['imported'] as $row ) {
+			if ( (int) ( $row['count'] ?? 0 ) > 0 && self::short_name( (string) ( $row['name'] ?? '' ) ) === $name ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether an import from this active plugin has settings to bring now.
+	 *
+	 * @param array<int, array{key: string, carried: string[]}> $imports `imports()`, read once by the caller.
+	 */
+	private static function brings_settings( string $file, array $imports ): bool {
+		foreach ( $imports as $row ) {
+			if ( in_array( $file, Migrate::files_of( (string) $row['key'] ), true ) && array() !== $row['carried'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether this active plugin's sign-in address comes over to BetterShield:
+	 * an import from it carries the address now, or holds it for the way
+	 * back in.
+	 */
+	public static function address_comes_over_from( string $file ): bool {
+		foreach ( self::import_sources() as $source ) {
+			if ( ! in_array( $file, Migrate::files_of( (string) $source['key'] ), true ) ) {
+				continue;
+			}
+
+			if ( isset( $source['document']['hardening']['login_url'] ) || in_array( 'login_url', $source['held_items'], true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether switching this active plugin off would leave sign-in at the
+	 * usual page: it moves the address, the address does not come over,
+	 * and BetterShield answers at no address of its own.
+	 */
+	public static function address_lost_with( string $file ): bool {
+		$active = self::active();
+
+		return in_array( 'login_url', (array) ( $active[ $file ]['jobs'] ?? array() ), true )
+			&& ! self::address_comes_over_from( $file )
+			&& ! \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' );
+	}
+
+	/**
+	 * A sign-in address held for the way back in whose plugin was switched
+	 * off before it came over: sign-in is back at the usual page, and the
+	 * notice that it was waiting had gone with the plugin, so nothing on
+	 * these screens said so (#3120). Said until an address is set here,
+	 * the plugin comes back on, or the notice is closed.
+	 *
+	 * @param string[] $dismissed The files whose notice was closed.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function address_left_behind( array $dismissed ): array {
+		if ( \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) ) {
+			return array();
+		}
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$installed = get_plugins();
+		$found     = array();
+
+		foreach ( QuickSetup::state()['held_import'] as $key ) {
+			$files = Migrate::files_of( (string) $key );
+
+			if ( array() === $files || array() !== array_filter( $files, 'is_plugin_active' ) || array() !== array_intersect( $files, $dismissed ) ) {
+				continue;
+			}
+
+			$file = $files[0];
+
+			$found[] = array(
+				'file'           => $file,
+				'name'           => isset( $installed[ $file ]['Name'] ) ? wp_strip_all_tags( (string) $installed[ $file ]['Name'] ) : __( 'A security plugin that is no longer installed', 'bettershield' ),
+				'jobs'           => array( 'login_url' ),
+				'address_waits'  => false,
+				'address_lost'   => false,
+				'address_left'   => true,
+				'login_url'      => admin_url( 'admin.php?page=bettershield-protect&tab=login' ),
+				'recovery_url'   => admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ),
+				'also'           => array(),
+				'two_factor'     => false,
+				'plugins_url'    => admin_url( 'plugins.php' ),
+				'deactivate_url' => '',
 			);
 		}
 
 		return $found;
+	}
+
+	/**
+	 * Whether this plugin's sign-in address is held for the way back in:
+	 * chosen for BetterShield, not brought over yet, and read only while the
+	 * plugin is on.
+	 */
+	public static function address_waits_for( string $file ): bool {
+		if ( ! class_exists( QuickSetup::class ) ) {
+			return false;
+		}
+
+		foreach ( QuickSetup::state()['held_import'] as $key ) {
+			if ( in_array( $file, Migrate::files_of( (string) $key ), true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * On the Plugins screen, under a plugin whose sign-in address is held for
+	 * the way back in: switched off now, sign-in goes back to the usual page
+	 * and the address can no longer come over. Said before Deactivate is
+	 * pressed, with where to set up the way back in.
+	 */
+	public static function warn_held_address(): void {
+		if ( is_network_admin() || ! current_user_can( \BetterShield\Capabilities::MANAGE ) || ! class_exists( QuickSetup::class ) ) {
+			return;
+		}
+
+		add_action( 'after_plugin_row', array( self::class, 'held_address_row' ), 10, 1 );
+	}
+
+	/**
+	 * The line itself, for one row of the Plugins screen.
+	 *
+	 * @param mixed $file The row's plugin file.
+	 */
+	public static function held_address_row( $file ): void {
+		$file   = is_string( $file ) ? $file : '';
+		$active = self::active();
+
+		if ( ! isset( $active[ $file ] ) ) {
+			return;
+		}
+
+		global $wp_list_table;
+
+		$columns = is_object( $wp_list_table ) && method_exists( $wp_list_table, 'get_column_count' ) ? (int) $wp_list_table->get_column_count() : 4;
+
+		/*
+		 * Its address cannot come over at all: only the held address had a
+		 * line here, so switching off a plugin whose address never comes
+		 * over left sign-in public with no word (#3120).
+		 */
+		if ( ! self::address_waits_for( $file ) ) {
+			if ( ! self::address_lost_with( $file ) ) {
+				return;
+			}
+
+			printf(
+				'<tr class="plugin-update-tr active bettershield-held-address"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-warning notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
+				(int) $columns,
+				esc_html(
+					sprintf(
+						/* translators: 1: a plugin's name, 2: WordPress's own sign-in address, e.g. /wp-login.php. */
+						__( '%1$s’s sign-in address doesn’t come over. Deactivating it puts sign-in back at %2$s.', 'bettershield' ),
+						(string) $active[ $file ]['name'],
+						self::default_sign_in_path()
+					)
+				),
+				esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=login' ) ),
+				esc_html__( 'Choose a new address first', 'bettershield' )
+			);
+
+			return;
+		}
+
+		printf(
+			'<tr class="plugin-update-tr active bettershield-held-address"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-warning notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
+			(int) $columns,
+			esc_html(
+				sprintf(
+					/* translators: %s: a plugin's name. */
+					__( '%s’s sign-in address hasn’t come over yet: it waits for a recovery link or recovery codes.', 'bettershield' ),
+					(string) $active[ $file ]['name']
+				) . ' ' . __( 'Deactivating it now puts sign-in back at the usual page.', 'bettershield' )
+			),
+			esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ) ),
+			esc_html__( 'Set up recovery first', 'bettershield' )
+		);
 	}
 
 	/**
@@ -1976,6 +2328,7 @@ final class Coexistence {
 		$choices   = $state['coexistence_saved'] ? (array) $state['coexistence'] : array();
 		$dismissed = array_map( 'strval', (array) get_option( self::MIGRATE_DISMISSED_OPTION, array() ) );
 		$found     = array();
+		$imports   = null;
 
 		foreach ( self::active() as $file => $plugin ) {
 			$file = (string) $file;
@@ -1992,6 +2345,17 @@ final class Coexistence {
 				)
 			);
 
+			/*
+			 * An address that cannot come over is not offered: Migrate took
+			 * the job, imported nothing, and the notice then said the settings
+			 * had been migrated while switching the plugin off left sign-in
+			 * public at the usual page (#3120). Its row on the Plugins screen
+			 * says so instead.
+			 */
+			if ( ! self::address_comes_over_from( $file ) ) {
+				$kept = array_values( array_diff( $kept, array( 'login_url' ) ) );
+			}
+
 			if ( array() === $kept ) {
 				continue;
 			}
@@ -2002,12 +2366,22 @@ final class Coexistence {
 				'file'           => $file,
 				'name'           => (string) $plugin['name'],
 				'jobs'           => $kept,
-				// The accounts whose authenticator moves with it.
-				'accounts'       => in_array( 'two_factor', $kept, true ) && \BetterShield\TwoFactor\Import::reads( $file ) ? count( \BetterShield\TwoFactor\Import::accounts( $file ) ) : 0,
+				// The accounts whose authenticator moves with it, as the setup's
+				// preview counts them: not one with only an emailed code, nor one
+				// already set up here (#3117).
+				'accounts'       => in_array( 'two_factor', $kept, true ) && \BetterShield\TwoFactor\Import::reads( $file ) ? \BetterShield\TwoFactor\Import::preview( $file )['moving'] : 0,
 				'can_deactivate' => '' === self::why_not_deactivate( $file ),
 				// What else switching it off stops, which BetterShield does not take over.
 				'also'           => array_values( array_diff( (array) $plugin['jobs'], self::CHOICE_JOBS ) ),
 				'plugins_url'    => $network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ),
+				/*
+				 * Whether it has settings to bring, so the offer says so only
+				 * where it does: a plugin with nothing to carry was offered
+				 * "and bring its settings with it" (#3118).
+				 */
+				'brings'         => self::brings_settings( $file, $imports ??= self::imports() ),
+				// Network-active: only a network administrator switches it off (#3118).
+				'network'        => $network,
 			);
 		}
 
@@ -2080,7 +2454,7 @@ final class Coexistence {
 	 * before the Deactivate is pressed, with the way to move them first.
 	 */
 	public static function warn_unmoved_two_factor(): void {
-		if ( is_network_admin() || ! current_user_can( \BetterShield\Capabilities::MANAGE ) || \BetterShield\TwoFactor\Import::chosen() ) {
+		if ( is_network_admin() || ! current_user_can( \BetterShield\Capabilities::MANAGE ) ) {
 			return;
 		}
 
@@ -2096,11 +2470,25 @@ final class Coexistence {
 		$file   = is_string( $file ) ? $file : '';
 		$active = self::active();
 
-		if ( ! isset( $active[ $file ] ) || ! in_array( 'two_factor', (array) $active[ $file ]['jobs'], true ) || ! \BetterShield\TwoFactor\Import::reads( $file ) ) {
+		if ( ! isset( $active[ $file ] ) || ! in_array( 'two_factor', (array) $active[ $file ]['jobs'], true ) ) {
 			return;
 		}
 
-		$count = count( \BetterShield\TwoFactor\Import::accounts( $file ) );
+		$reads = \BetterShield\TwoFactor\Import::reads( $file );
+
+		// Handed over, a plugin that can be read moves its accounts as it goes.
+		if ( $reads && \BetterShield\TwoFactor\Import::chosen() ) {
+			return;
+		}
+
+		if ( $reads ) {
+			// Those that would sign in with a password alone: not one already set up here (#3117).
+			$preview = \BetterShield\TwoFactor\Import::preview( $file );
+			$count   = $preview['moving'] + $preview['staying'];
+		} else {
+			// One whose secrets can't be read had no line at all (#3117).
+			$count = count( self::two_factor_left_behind_ids( $file ) );
+		}
 
 		if ( $count < 1 ) {
 			return;
@@ -2110,6 +2498,30 @@ final class Coexistence {
 
 		$columns = is_object( $wp_list_table ) && method_exists( $wp_list_table, 'get_column_count' ) ? (int) $wp_list_table->get_column_count() : 4;
 		$name    = (string) $active[ $file ]['name'];
+
+		if ( ! $reads ) {
+			printf(
+				'<tr class="plugin-update-tr active bettershield-unmoved"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-warning notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
+				(int) $columns,
+				esc_html(
+					sprintf(
+						/* translators: 1: a plugin's name, 2: how many accounts. */
+						_n(
+							'%1$s has two-factor set up for %2$d account, and it can’t move to BetterShield. Deactivated now, that account signs in with a password only.',
+							'%1$s has two-factor set up for %2$d accounts, and they can’t move to BetterShield. Deactivated now, they sign in with a password only.',
+							$count,
+							'bettershield'
+						),
+						$name,
+						$count
+					)
+				),
+				esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=two-factor' ) ),
+				esc_html__( 'Open Two-Factor', 'bettershield' )
+			);
+
+			return;
+		}
 
 		printf(
 			'<tr class="plugin-update-tr active bettershield-unmoved"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-warning notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
@@ -2457,7 +2869,8 @@ final class Coexistence {
 			return '';
 		}
 
-		return implode( ', ', $names );
+		// Joined as a sentence names them, not with commas alone (#3118).
+		return wp_sprintf( '%l', $names );
 	}
 
 	/**
@@ -2566,7 +2979,7 @@ final class Coexistence {
 	 * @param int[] $ids
 	 * @return int[]
 	 */
-	private static function wfls_asked( array $ids ): array {
+	public static function wfls_asked( array $ids ): array {
 		if ( array() === $ids || ! self::wfls_two_factor_on() ) {
 			return array();
 		}
@@ -2646,26 +3059,40 @@ final class Coexistence {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
 
+		/*
+		 * Every plugin with accounts set up, not the first found: with two,
+		 * the screen named one and said "two plugins" while a third asked
+		 * for codes too (#3118).
+		 */
+		$names   = array();
+		$count   = 0;
+		$network = false;
+
 		foreach ( self::active() as $file => $plugin ) {
 			if ( ! in_array( 'two_factor', $plugin['jobs'], true ) ) {
 				continue;
 			}
 
-			$count = self::two_factor_set_up_count( (string) $file );
+			$found = self::two_factor_set_up_count( (string) $file );
 
-			if ( $count > 0 ) {
-				$network = is_multisite() && is_plugin_active_for_network( (string) $file );
-
-				return array(
-					'name'        => (string) $plugin['name'],
-					'count'       => $count,
-					'chosen'      => self::two_factor_handed_over(),
-					'plugins_url' => $network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ),
-				);
+			if ( $found > 0 ) {
+				$names[] = (string) $plugin['name'];
+				$count  += $found;
+				$network = $network || ( is_multisite() && is_plugin_active_for_network( (string) $file ) );
 			}
 		}
 
-		return null;
+		if ( array() === $names ) {
+			return null;
+		}
+
+		return array(
+			'name'        => wp_sprintf( '%l', $names ),
+			'names'       => $names,
+			'count'       => $count,
+			'chosen'      => self::two_factor_handed_over(),
+			'plugins_url' => $network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' ),
+		);
 	}
 
 	/**
@@ -2948,6 +3375,11 @@ final class Coexistence {
 			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT user_id) FROM {$wpdb->usermeta} WHERE {$where}", $args ) );
 		}
 
+		// Wordfence's secrets only for the accounts it asks for a code (#3117).
+		if ( 'wfls_2fa_secrets' === ( $record['table'] ?? '' ) ) {
+			return count( self::wfls_asked( self::two_factor_recorded_ids( $file ) ) );
+		}
+
 		return isset( $record['table'] ) ? self::two_factor_rows( $record['table'], 0 ) : 0;
 	}
 
@@ -2973,6 +3405,10 @@ final class Coexistence {
 			);
 
 			return array_map( 'intval', (array) $query->get_results() );
+		}
+
+		if ( 'wfls_2fa_secrets' === ( self::two_factor_record( $file )['table'] ?? '' ) ) {
+			return self::wfls_asked( self::two_factor_recorded_ids( $file ) );
 		}
 
 		return self::two_factor_recorded_ids( $file );

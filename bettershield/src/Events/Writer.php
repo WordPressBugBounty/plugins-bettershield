@@ -900,6 +900,7 @@ final class Writer {
 
 		// What waits to be recorded at the next drain is buffered too.
 		Listeners::instance()->forget_pending();
+		\BetterShield\Login\SessionReset::forget_pending_roles();
 	}
 
 	/**

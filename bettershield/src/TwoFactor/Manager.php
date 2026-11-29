@@ -185,6 +185,16 @@ final class Manager {
 
 	/* ---- state ---------------------------------------------------------------- */
 
+	/**
+	 * Whether the pause stands this account's own sign-in protections aside:
+	 * a site's pause does not for a super admin (`SafeMode::stands_aside_for()`).
+	 */
+	private static function paused_for( int $user_id ): bool {
+		$user = SafeMode::is_active() ? get_userdata( $user_id ) : false;
+
+		return $user instanceof \WP_User && SafeMode::stands_aside_for( $user );
+	}
+
 	public function enabled( int $user_id ): bool {
 		return '' !== (string) get_user_meta( $user_id, self::META_SECRET, true );
 	}
@@ -247,7 +257,7 @@ final class Manager {
 			// Whether this account's password turns its own factor off now:
 			// only while safe mode is on, the way back for an account whose
 			// phone and backup codes are both gone.
-			'password_turn_off' => $enabled && SafeMode::is_active(),
+			'password_turn_off' => $enabled && self::paused_for( $user_id ),
 		);
 	}
 
@@ -587,7 +597,7 @@ final class Manager {
 	 * @return array{enabled: false}|\WP_Error
 	 */
 	public function disable_in_safe_mode( \WP_User $user, string $password ) {
-		if ( ! SafeMode::is_active() ) {
+		if ( ! SafeMode::stands_aside_for( $user ) ) {
 			return new \WP_Error(
 				'bettershield_not_in_safe_mode',
 				__( 'Your password turns two-factor off only in safe mode. Use an app or backup code, or use your recovery link first.', 'bettershield' ),
@@ -986,7 +996,7 @@ final class Manager {
 	 * @return mixed
 	 */
 	public function gate( $user, $username = '', $password = '' ) {
-		if ( ! $user instanceof \WP_User || ! $this->enabled( $user->ID ) || SafeMode::is_active() ) {
+		if ( ! $user instanceof \WP_User || ! $this->enabled( $user->ID ) || SafeMode::stands_aside_for( $user ) ) {
 			return $user;
 		}
 
@@ -1150,7 +1160,7 @@ final class Manager {
 
 		$user_id = (int) $user_id;
 
-		if ( $user_id < 1 || $this->passed_gate === $user_id || SafeMode::is_active() ) {
+		if ( $user_id < 1 || $this->passed_gate === $user_id || self::paused_for( $user_id ) ) {
 			return;
 		}
 

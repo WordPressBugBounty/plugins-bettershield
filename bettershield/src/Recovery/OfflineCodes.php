@@ -222,6 +222,56 @@ final class OfflineCodes {
 	}
 
 	/**
+	 * Tell the site's admin address that a printed code was used, as the
+	 * recovery link's own use always is.
+	 *
+	 * A code pauses every protection on its own, with no account and no
+	 * session, so a card that was copied or stolen must not pause the site
+	 * without its owner hearing of it, whatever the alert settings say. Sent
+	 * once the page is in the reader's hands, so a mail server that never
+	 * answers can't hold it.
+	 */
+	private static function mail_after_use( int $remaining, int $duration ): void {
+		add_action(
+			'shutdown',
+			static function () use ( $remaining, $duration ): void {
+				RecoveryLink::finish_response();
+				self::mail_used( $remaining, $duration );
+			},
+			1000
+		);
+	}
+
+	/** The email itself, sent to the site's admin address. */
+	public static function mail_used( int $remaining, int $duration ): bool {
+		$minutes = max( 1, (int) round( $duration / MINUTE_IN_SECONDS ) );
+
+		return RecoveryMail::send(
+			(string) get_option( 'admin_email' ),
+			\BetterShield\Alerts\Mailer::subject( __( 'Important: one of your printed recovery codes for BetterShield was used', 'bettershield' ) ),
+			sprintf(
+				/* translators: %d: minutes protection is paused for. */
+				_n( 'A printed recovery code was used. Protection is paused for %d minute.', 'A printed recovery code was used. Protection is paused for %d minutes.', $minutes, 'bettershield' ),
+				$minutes
+			),
+			__( 'If it was you, no action needed.', 'bettershield' ),
+			admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ),
+			array(
+				0 === $remaining
+					? __( 'That was the last code of the set. Issue a new set while you’re signed in.', 'bettershield' )
+					: sprintf(
+						/* translators: %d: unused printed recovery codes. */
+						_n( '%d unused code is left.', '%d unused codes are left.', $remaining, 'bettershield' ),
+						$remaining
+					),
+			),
+			__( 'Not you? Sign in and issue a new set in BetterShield › Protection › Recovery. That turns every unused code off at once.', 'bettershield' ),
+			// The button opens the Recovery screen, not a recovery link.
+			__( 'Review Recovery', 'bettershield' )
+		);
+	}
+
+	/**
 	 * Spend a code and enter safe mode, or refuse.
 	 *
 	 * The refusal is deliberately indistinguishable from the recovery link's:
@@ -346,6 +396,8 @@ final class OfflineCodes {
 			// One entry, recorded by the door itself. How many codes are left
 			// travels with it rather than as a second row.
 			SafeMode::enter( $duration, 'recovery_code', array( 'remaining' => count( $remaining ) ) );
+
+			self::mail_after_use( count( $remaining ), $duration );
 
 			update_option(
 				self::SPENT_OPTION,

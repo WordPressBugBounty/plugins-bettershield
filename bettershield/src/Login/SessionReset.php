@@ -68,9 +68,117 @@ final class SessionReset {
 	 */
 	private static array $done = array();
 
+	/**
+	 * Each account's roles as this request found them, by site and account,
+	 * from the first role hook that touched it.
+	 *
+	 * A role hook is one step of a change, not the change. Core's profile
+	 * save replaces the role set with the dropdown's, which drops a forum
+	 * role for a moment, and bbPress gives it back later in the same
+	 * request: judged at that step, a Keymaster administrator was signed out
+	 * of every session by a save that changed nothing (#3130). The roles are
+	 * judged once, when the request is over: the set it found against the
+	 * set it left.
+	 *
+	 * @var array<int, array<int, string[]>>
+	 */
+	private static array $roles_found = array();
+
+	/**
+	 * The sessions each account held when the request first touched its
+	 * roles, by account: their stored keys, where sessions are kept in core's
+	 * own user meta, or null where another session manager keeps them.
+	 *
+	 * Judged at the end of the request, a role change ends the sessions that
+	 * existed before it, not one opened after it in the same request — a
+	 * single sign-on plugin that sets the roles it is told and then signs the
+	 * person in would otherwise have signed them straight out again.
+	 *
+	 * @var array<int, string[]|null>
+	 */
+	private static array $sessions_found = array();
+
 	/** Test seam: forget what this request has already evicted. */
 	public static function forget_this_request(): void {
-		self::$done = array();
+		self::$done           = array();
+		self::$roles_found    = array();
+		self::$sessions_found = array();
+	}
+
+	/**
+	 * Test seam: forget the role changes waiting to be judged, as the event
+	 * writer forgets what waits to be recorded.
+	 */
+	public static function forget_pending_roles(): void {
+		self::$roles_found    = array();
+		self::$sessions_found = array();
+	}
+
+	/**
+	 * Remember an account's roles before this request touched them, once.
+	 *
+	 * @param string[] $before
+	 */
+	private static function note_roles( int $user_id, array $before ): void {
+		$site = get_current_blog_id();
+
+		if ( ! isset( self::$roles_found[ $site ][ $user_id ] ) ) {
+			self::$roles_found[ $site ][ $user_id ] = array_values( $before );
+		}
+
+		if ( ! array_key_exists( $user_id, self::$sessions_found ) ) {
+			self::$sessions_found[ $user_id ] = self::session_keys( $user_id );
+		}
+	}
+
+	/**
+	 * The stored keys of an account's sessions, where core's own user meta
+	 * keeps them; null where a session manager of another kind does.
+	 *
+	 * @return string[]|null
+	 */
+	private static function session_keys( int $user_id ): ?array {
+		if ( ! \WP_Session_Tokens::get_instance( $user_id ) instanceof \WP_User_Meta_Session_Tokens ) {
+			return null;
+		}
+
+		$sessions = get_user_meta( $user_id, 'session_tokens', true );
+
+		return is_array( $sessions ) ? array_map( 'strval', array_keys( $sessions ) ) : array();
+	}
+
+	/**
+	 * The role changes of this request, judged by what each account holds
+	 * now against what it held when the request first touched its roles.
+	 * Run as the request's events are written, and again for whatever a
+	 * later part of it changes.
+	 */
+	public static function judge_role_changes(): void {
+		$found                = self::$roles_found;
+		$sessions             = self::$sessions_found;
+		self::$roles_found    = array();
+		self::$sessions_found = array();
+
+		foreach ( $found as $site => $accounts ) {
+			$switched = is_multisite() && (int) $site !== get_current_blog_id();
+
+			if ( $switched ) {
+				switch_to_blog( (int) $site );
+			}
+
+			try {
+				foreach ( $accounts as $user_id => $before ) {
+					$user = new \WP_User( (int) $user_id );
+					$now  = $user->exists() ? array_values( (array) $user->roles ) : array();
+
+					self::role_set_changed( (int) $user_id, $before, $now, array_key_exists( (int) $user_id, $sessions ) ? $sessions[ (int) $user_id ] : null );
+				}
+			} finally {
+				if ( $switched ) {
+					restore_current_blog();
+				}
+			}
+		}
 	}
 
 	public static function register(): void {
@@ -169,7 +277,12 @@ final class SessionReset {
 					return;
 				}
 
-				self::role_set_changed( $user_id, $old_roles, array( $role ) );
+				// A site being created hands its first administrator a role (#1827).
+				if ( doing_action( 'wp_initialize_site' ) ) {
+					return;
+				}
+
+				self::note_roles( $user_id, $old_roles );
 			},
 			10,
 			3
@@ -181,10 +294,14 @@ final class SessionReset {
 		add_action(
 			'add_user_role',
 			static function ( int $user_id, string $role ): void {
+				if ( doing_action( 'wp_initialize_site' ) ) {
+					return;
+				}
+
 				$user = get_userdata( $user_id );
 				$now  = $user instanceof \WP_User ? (array) $user->roles : array();
 
-				self::role_set_changed( $user_id, array_values( array_diff( $now, array( $role ) ) ), $now );
+				self::note_roles( $user_id, array_values( array_diff( $now, array( $role ) ) ) );
 			},
 			10,
 			2
@@ -193,14 +310,43 @@ final class SessionReset {
 		add_action(
 			'remove_user_role',
 			static function ( int $user_id, string $role ): void {
+				if ( doing_action( 'wp_initialize_site' ) ) {
+					return;
+				}
+
 				$user = get_userdata( $user_id );
 				$now  = $user instanceof \WP_User ? (array) $user->roles : array();
 
-				self::role_set_changed( $user_id, array_values( array_merge( $now, array( $role ) ) ), $now );
+				self::note_roles( $user_id, array_values( array_merge( $now, array( $role ) ) ) );
 			},
 			10,
 			2
 		);
+
+		/*
+		 * An account made in this request starts from the roles it was made
+		 * with. Core sets them before `user_register`, and judged from the
+		 * empty set the request found, a session opened after the account
+		 * existed (a sign-in straight after registering) read as a privilege
+		 * change and was ended. A later change in the same request is still
+		 * judged against the roles it was created with.
+		 */
+		add_action(
+			'user_register',
+			static function ( int $user_id ): void {
+				$user = get_userdata( $user_id );
+
+				self::$roles_found[ get_current_blog_id() ][ $user_id ] = $user instanceof \WP_User ? array_values( (array) $user->roles ) : array();
+
+				// Its sessions are counted from its first change, not from its creation.
+				unset( self::$sessions_found[ $user_id ] );
+			},
+			10,
+			1
+		);
+
+		// Judged once the request's changes are in, as its events are written.
+		add_action( 'bettershield_events_before_flush', array( self::class, 'judge_role_changes' ), 5 );
 	}
 
 	/**
@@ -211,7 +357,7 @@ final class SessionReset {
 	 * @param string[] $old_roles
 	 * @param string[] $new_roles
 	 */
-	private static function role_set_changed( int $user_id, array $old_roles, array $new_roles ): void {
+	private static function role_set_changed( int $user_id, array $old_roles, array $new_roles, ?array $sessions = null ): void {
 		/*
 		 * A site being created hands its first administrator their role on
 		 * it, the account that created it as a rule. Nothing of that site
@@ -237,16 +383,19 @@ final class SessionReset {
 			return;
 		}
 
-		self::credential_changed( $user_id, 'role' );
+		self::credential_changed( $user_id, 'role', $sessions );
 	}
 
 	/**
 	 * A credential on this account changed: end the sessions it vouched for,
 	 * and close any re-authentication window standing open.
 	 *
-	 * @param string $what Which credential: password, two_factor, passkey, role.
+	 * @param string        $what     Which credential: password, two_factor, passkey, role.
+	 * @param string[]|null $sessions The stored keys of the sessions that
+	 *                                existed before the change, to end only
+	 *                                those; null to end every one.
 	 */
-	public static function credential_changed( int $user_id, string $what ): void {
+	public static function credential_changed( int $user_id, string $what, ?array $sessions = null ): void {
 		if ( $user_id < 1 ) {
 			return;
 		}
@@ -263,7 +412,10 @@ final class SessionReset {
 
 		$own_token = get_current_user_id() === $user_id ? (string) wp_get_session_token() : '';
 
-		if ( '' !== $own_token ) {
+		if ( null !== $sessions ) {
+			self::end_sessions_from_before( $user_id, $sessions, $own_token );
+			$scope = '' !== $own_token ? 'others' : 'all';
+		} elseif ( '' !== $own_token ) {
 			\WP_Session_Tokens::get_instance( $user_id )->destroy_others( $own_token );
 			$scope = 'others';
 		} else {
@@ -286,5 +438,37 @@ final class SessionReset {
 				),
 			)
 		);
+	}
+
+	/**
+	 * End the sessions an account held before a change, keeping any opened
+	 * since and the one making this request.
+	 *
+	 * Core's own user meta, which keeps each session under a hash of its
+	 * token, is the only store whose sessions can be told apart by when they
+	 * existed; that is the only kind `session_keys()` names.
+	 *
+	 * @param string[] $before The stored keys of the sessions from before.
+	 */
+	private static function end_sessions_from_before( int $user_id, array $before, string $own_token ): void {
+		$sessions = get_user_meta( $user_id, 'session_tokens', true );
+
+		if ( ! is_array( $sessions ) || array() === $sessions ) {
+			return;
+		}
+
+		$own = '' !== $own_token ? hash( 'sha256', $own_token ) : '';
+
+		foreach ( $before as $key ) {
+			if ( $key !== $own ) {
+				unset( $sessions[ $key ] );
+			}
+		}
+
+		if ( array() === $sessions ) {
+			delete_user_meta( $user_id, 'session_tokens' );
+		} else {
+			update_user_meta( $user_id, 'session_tokens', $sessions );
+		}
 	}
 }

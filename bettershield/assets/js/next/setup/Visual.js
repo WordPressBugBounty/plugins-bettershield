@@ -11,8 +11,9 @@
 
 import './Visual.css';
 
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import Icon from '../ui/Icon';
+import { formatCount } from '../../ui/count';
 import ScoreGauge, { gaugeState } from '../ui/ScoreGauge';
 import { pageModel } from './api';
 import brand from './brand';
@@ -215,12 +216,25 @@ function Coexistence( { state, draft } ) {
 		} );
 	} );
 
+	/*
+	 * The picture follows the answers: every row said "Stays on" whichever
+	 * was picked, and "Settings come over" stood with every job kept, and
+	 * past four plugins the rest went unnamed (#3116).
+	 */
+	const listed = Array.from( plugins.values() );
+	const handing = Object.values( choices ).some( ( choice ) => 'bettershield' === choice );
+	const handsOver = ( plugin ) => Array.from( plugin.jobs ).some( ( job ) => 'bettershield' === choices[ job ] );
+	const shown = listed.slice( 0, 4 );
+	const more = listed.length - shown.length;
+
 	return (
 		<>
-			<span className="bs-ds-setup-visual__badge is-top">
-				<Icon name="arrow-right" size={ 16 } tone="brand" />
-				{ __( 'Settings come over', 'bettershield' ) }
-			</span>
+			{ handing ? (
+				<span className="bs-ds-setup-visual__badge is-top">
+					<Icon name="arrow-right" size={ 16 } tone="brand" />
+					{ __( 'Settings come over', 'bettershield' ) }
+				</span>
+			) : null }
 
 			<div className="bs-ds-setup-visual__found">
 				<div className="bs-ds-setup-visual__found-head">
@@ -234,7 +248,7 @@ function Coexistence( { state, draft } ) {
 						<span className="bs-ds-setup-visual__detail">{ __( 'What happens when you continue', 'bettershield' ) }</span>
 					</span>
 				</div>
-				{ Array.from( plugins.values() ).slice( 0, 4 ).map( ( plugin ) => (
+				{ shown.map( ( plugin ) => (
 					<div key={ plugin.name } className="bs-ds-setup-visual__found-row">
 						<span className="bs-ds-setup-visual__square">
 							<Icon name="shield" size={ 14 } tone="1" />
@@ -245,17 +259,36 @@ function Coexistence( { state, draft } ) {
 								{ Array.from( plugin.jobs ).map( jobName ).filter( Boolean ).join( ', ' ) }
 							</span>
 						</span>
-						<span key={ plugin.off ? 'off' : 'on' } className={ `bs-ds-setup-visual__tag is-changing${ plugin.off ? '' : ' is-green' }` }>
-							{ plugin.off ? __( 'Turns off', 'bettershield' ) : __( 'Stays on', 'bettershield' ) }
+						<span key={ plugin.off ? 'off' : handsOver( plugin ) ? 'hands' : 'on' } className={ `bs-ds-setup-visual__tag is-changing${ plugin.off ? '' : ' is-green' }` }>
+							{ plugin.off
+								? __( 'Turns off', 'bettershield' )
+								: handsOver( plugin )
+								? __( 'Hands over', 'bettershield' )
+								: __( 'Keeps its jobs', 'bettershield' ) }
 						</span>
 					</div>
 				) ) }
+				{ more > 0 ? (
+					<div className="bs-ds-setup-visual__found-row">
+						<span className="bs-ds-setup-visual__lines">
+							<span className="bs-ds-setup-visual__detail">
+								{ sprintf(
+									/* translators: %s: how many more plugins. */
+									_n( 'and %s more', 'and %s more', more, 'bettershield' ),
+									formatCount( more )
+								) }
+							</span>
+						</span>
+					</div>
+				) : null }
 			</div>
 
-			<span className="bs-ds-setup-visual__badge is-bottom">
-				<Icon name="undo-2" size={ 16 } tone="brand" />
-				{ __( 'Turn back on any time', 'bettershield' ) }
-			</span>
+			{ off.size ? (
+				<span className="bs-ds-setup-visual__badge is-bottom">
+					<Icon name="undo-2" size={ 16 } tone="brand" />
+					{ __( 'Turn back on any time', 'bettershield' ) }
+				</span>
+			) : null }
 		</>
 	);
 }

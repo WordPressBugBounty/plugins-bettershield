@@ -19,9 +19,14 @@
  * actions where being wrong means the site is less protected than the owner
  * believes.
  *
- * **It is never in the way of getting back in.** Safe mode stands it down
- * with everything else, and an account that has no password to re-enter —
- * signed in by a passkey alone — is not asked for one it does not have.
+ * **It is never in the way of getting back in.** Getting back in is signing
+ * in, which this never gates: an account that has no password to re-enter —
+ * signed in by a passkey alone — is not asked for one it does not have, and
+ * the person who used the recovery link signed in with the password it asks
+ * for. Safe mode does not stand it down: the pause lifts the sign-in gates
+ * for whoever signs in during it, and what they then take away still asks.
+ * The one act of getting back in that removes a protection, turning your
+ * own two-factor off in safe mode, takes the password itself.
  *
  * @package BetterShield
  */
@@ -31,7 +36,6 @@ declare( strict_types=1 );
 namespace BetterShield\Rest;
 
 use BetterShield\Events\Writer;
-use BetterShield\Recovery\SafeMode;
 use BetterShield\Support\Claim;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -81,11 +85,6 @@ final class Sudo {
 			return new \WP_Error( 'bettershield_not_signed_in', __( 'Sign in first.', 'bettershield' ), array( 'status' => 401 ) );
 		}
 
-		// Safe mode is the way back in, and nothing may stand in front of it.
-		if ( SafeMode::is_active() ) {
-			return true;
-		}
-
 		if ( ! self::required( $for_network ) ) {
 			return true;
 		}
@@ -112,10 +111,9 @@ final class Sudo {
 	 *
 	 * A narrower question than `confirmed()`, and the only one worth asking
 	 * where the answer is recorded as proof rather than used as a gate.
-	 * `confirmed()` answers true in two situations where nobody proved
-	 * anything: the owner has the gate switched off, and safe mode is
-	 * standing every protection down so that somebody locked out can get back
-	 * in. Both are right for a gate and wrong for a receipt — a stamp saying a
+	 * `confirmed()` answers true where nobody proved anything: the owner has
+	 * the gate switched off, or the account signs in by a passkey alone. Both
+	 * are right for a gate and wrong for a receipt — a stamp saying a
 	 * password was re-entered has to mean a password was re-entered.
 	 */
 	public static function password_confirmed_recently( int $user_id ): bool {

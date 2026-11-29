@@ -53,7 +53,7 @@ final class Preflight {
 		if ( 'available' !== ( $report['link'] ?? '' ) && (int) ( $report['offline_codes'] ?? 0 ) < 1 ) {
 			return array(
 				'check'         => self::NO_WAY_BACK,
-				'message'       => __( 'You have no working recovery link or recovery codes. Set one up under Protection → Recovery before changing sign-in settings.', 'bettershield' ),
+				'message'       => __( 'You have no working recovery link or recovery codes. Set one up under Protection › Recovery before changing sign-in settings.', 'bettershield' ),
 				'url'           => $url,
 				'can_check_now' => false,
 			);

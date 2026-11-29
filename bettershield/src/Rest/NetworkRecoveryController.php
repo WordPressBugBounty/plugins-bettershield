@@ -82,8 +82,9 @@ final class NetworkRecoveryController {
 				'callback'            => array( $this, 'end_pause' ),
 				// Ending it re-arms every protection on every site at once;
 				// the network's own administrator, at a browser, decides that.
+				// It takes nothing away, so the password is not asked again.
 				'permission_callback' => static function () {
-					return Permissions::network_manage();
+					return Permissions::network_manage_restoring();
 				},
 			)
 		);

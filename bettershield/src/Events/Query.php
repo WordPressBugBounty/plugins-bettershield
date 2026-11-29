@@ -206,6 +206,128 @@ final class Query {
 	}
 
 	/**
+	 * Event types whose back-to-back rows from one source are drawn as one
+	 * group: the files one file check found, and failed sign-ins from one
+	 * network. A single check wrote dozens of near-identical rows, and one
+	 * event filled most of the page (#3122).
+	 */
+	public const GROUPED_TYPES = array( 'file_changed', 'login_failed' );
+
+	/** How many rows one grouped page reads at most, so a long run stays bounded. */
+	private const GROUP_READ_CAP = 2000;
+
+	/**
+	 * How many rows one group carries to the screen. The count stays the whole
+	 * run's: a burst of thousands is one entry, not a megabyte page that
+	 * draws thousands of rows when it opens.
+	 */
+	public const GROUP_CARRY = 100;
+
+	/**
+	 * A page as `page()` reads it, with back-to-back rows of the same event
+	 * from the same source drawn as one entry: the newest row, carrying the
+	 * group's highest severity and every row of it under `group`.
+	 *
+	 * Only back to back, so rows never move out of time order, and a group
+	 * counts as one entry toward the page, so it is never cut across pages
+	 * (within a bounded read). Meant for the log read without filters or a
+	 * search: a narrowed read, an export and the report stay row by row.
+	 *
+	 * @param array<string, mixed> $args As `page()` takes them.
+	 * @return array{events: array<int, array<string, mixed>>, next_cursor: ?int}
+	 */
+	public static function grouped_page( array $args = array() ): array {
+		$per_page = isset( $args['per_page'] ) ? max( 1, min( 500, (int) $args['per_page'] ) ) : self::PER_PAGE;
+		$cursor   = isset( $args['cursor'] ) ? (int) $args['cursor'] : 0;
+		$groups   = array();
+		$read     = 0;
+		$more     = false;
+
+		while ( true ) {
+			$batch = self::page( array_merge( $args, array( 'cursor' => $cursor, 'per_page' => 200 ) ) );
+
+			foreach ( $batch['events'] as $event ) {
+				$key  = self::group_key( $event );
+				$last = count( $groups ) - 1;
+
+				if ( '' !== $key && $last >= 0 && $groups[ $last ]['key'] === $key ) {
+					$groups[ $last ]['events'][] = $event;
+					continue;
+				}
+
+				// A new entry past the page: there is more, and the last group is whole.
+				if ( count( $groups ) === $per_page ) {
+					$more = true;
+					break 2;
+				}
+
+				$groups[] = array(
+					'key'    => $key,
+					'events' => array( $event ),
+				);
+			}
+
+			$read += count( $batch['events'] );
+
+			if ( null === $batch['next_cursor'] ) {
+				break;
+			}
+
+			$cursor = (int) $batch['next_cursor'];
+
+			if ( $read >= self::GROUP_READ_CAP ) {
+				$more = true;
+				break;
+			}
+		}
+
+		$severities = array( 'info', 'low', 'medium', 'high', 'critical' );
+		$events     = array();
+		$last_id    = null;
+
+		foreach ( $groups as $group ) {
+			$rows    = $group['events'];
+			$entry   = $rows[0];
+			$last_id = (int) end( $rows )['id'];
+
+			if ( count( $rows ) > 1 ) {
+				// The highest severity inside, so a serious row can't hide in a fold.
+				$highest = max( array_map( static fn( array $row ): int => (int) array_search( $row['severity'], $severities, true ), $rows ) );
+
+				$entry['severity'] = $severities[ $highest ];
+				$entry['group']    = array(
+					'count'  => count( $rows ),
+					'events' => array_slice( $rows, 0, self::GROUP_CARRY ),
+				);
+			}
+
+			$events[] = $entry;
+		}
+
+		return array(
+			'events'      => $events,
+			'next_cursor' => $more && null !== $last_id ? $last_id : null,
+		);
+	}
+
+	/**
+	 * What makes back-to-back rows one group: the event, who or what wrote
+	 * it, the network it came from, the site, and for a file the kind of
+	 * change. Empty for a row that is never grouped.
+	 *
+	 * @param array<string, mixed> $event A row as `shape()` gives it.
+	 */
+	private static function group_key( array $event ): string {
+		if ( ! in_array( $event['type'], self::GROUPED_TYPES, true ) ) {
+			return '';
+		}
+
+		$change = is_array( $event['context'] ?? null ) && is_scalar( $event['context']['change'] ?? null ) ? (string) $event['context']['change'] : '';
+
+		return implode( '|', array( $event['type'], $event['actor_type'], (string) $event['actor_id'], (string) $event['network'], (string) $event['site_id'], $change ) );
+	}
+
+	/**
 	 * This site's rows after an id, oldest first, as they are stored.
 	 *
 	 * For a reader that keeps its own place in the log and takes what came

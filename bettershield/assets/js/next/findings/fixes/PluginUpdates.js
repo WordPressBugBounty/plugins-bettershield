@@ -13,7 +13,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { isWorking, useStore } from '../../../store';
+import { formatTime, isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Alert from '../../ui/Alert';
 import Armed from '../../ui/Armed';
@@ -23,6 +23,70 @@ import Button from '../../ui/Button';
  * @param {Object} props
  * @param {Object} props.finding The finding.
  */
+/**
+ * Why no backup is in sight, as the backup plugin reports it.
+ *
+ * @param {Object=} backup The state's backup answer.
+ * @return {string} The warning.
+ */
+function backupWarning( backup = {} ) {
+	const after = __( 'Make a backup first, or check that your host keeps one.', 'bettershield' );
+
+	if ( 'never_run' === backup.state && backup.by ) {
+		/* translators: 1: a backup plugin's name; 2: what to do first. */
+		return sprintf( __( '%1$s reports no backup yet. %2$s', 'bettershield' ), backup.by, after );
+	}
+
+	if ( 'last_failed' === backup.state && backup.by ) {
+		return backup.at
+			? sprintf(
+					/* translators: 1: a backup plugin's name; 2: when its last backup ran; 3: what to do first. */
+					__( '%1$s reports that its last backup (%2$s) didn’t finish. %3$s', 'bettershield' ),
+					backup.by,
+					formatTime( backup.at ),
+					after
+			  )
+			: /* translators: 1: a backup plugin's name; 2: what to do first. */
+			  sprintf( __( '%1$s reports that its last backup didn’t finish. %2$s', 'bettershield' ), backup.by, after );
+	}
+
+	return __( 'No backup plugin is active. Make a backup first, or check that your host keeps one.', 'bettershield' );
+}
+
+/**
+ * The last backup the backup plugin records, when it records one.
+ *
+ * @param {Object=} backup The state's backup answer.
+ * @return {?Element} The note, or nothing.
+ */
+function backupNote( backup = {} ) {
+	if ( ! backup || ! backup.at || ! backup.by ) {
+		return null;
+	}
+
+	// Seen through the host or an earlier run, but the latest one the plugin
+	// records failed: say so, rather than name its time as if it were a copy.
+	const failed = 'failed' === backup.status || 'finished_earlier' === backup.status;
+
+	return (
+		<p className="bs-ds-fix__note">
+			{ failed
+				? sprintf(
+						/* translators: 1: a backup plugin's name; 2: when its last backup ran. */
+						__( '%1$s reports that its last backup (%2$s) didn’t finish.', 'bettershield' ),
+						backup.by,
+						formatTime( backup.at )
+				  )
+				: sprintf(
+						/* translators: 1: a backup plugin's name; 2: when its last backup ran. */
+						__( '%1$s reports its last backup: %2$s.', 'bettershield' ),
+						backup.by,
+						formatTime( backup.at )
+				  ) }
+		</p>
+	);
+}
+
 export default function PluginUpdates( { finding } ) {
 	const { updatePlugin, undoPluginUpdate, busy } = useStore();
 	const [ state, setState ] = useState( null );
@@ -131,8 +195,10 @@ export default function PluginUpdates( { finding } ) {
 				<>
 					<p className="bs-ds-fix__text">{ __( 'Each update runs through WordPress’s own installer, as Update now under Plugins does.', 'bettershield' ) }</p>
 					<p className="bs-ds-fix__note">{ __( 'An update can’t be fully undone. Undo puts the earlier code back, but not the changes the update made to the database.', 'bettershield' ) }</p>
-					{ state.backup_seen ? null : (
-						<Alert layout="default" tone="warning" desc={ __( 'No backup plugin is active. Make a backup first, or check that your host keeps one.', 'bettershield' ) } />
+					{ state.backup_seen ? (
+						backupNote( state.backup )
+					) : (
+						<Alert layout="default" tone="warning" desc={ backupWarning( state.backup ) } />
 					) }
 				</>
 			) : null }

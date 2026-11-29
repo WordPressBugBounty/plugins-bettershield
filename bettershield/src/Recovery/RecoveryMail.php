@@ -36,9 +36,10 @@ final class RecoveryMail {
 	 * @param string   $url     The recovery link.
 	 * @param string[] $lines   What the link does and how long it lasts.
 	 * @param string   $last    What to do if this was not asked for.
+	 * @param string   $button  The button's words, where it opens something other than the link.
 	 * @return bool Whether the mail was accepted for sending.
 	 */
-	public static function send( string $to, string $subject, string $heading, string $lead, string $url, array $lines, string $last ): bool {
+	public static function send( string $to, string $subject, string $heading, string $lead, string $url, array $lines, string $last, string $button = '' ): bool {
 		$lines = array_values( array_filter( $lines, static fn( $line ): bool => '' !== (string) $line ) );
 		$plain = self::plain( $heading, $lead, $url, $lines, $last );
 
@@ -55,7 +56,7 @@ final class RecoveryMail {
 			return (bool) wp_mail(
 				$to,
 				$subject,
-				self::html( $heading, $lead, $url, $lines, $last ),
+				self::html( $heading, $lead, $url, $lines, $last, $button ),
 				array( 'Content-Type: text/html; charset=UTF-8' )
 			);
 		} finally {
@@ -80,7 +81,7 @@ final class RecoveryMail {
 	 *
 	 * @param string[] $lines
 	 */
-	private static function html( string $heading, string $lead, string $url, array $lines, string $last ): string {
+	private static function html( string $heading, string $lead, string $url, array $lines, string $last, string $button = '' ): string {
 		$text = 'margin:0 0 12px;font-size:15px;line-height:1.5;color:#1f2328;';
 		$body = '<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#1f2328;">' . esc_html( $heading ) . '</h1>';
 
@@ -89,7 +90,7 @@ final class RecoveryMail {
 		}
 
 		$body .= '<p style="margin:20px 0 8px;"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#1f2328;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;">'
-			. esc_html__( 'Open the recovery link', 'bettershield' ) . '</a></p>'
+			. esc_html( '' !== $button ? $button : __( 'Open the recovery link', 'bettershield' ) ) . '</a></p>'
 			. '<p style="margin:0 0 20px;font-size:13px;line-height:1.5;color:#59636e;word-break:break-all;">' . esc_html( $url ) . '</p>';
 
 		foreach ( $lines as $line ) {

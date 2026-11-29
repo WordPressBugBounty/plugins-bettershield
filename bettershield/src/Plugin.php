@@ -437,6 +437,7 @@ final class Plugin {
 
 		// Another plugin's two-factor rule the setup held for the way back in.
 		add_action( 'admin_init', array( Onboarding\QuickSetup::class, 'bring_held_rule_if_ready' ) );
+		add_action( 'admin_init', array( Onboarding\QuickSetup::class, 'bring_held_address_if_ready' ) );
 
 		// The last moment before an update becomes the site. Reports; never
 		// interrupts — see the class docblock.
@@ -1059,6 +1060,8 @@ final class Plugin {
 			add_action( 'load-plugins.php', array( Onboarding\Coexistence::class, 'watch_deactivate_link' ) );
 			// A plugin whose two-factor accounts would not come over if switched off now.
 			add_action( 'load-plugins.php', array( Onboarding\Coexistence::class, 'warn_unmoved_two_factor' ) );
+			// A plugin whose sign-in address hasn't come over yet.
+			add_action( 'load-plugins.php', array( Onboarding\Coexistence::class, 'warn_held_address' ) );
 			( new Admin\QuickSetupPage() )->register();
 			// Core's Plugins and Updates screens: which waiting update fixes a
 			// known vulnerability, read from what the last check stored.

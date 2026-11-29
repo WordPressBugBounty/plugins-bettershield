@@ -339,7 +339,7 @@ final class LoginStep {
 	 * @param string $proof How the first factor was proved: 'password', or 'passkey'.
 	 */
 	public static function second_factor_required( \WP_User $user, string $proof, bool $second_factor_carried = false ): bool {
-		$required = Manager::instance()->enabled( (int) $user->ID ) && ! SafeMode::is_active() && ! $second_factor_carried;
+		$required = Manager::instance()->enabled( (int) $user->ID ) && ! SafeMode::stands_aside_for( $user ) && ! $second_factor_carried;
 
 		/**
 		 * Whether this sign-in must still pass the second screen.
@@ -620,7 +620,7 @@ final class LoginStep {
 		// The factor was turned off — by the person elsewhere, or by an
 		// administrator on their behalf — or safe mode paused it, since this
 		// sign-in was parked. The password was right and nothing more is owed.
-		if ( ! Manager::instance()->enabled( (int) $user->ID ) || SafeMode::is_active() ) {
+		if ( ! Manager::instance()->enabled( (int) $user->ID ) || SafeMode::stands_aside_for( $user ) ) {
 			self::forget( $token );
 
 			return $this->finish( $user, $pending['password'] );

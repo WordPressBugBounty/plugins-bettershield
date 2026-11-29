@@ -26,6 +26,11 @@ const SUMMARY_HIDDEN_KEYS = [ 'advisories' ];
 const CHECK_LABELS = {
 	plugin_updates_available: { count: () => __( 'Plugins with updates', 'bettershield' ) },
 	artifacts_downloadable: { checked_at: () => __( 'Files tested', 'bettershield' ) },
+	backup_plugin_not_visible: {
+		last_backup_by: () => __( 'Recorded by', 'bettershield' ),
+		last_backup_status: () => __( 'What the backup plugin reports', 'bettershield' ),
+		state: () => __( 'Found', 'bettershield' ),
+	},
 };
 
 /**
@@ -252,6 +257,20 @@ const CHECK_VALUES = {
 	file_editor_enabled: { reason: { enforcement_not_attached: () => __( 'File editor lock is off', 'bettershield' ) } },
 	user_listing_public: { reason: { enforcement_not_attached: () => __( 'Username privacy is off', 'bettershield' ) } },
 	own_auto_updates_off: { plugin: () => brand },
+	backup_plugin_not_visible: {
+		last_backup_status: {
+			finished: () => __( 'The last backup finished', 'bettershield' ),
+			failed: () => __( 'The last backup didn’t finish', 'bettershield' ),
+			finished_earlier: () => __( 'The last backup didn’t finish, but an earlier one did', 'bettershield' ),
+			not_reported: () => __( 'A backup ran; the plugin doesn’t record whether it finished', 'bettershield' ),
+			none_recorded: () => __( 'No backup yet', 'bettershield' ),
+		},
+		state: {
+			no_plugin: () => __( 'No recognized backup plugin is active', 'bettershield' ),
+			never_run: () => __( 'The backup plugin has never run a backup', 'bettershield' ),
+			last_failed: () => __( 'The last backup didn’t finish', 'bettershield' ),
+		},
+	},
 };
 
 /**

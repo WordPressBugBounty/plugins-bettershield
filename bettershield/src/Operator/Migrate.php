@@ -40,7 +40,8 @@ final class Migrate {
 		'solid'     => array( 'better-wp-security/better-wp-security.php', 'ithemes-security-pro/ithemes-security-pro.php' ),
 		'aios'      => array( 'all-in-one-wp-security-and-firewall/wp-security.php' ),
 		'rsssl'     => array( 'really-simple-ssl/rlrsssl-really-simple-ssl.php', 'really-simple-ssl-pro/really-simple-ssl-pro.php' ),
-		'wf'        => array( 'wordfence/wordfence.php' ),
+		// Its sign-in security also ships alone, with the same tables (#3117).
+		'wf'        => array( 'wordfence/wordfence.php', 'wordfence-login-security/wordfence-login-security.php' ),
 		// The two most installed sign-in limiters the setup recognizes (#1964).
 		'llar'      => array( 'limit-login-attempts-reloaded/limit-login-attempts-reloaded.php' ),
 		'loginizer' => array( 'loginizer/loginizer.php' ),
@@ -89,6 +90,46 @@ final class Migrate {
 		'captcha'           => 'disabled',
 		'global_block'      => 0,
 		'whitelist'         => array(),
+	);
+
+	/**
+	 * What three more sign-in limiters use for any setting they have not
+	 * saved, in the units each stores. Each limits sign-ins from activation
+	 * and stores nothing until its screen is saved, so a source read only
+	 * from what it stored brought nothing over, dropped out of the ranking,
+	 * and left a looser limit in its place (#3119). Read only while the
+	 * plugin is active: an inactive plugin's defaults protect nothing.
+	 */
+	private const LLAR_DEFAULTS = array(
+		'allowed_retries'  => 4,
+		'valid_duration'   => 86400,
+		'lockout_duration' => 1200,
+		'allowed_lockouts' => 4,
+		'long_duration'    => 86400,
+	);
+
+	/** Loginizer reads an empty value as its default, in seconds. */
+	private const LOGINIZER_DEFAULTS = array(
+		'max_retries'     => 3,
+		'reset_retries'   => 86400,
+		'lockout_time'    => 900,
+		'max_lockouts'    => 5,
+		'lockouts_extend' => 86400,
+	);
+
+	/** Solid's defaults, by the section of its storage each lives in. */
+	private const SOLID_DEFAULTS = array(
+		'brute-force'      => array(
+			'max_attempts_host' => 5,
+			'check_period'      => 5,
+		),
+		'global'           => array( 'lockout_period' => 15 ),
+		'wordpress-tweaks' => array( 'file_editor' => true ),
+		'system-tweaks'    => array(
+			'directory_browsing' => true,
+			'uploads_php'        => true,
+			'protect_files'      => true,
+		),
 	);
 
 	/** Items the readers may name; anything else is not produced. */
@@ -213,6 +254,14 @@ final class Migrate {
 				// options otherwise; the site-option read answers both.
 				$storage = get_site_option( 'itsec-storage' );
 
+				if ( self::running( $key ) ) {
+					$storage = is_array( $storage ) ? $storage : array();
+
+					foreach ( self::SOLID_DEFAULTS as $section => $defaults ) {
+						$storage[ $section ] = ( is_array( $storage[ $section ] ?? null ) ? $storage[ $section ] : array() ) + $defaults;
+					}
+				}
+
 				return is_array( $storage ) ? array(
 					'storage' => $storage,
 					'modules' => (array) get_site_option( 'itsec_active_modules', array() ),
@@ -261,18 +310,23 @@ final class Migrate {
 					return null === $value && is_multisite() && $network ? get_site_option( 'limit_login_' . $name, null ) : $value;
 				};
 
-				if ( null === $read( 'allowed_retries' ) ) {
+				$running = self::running( $key );
+
+				if ( null === $read( 'allowed_retries' ) && ! $running ) {
 					return null;
 				}
 
+				// Each number it has not saved is its default while it runs.
+				$number = static fn( string $name ) => $read( $name ) ?? ( $running ? self::LLAR_DEFAULTS[ $name ] : null );
+
 				return array(
-					'allowed_retries'  => $read( 'allowed_retries' ),
-					'valid_duration'   => $read( 'valid_duration' ),
-					'lockout_duration' => $read( 'lockout_duration' ),
+					'allowed_retries'  => $number( 'allowed_retries' ),
+					'valid_duration'   => $number( 'valid_duration' ),
+					'lockout_duration' => $number( 'lockout_duration' ),
 					'whitelist'        => $read( 'whitelist' ),
 					'blacklist'        => $read( 'blacklist' ),
-					'lockouts'         => $read( 'allowed_lockouts' ),
-					'long_duration'    => $read( 'long_duration' ),
+					'lockouts'         => $number( 'allowed_lockouts' ),
+					'long_duration'    => $number( 'long_duration' ),
 					'usernames'        => $read( 'whitelist_usernames' ),
 					'blocked_names'    => $read( 'blacklist_usernames' ),
 				);
@@ -338,6 +392,17 @@ final class Migrate {
 			case 'loginizer':
 				$options = get_option( 'loginizer_options' );
 
+				if ( self::running( $key ) ) {
+					$options = is_array( $options ) ? $options : array();
+
+					// It reads an empty value, as well as a missing one, as its default.
+					foreach ( self::LOGINIZER_DEFAULTS as $name => $default ) {
+						if ( empty( $options[ $name ] ) ) {
+							$options[ $name ] = $default;
+						}
+					}
+				}
+
 				return is_array( $options ) ? array(
 					'options'   => $options,
 					'whitelist' => get_option( 'loginizer_whitelist', array() ),
@@ -346,6 +411,11 @@ final class Migrate {
 		}
 
 		return null;
+	}
+
+	/** Whether either edition of a source is active here or across the network. */
+	private static function running( string $key ): bool {
+		return array() !== array_filter( self::SOURCES[ $key ] ?? array(), 'is_plugin_active' );
 	}
 
 	/**
@@ -417,35 +487,35 @@ final class Migrate {
 		global $wpdb;
 
 		$table = self::existing_table( array( $wpdb->base_prefix . 'wfconfig', $wpdb->base_prefix . 'wfConfig' ) );
+		$out   = array();
 
-		if ( null === $table ) {
-			return null;
-		}
+		if ( null !== $table ) {
+			$placeholders = implode( ', ', array_fill( 0, count( self::WF_SETTINGS ), '%s' ) );
 
-		$placeholders = implode( ', ', array_fill( 0, count( self::WF_SETTINGS ), '%s' ) );
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- another plugin's own settings table, read once when the owner asks what can be brought over; the placeholder run is this class's own fixed list, and every value is bound.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT name, val FROM %i WHERE name IN (' . $placeholders . ')',
+					array_merge( array( $table ), self::WF_SETTINGS )
+				)
+			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- another plugin's own settings table, read once when the owner asks what can be brought over; the placeholder run is this class's own fixed list, and every value is bound.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT name, val FROM %i WHERE name IN (' . $placeholders . ')',
-				array_merge( array( $table ), self::WF_SETTINGS )
-			)
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-
-		$out = array();
-
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$out[ (string) $row->name ] = (string) $row->val;
-		}
-
-		if ( array() === $out ) {
-			return null;
+			foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+				$out[ (string) $row->name ] = (string) $row->val;
+			}
 		}
 
 		// Who its two-factor is required of, from its sign-in security's own
-		// settings table: only those rows.
-		$out['_wfls'] = self::wfls_policy_raw();
+		// settings table: only those rows. The sign-in security on its own
+		// has no firewall table, and its rule was read from nowhere (#3117).
+		$policy = self::wfls_policy_raw();
+
+		if ( array() === $out && array() === $policy ) {
+			return null;
+		}
+
+		$out['_wfls'] = $policy;
 
 		// Whether anybody is enrolled in its two-factor: a count, never a row.
 		$secrets = self::existing_table( array( $wpdb->base_prefix . 'wfls_2fa_secrets' ) );
@@ -804,12 +874,13 @@ final class Migrate {
 			// that starts and ends on it, and a span is listed, not guessed.
 			$listed = array();
 
+			// Each pair read as its blocklist's are: an exact block came over
+			// there and was refused here (#3116).
 			foreach ( is_array( $raw['whitelist'] ?? null ) ? $raw['whitelist'] : array() as $entry ) {
-				$start = is_array( $entry ) && is_scalar( $entry['start'] ?? null ) ? trim( (string) $entry['start'] ) : '';
-				$end   = is_array( $entry ) && is_scalar( $entry['end'] ?? null ) ? trim( (string) $entry['end'] ) : $start;
+				$range = self::span( $entry );
 
-				if ( '' !== $start ) {
-					$listed[] = $start === $end || '' === $end ? $start : $start . '-' . $end;
+				if ( '' !== $range ) {
+					$listed[] = $range;
 				}
 			}
 
@@ -870,11 +941,20 @@ final class Migrate {
 				);
 			}
 
-			$items[] = 'admin_gate';
+			/*
+			 * The dashboard is hidden only with the address that replaces it.
+			 * With the address refused, it came over alone: the notice said
+			 * the settings were migrated, and once the plugin was off the
+			 * address people knew led to a missing page while
+			 * /wp-login.php answered (#3120).
+			 */
+			if ( null !== $address ) {
+				$items[] = 'admin_gate';
+			}
 
 			$redirect = (string) ( $raw['redirect'] ?? '404' );
 
-			if ( '404' !== $redirect ) {
+			if ( null !== $address && '404' !== $redirect ) {
 				$unmapped[] = array(
 					/* translators: %s: an address on this site, e.g. /welcome/. */
 					'setting' => sprintf( __( 'Sending signed-out visitors at /wp-admin/ to %s', 'bettershield' ), user_trailingslashit( '/' . $redirect ) ),
@@ -972,6 +1052,40 @@ final class Migrate {
 			$document['login_protection']['blocklist'] = self::merged( $list, array_values( array_filter( $blocked['blocklist'], static fn( array $entry ): bool => isset( $entry['username'] ) ) ), 'username' );
 		}
 
+		/*
+		 * A list that would grow past what it may hold stays behind, named,
+		 * and the rest still comes over. Carried, the import refused the
+		 * whole sign-in row over it: the numbers and the other list, which
+		 * fit, were turned away with it (#3119).
+		 */
+		foreach ( array( 'allowlist', 'blocklist' ) as $list ) {
+			$entries = $document['login_protection'][ $list ] ?? null;
+
+			if ( ! is_array( $entries ) || count( $entries ) <= \BetterShield\Login\Protection::MAX_LIST_ENTRIES ) {
+				continue;
+			}
+
+			$have = count( (array) \BetterShield\Login\Protection::instance()->settings()[ $list ] );
+
+			unset( $document['login_protection'][ $list ] );
+
+			$unmapped[] = array(
+				'setting' => \BetterShield\Login\Protection::list_label( $list ),
+				'reason'  => sprintf(
+					/* translators: 1: a list's name, e.g. "Always allowed", 2: the most entries it may hold, 3: how many it holds now, 4: how many more the other plugin has. */
+					__( '“%1$s” holds at most %2$d entries. It has %3$d, and the other plugin’s %4$d more would not fit. Remove some under Login & Access, then bring these over again.', 'bettershield' ),
+					\BetterShield\Login\Protection::list_label( $list ),
+					\BetterShield\Login\Protection::MAX_LIST_ENTRIES,
+					$have,
+					count( $entries ) - $have
+				),
+			);
+		}
+
+		if ( array() === ( $document['login_protection'] ?? null ) ) {
+			unset( $document['login_protection'] );
+		}
+
 		if ( is_array( $login ) && isset( $login['unmapped'] ) ) {
 			$unmapped[] = $login['unmapped'];
 		} elseif ( is_array( $login ) ) {
@@ -1050,7 +1164,7 @@ final class Migrate {
 				'setting' => __( 'Some allowed addresses', 'bettershield' ),
 				'reason'  => sprintf(
 					/* translators: %s: a list of addresses as that plugin wrote them. */
-					__( 'Only single IP addresses and standard address ranges were imported. Add these yourself if you still need them: %s', 'bettershield' ),
+					__( 'Only single IP addresses and standard address ranges are imported. Add these yourself if you still need them: %s', 'bettershield' ),
 					// Past ten, how many more: the eleventh on was left out
 					// without a word, and copied by hand the list fell short (#2201).
 					self::first_ten( $skipped )
@@ -1586,7 +1700,7 @@ final class Migrate {
 			'reason'  => $moves
 				? sprintf(
 					/* translators: %s: the plugin's name, or the label the site owner gave it. */
-					__( 'Not imported as a setting. With two-factor handed to %s, switching the plugin off brings each authenticator app over. Backup codes don’t carry over; each person makes new ones.', 'bettershield' ),
+					__( 'Not imported as a setting. With two-factor handed to %s, switching the plugin off brings each authenticator app over, with its unused backup codes.', 'bettershield' ),
 					\BetterShield\Support\Branding::name()
 				)
 				: __( 'Enrollments cannot be moved. Each person sets up two-factor again.', 'bettershield' ),

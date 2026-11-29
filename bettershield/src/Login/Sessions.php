@@ -97,6 +97,12 @@ final class Sessions {
 	private const OPENED_ON = 'bettershield_opened_on';
 	private const OPENED_BY = 'bettershield_opened_by';
 
+	/**
+	 * The site whose own safe mode let a session open without the second
+	 * factor its account owes: the only site that session is good on.
+	 */
+	private const PAUSED_ON = 'bettershield_paused_on';
+
 	/** How the next session this request opens was proved, and where, when not here. */
 	private static string $next_by = '';
 
@@ -136,6 +142,7 @@ final class Sessions {
 		add_action( 'wp', array( $this, 'settle_idle' ), 1, 0 );
 		add_filter( 'attach_session_information', array( $this, 'attach_network' ) );
 		add_filter( 'attach_session_information', array( $this, 'attach_origin' ) );
+		add_filter( 'attach_session_information', array( $this, 'attach_pause' ), 10, 2 );
 		add_action( 'shutdown', array( $this, 'settle_idle' ), 89, 0 );
 		add_action( 'shutdown', array( $this, 'stamp_activity' ), 90 );
 
@@ -315,7 +322,7 @@ final class Sessions {
 		$this->checking_site_rules = true;
 
 		try {
-			$refused = \BetterShield\Recovery\Lockdown::refuses_session( $user, $session ) || \BetterShield\Passkeys\Policy::instance()->refuses_session( $user, $session );
+			$refused = \BetterShield\Recovery\Lockdown::refuses_session( $user, $session ) || \BetterShield\Passkeys\Policy::instance()->refuses_session( $user, $session ) || self::opened_in_a_pause_elsewhere( $user, $session );
 		} finally {
 			$this->checking_site_rules = false;
 		}
@@ -526,6 +533,70 @@ final class Sessions {
 		}
 
 		return $info;
+	}
+
+	/**
+	 * Record, on a network, the site whose own safe mode let this session
+	 * open without its account's second factor.
+	 *
+	 * A site's pause stands two-factor aside at that site's sign-in form, and
+	 * the cookie it sets is good on every site that shares its path or its
+	 * domain, so without this the pause one site's administrators raised
+	 * opened the account's other sites too.
+	 *
+	 * @param mixed $info
+	 * @param mixed $user_id
+	 * @return mixed
+	 */
+	public function attach_pause( $info, $user_id = 0 ) {
+		if ( ! is_array( $info ) || ! is_multisite() || (int) $user_id < 1 ) {
+			return $info;
+		}
+
+		/*
+		 * A session minted in place of a marked one by the session itself, as
+		 * changing your own password does, keeps the mark: it is the same
+		 * sign-in. A sign-in is not that, even with the old cookie still in
+		 * the request: one that passed this site's own gates owes nothing to
+		 * the pause on another.
+		 */
+		if ( ! did_filter( 'authenticate' ) && get_current_user_id() === (int) $user_id ) {
+			$current = \WP_Session_Tokens::get_instance( (int) $user_id )->get( (string) wp_get_session_token() );
+
+			if ( is_array( $current ) && isset( $current[ self::PAUSED_ON ] ) ) {
+				$info[ self::PAUSED_ON ] = (int) $current[ self::PAUSED_ON ];
+
+				return $info;
+			}
+		}
+
+		if ( ! SafeMode::is_site_active() || SafeMode::is_network_active() || isset( $info[ self::OPENED_BY ] ) ) {
+			return $info;
+		}
+
+		// Marked only where the pause actually stood the factor aside: a super
+		// admin gave their code, and a passkey was the proof.
+		$user = get_userdata( (int) $user_id );
+
+		if ( $user instanceof \WP_User && SafeMode::stands_aside_for( $user ) && \BetterShield\TwoFactor\Manager::instance()->enabled( (int) $user_id ) ) {
+			$info[ self::PAUSED_ON ] = get_current_blog_id();
+		}
+
+		return $info;
+	}
+
+	/**
+	 * Whether a session opened past two-factor in another site's own pause is
+	 * presented here, where nothing stands that factor aside for the account.
+	 *
+	 * @param array<string, mixed> $session Core's record of the session.
+	 */
+	private static function opened_in_a_pause_elsewhere( \WP_User $user, array $session ): bool {
+		if ( ! isset( $session[ self::PAUSED_ON ] ) || (int) $session[ self::PAUSED_ON ] === get_current_blog_id() ) {
+			return false;
+		}
+
+		return ! SafeMode::stands_aside_for( $user );
 	}
 
 	/**

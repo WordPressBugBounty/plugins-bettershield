@@ -9,7 +9,7 @@
 
 import './SwitchOffNotice.css';
 
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { listOf } from '../../setup/format';
 import { useStore } from '../../store';
 import Alert from '../ui/Alert';
@@ -41,16 +41,77 @@ export function alsoStops( jobs ) {
  * @return {string} The sentences.
  */
 export function switchOffText( plugin ) {
-	const parts = [
-		sprintf(
-			/* translators: %s: a plugin's name. */
-			__( 'Deactivate %s to access and use these settings in BetterShield.', 'bettershield' ),
-			plugin.name
-		),
-	];
+	// Switched off before its held address came over (#3120).
+	if ( plugin.address_left ) {
+		return [
+			sprintf(
+				/* translators: %s: a plugin's name. */
+				__( '%s was deactivated before its sign-in address came over, so people sign in at the usual page again.', 'bettershield' ),
+				plugin.name
+			),
+			__( 'Choose a new address under Login & Access, or turn the plugin back on to bring its address over once recovery is set up.', 'bettershield' ),
+		].join( ' ' );
+	}
 
-	if ( plugin.two_factor ) {
-		parts.push( __( 'Accounts with two-factor there move to BetterShield when it is deactivated, and keep their authenticator app.', 'bettershield' ) );
+	// Its address can't come over at all: switched off, sign-in is public at
+	// the usual page, so it is not called migrated (#3120).
+	if ( plugin.address_lost ) {
+		return sprintf(
+			/* translators: %s: a plugin's name. */
+			__( 'Its address can’t come over to BetterShield. Deactivating %s puts sign-in back at the usual page, so choose a new address under Login & Access first.', 'bettershield' ),
+			plugin.name
+		);
+	}
+
+	// The address is held for the way back in and comes over only while the
+	// plugin is on: say so, rather than asking for it to be switched off.
+	if ( plugin.address_waits ) {
+		return [
+			__( 'Its sign-in address comes over once a recovery link or recovery codes work here.', 'bettershield' ),
+			sprintf(
+				/* translators: %s: a plugin's name. */
+				__( 'Keep %s on until then. Deactivating it now puts sign-in back at the usual page.', 'bettershield' ),
+				plugin.name
+			),
+		].join( ' ' );
+	}
+
+	const parts = [];
+
+	// "Migrated" only where something was brought over (#3118).
+	if ( false !== plugin.brought ) {
+		parts.push(
+			sprintf(
+				/* translators: %s: a plugin's name. */
+				__( 'Deactivate %s to access and use these settings in BetterShield.', 'bettershield' ),
+				plugin.name
+			)
+		);
+	} else if ( plugin.moves_accounts ) {
+		parts.push(
+			sprintf(
+				/* translators: %s: a plugin's name. */
+				__( 'Deactivate %s to move its two-factor accounts to BetterShield.', 'bettershield' ),
+				plugin.name
+			)
+		);
+	} else {
+		parts.push(
+			sprintf(
+				/* translators: %s: a plugin's name. */
+				__( 'Nothing came over from %s. Deactivate it so only BetterShield does this.', 'bettershield' ),
+				plugin.name
+			)
+		);
+	}
+
+	if ( plugin.two_factor && false !== plugin.moves_accounts ) {
+		// The line above already said the accounts move when it is deactivated.
+		parts.push(
+			false === plugin.brought && plugin.moves_accounts
+				? __( 'They keep their authenticator app.', 'bettershield' )
+				: __( 'Accounts with two-factor there move to BetterShield when it is deactivated, and keep their authenticator app.', 'bettershield' )
+		);
 	}
 
 	const also = alsoStops( plugin.also );
@@ -69,6 +130,36 @@ export function switchOffText( plugin ) {
 	return parts.join( ' ' );
 }
 
+/**
+ * The title for a plugin whose settings are not waiting on anything.
+ *
+ * @param {Object} plugin One entry of onboarding.switch_off.
+ * @return {string} The title.
+ */
+export function switchOffTitle( plugin ) {
+	if ( false !== plugin.brought ) {
+		return sprintf(
+			/* translators: %s: a plugin's name. */
+			__( 'Settings have been migrated from %s to BetterShield', 'bettershield' ),
+			plugin.name
+		);
+	}
+
+	if ( plugin.moves_accounts ) {
+		return sprintf(
+			/* translators: %s: a plugin's name. */
+			__( 'Two-factor accounts move from %s when it’s deactivated', 'bettershield' ),
+			plugin.name
+		);
+	}
+
+	return sprintf(
+		/* translators: %s: a plugin's name. */
+		_n( 'BetterShield now does %s’s job', 'BetterShield now does %s’s jobs', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
+		plugin.name
+	);
+}
+
 export default function SwitchOffNotice() {
 	const { resources, dismissSwitchOff, busy } = useStore();
 	const overview = resources.overview;
@@ -85,15 +176,42 @@ export default function SwitchOffNotice() {
 					key={ plugin.file }
 					tone="info"
 					layout="default"
-					title={ sprintf(
-						/* translators: %s: a plugin's name. */
-						__( 'Settings have been migrated from %s to BetterShield', 'bettershield' ),
-						plugin.name
-					) }
+					title={
+						plugin.address_left
+							? sprintf(
+									/* translators: %s: a plugin's name. */
+									__( '%s’s sign-in address didn’t come over', 'bettershield' ),
+									plugin.name
+							  )
+							: plugin.address_lost
+							? sprintf(
+									/* translators: %s: a plugin's name. */
+									__( '%s’s sign-in address doesn’t come over', 'bettershield' ),
+									plugin.name
+							  )
+							: plugin.address_waits
+							? sprintf(
+									/* translators: %s: a plugin's name. */
+									__( '%s’s sign-in address is waiting to come over', 'bettershield' ),
+									plugin.name
+							  )
+							: switchOffTitle( plugin )
+					}
 					desc={ switchOffText( plugin ) }
 					onDismiss={ 'switch-off' === busy ? undefined : () => dismissSwitchOff( plugin.file ) }
+					// Several notices sit together: each names its plugin (#3116).
+					/* translators: %s: a plugin's name. */
+					dismissLabel={ sprintf( __( 'Dismiss the notice about %s', 'bettershield' ), plugin.name ) }
 					actions={
-						plugin.deactivate_url ? (
+						plugin.address_left || plugin.address_lost ? (
+							<Button type="secondary" size="sm" href={ plugin.login_url }>
+								{ __( 'Open Login & Access', 'bettershield' ) }
+							</Button>
+						) : plugin.address_waits ? (
+							<Button type="secondary" size="sm" href={ plugin.recovery_url }>
+								{ __( 'Set Up Recovery', 'bettershield' ) }
+							</Button>
+						) : plugin.deactivate_url ? (
 							<Button type="secondary" size="sm" href={ plugin.deactivate_url }>
 								{ __( 'Deactivate', 'bettershield' ) }
 							</Button>

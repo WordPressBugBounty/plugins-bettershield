@@ -44,6 +44,21 @@ final class BackupCodes {
 	private const FOREIGN = 'wp:';
 
 	/**
+	 * Which code each hash brought over from another plugin stands for, as a
+	 * keyed digest, so that spending it can be remembered: the plugin's own
+	 * copy of the code is never told, and brought over again it came back
+	 * unspent (#3117).
+	 */
+	private const ORIGINS = 'bettershield_backup_codes_origins';
+
+	/**
+	 * The keyed digests of codes brought over and spent here. Kept when the
+	 * account's codes are forgotten, as they are when its accounts go back
+	 * to that plugin, so a round trip never brings a spent one back.
+	 */
+	private const SPENT = 'bettershield_backup_codes_spent';
+
+	/**
 	 * Generate a set for an enrollment that has not armed yet. The hashes
 	 * are held aside; whatever set is in force stays in force. Returns the
 	 * plaintext codes — the only moment they exist in the clear.
@@ -157,14 +172,33 @@ final class BackupCodes {
 	 */
 	public static function bring_over( int $user_id, array $codes, array $hashes = array() ): int {
 		$foreign = array_values( array_filter( $hashes, array( self::class, 'is_wordpress_hash' ) ) );
+		$spent   = self::spent( $user_id );
 		$hashes  = array();
+		$origins = array();
 
+		// A code spent here before is left behind, wherever its copy says it is unused.
 		foreach ( $codes as $code ) {
-			$hashes[] = password_hash( $code, PASSWORD_BCRYPT, array( 'cost' => self::IMPORTED_COST ) );
+			$normal = self::imported_code( (string) $code );
+			$print  = self::fingerprint( '' !== $normal ? $normal : (string) $code );
+
+			if ( in_array( $print, $spent, true ) ) {
+				continue;
+			}
+
+			$hash             = password_hash( $code, PASSWORD_BCRYPT, array( 'cost' => self::IMPORTED_COST ) );
+			$hashes[]         = $hash;
+			$origins[ $hash ] = $print;
 		}
 
 		foreach ( $foreign as $hash ) {
-			$hashes[] = self::FOREIGN . $hash;
+			$print = self::fingerprint( $hash );
+
+			if ( in_array( $print, $spent, true ) ) {
+				continue;
+			}
+
+			$hashes[]                           = self::FOREIGN . $hash;
+			$origins[ self::FOREIGN . $hash ] = $print;
 		}
 
 		if ( array() === $hashes ) {
@@ -172,8 +206,40 @@ final class BackupCodes {
 		}
 
 		update_user_meta( $user_id, self::META, $hashes );
+		update_user_meta( $user_id, self::ORIGINS, $origins );
 
 		return count( $hashes );
+	}
+
+	/**
+	 * A keyed digest of a code or hash brought over: enough to know it again,
+	 * nothing that gives the code away.
+	 */
+	private static function fingerprint( string $value ): string {
+		return hash_hmac( 'sha256', $value, wp_salt( 'auth' ) );
+	}
+
+	/** @return string[] The digests of codes brought over and spent here. */
+	private static function spent( int $user_id ): array {
+		$spent = get_user_meta( $user_id, self::SPENT, true );
+
+		return is_array( $spent ) ? array_values( array_filter( $spent, 'is_string' ) ) : array();
+	}
+
+	/** Remember that a code brought over was spent, once it is. */
+	private static function remember_spent( int $user_id, string $hash ): void {
+		$origins = get_user_meta( $user_id, self::ORIGINS, true );
+
+		if ( ! is_array( $origins ) || ! isset( $origins[ $hash ] ) || ! is_string( $origins[ $hash ] ) ) {
+			return;
+		}
+
+		$spent   = self::spent( $user_id );
+		$spent[] = $origins[ $hash ];
+		unset( $origins[ $hash ] );
+
+		update_user_meta( $user_id, self::SPENT, array_values( array_unique( $spent ) ) );
+		update_user_meta( $user_id, self::ORIGINS, $origins );
 	}
 
 	/**
@@ -258,7 +324,13 @@ final class BackupCodes {
 			// The fourth argument is the condition: core turns it into
 			// `UPDATE ... WHERE meta_value = <the set just read>`, and reports
 			// the row count back as false when nothing matched.
-			return (bool) update_user_meta( $user_id, self::META, array_values( $remaining ), $hashes );
+			$spent = (bool) update_user_meta( $user_id, self::META, array_values( $remaining ), $hashes );
+
+			if ( $spent ) {
+				self::remember_spent( $user_id, $hash );
+			}
+
+			return $spent;
 		}
 
 		return false;
@@ -308,7 +380,13 @@ final class BackupCodes {
 		$remaining = $hashes;
 		unset( $remaining[ $index ] );
 
-		return (bool) update_user_meta( $user_id, self::META, array_values( $remaining ), $hashes );
+		$spent = (bool) update_user_meta( $user_id, self::META, array_values( $remaining ), $hashes );
+
+		if ( $spent ) {
+			self::remember_spent( $user_id, $hash );
+		}
+
+		return $spent;
 	}
 
 	/**
@@ -333,5 +411,12 @@ final class BackupCodes {
 	public static function forget( int $user_id ): void {
 		delete_user_meta( $user_id, self::META );
 		delete_user_meta( $user_id, self::PENDING );
+		// Not what was spent: see SPENT.
+		delete_user_meta( $user_id, self::ORIGINS );
+	}
+
+	/** Forget which codes brought over were spent here, when the person is erased. */
+	public static function forget_spent( int $user_id ): void {
+		delete_user_meta( $user_id, self::SPENT );
 	}
 }

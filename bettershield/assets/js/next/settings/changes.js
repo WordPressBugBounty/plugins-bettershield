@@ -47,6 +47,28 @@ function settingNames() {
 			: /* translators: %d: a number of minutes. */
 			  sprintf( _n( '%d minute', '%d minutes', Number( value ), 'bettershield' ), Number( value ) );
 
+	// The same, in the largest whole unit: "6 hours" and "1 day", where
+	// "360 minutes" and "1440 minutes" were said (#3116).
+	const duration = ( value ) => {
+		const count = Number( value );
+
+		if ( null === value || '' === value || ! Number.isFinite( count ) ) {
+			return undefined;
+		}
+
+		if ( count > 0 && 0 === count % 1440 ) {
+			/* translators: %d: a number of days. */
+			return sprintf( _n( '%d day', '%d days', count / 1440, 'bettershield' ), count / 1440 );
+		}
+
+		if ( count > 0 && 0 === count % 60 ) {
+			/* translators: %d: a number of hours. */
+			return sprintf( _n( '%d hour', '%d hours', count / 60, 'bettershield' ), count / 60 );
+		}
+
+		return minutes( value );
+	};
+
 	return {
 		password_policy: {
 			enabled: { label: __( 'Require a minimum length for new passwords', 'bettershield' ), weakens: off },
@@ -59,8 +81,8 @@ function settingNames() {
 			enabled: { label: __( 'Sign-in protection', 'bettershield' ), weakens: off },
 			attempt_limit: { label: __( 'Sign-in attempt limits', 'bettershield' ), weakens: off },
 			threshold: { label: __( 'Failures allowed', 'bettershield' ), weakens: higher },
-			window_minutes: { label: __( 'Counted within (minutes)', 'bettershield' ), weakens: lower },
-			lockout_minutes: { label: __( 'Lockout lasts (minutes)', 'bettershield' ), weakens: lower },
+			window_minutes: { label: __( 'Counted within', 'bettershield' ), weakens: lower, value: duration },
+			lockout_minutes: { label: __( 'Lockout lasts', 'bettershield' ), weakens: lower, value: duration },
 			allowlist: { label: __( 'Always allowed', 'bettershield' ), weakens: added },
 			blocklist: { label: __( 'Never allowed to sign in', 'bettershield' ), weakens: removed },
 			trusted_proxies: { label: __( 'Addresses of your CDN or proxy', 'bettershield' ) },
@@ -86,8 +108,8 @@ function settingNames() {
 				fields: {
 					enabled: { own: true, weakens: off },
 					threshold: { label: __( 'limit per visitor', 'bettershield' ), weakens: higher },
-					window_minutes: { label: __( 'counted within', 'bettershield' ), weakens: lower, value: minutes },
-					lockout_minutes: { label: __( 'block lasts', 'bettershield' ), weakens: lower, value: minutes },
+					window_minutes: { label: __( 'counted within', 'bettershield' ), weakens: lower, value: duration },
+					lockout_minutes: { label: __( 'block lasts', 'bettershield' ), weakens: lower, value: duration },
 				},
 			},
 		},

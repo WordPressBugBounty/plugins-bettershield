@@ -216,6 +216,22 @@ final class Permissions {
 	}
 
 	/**
+	 * Something that belongs to the network, done in the direction that puts
+	 * protection back: the network's capability and a person's own session,
+	 * without the password again. That gate asks before a protection comes
+	 * down and never before one goes up.
+	 *
+	 * @return bool|\WP_Error
+	 */
+	public static function network_manage_restoring() {
+		if ( ! is_multisite() || ! current_user_can( 'manage_network_options' ) ) {
+			return false;
+		}
+
+		return self::not_an_application_password();
+	}
+
+	/**
 	 * Applying a hardening item.
 	 *
 	 * Applying adds protection, so a token may do it — except for the items

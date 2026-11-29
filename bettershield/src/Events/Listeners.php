@@ -66,6 +66,18 @@ final class Listeners {
 	private array $roles_pending = array();
 
 	/**
+	 * Rows about an account's roles held until the request is over, by site
+	 * and account, with the roles the request found it holding. A profile
+	 * save on a bbPress site drops the forum role for a moment and puts it
+	 * back: said at that step, a save that changed nothing recorded a High
+	 * "role changed" and two grants (#3130). Recorded only where the roles
+	 * the account ends with differ from those it started with.
+	 *
+	 * @var array<int, array<int, array{before: string[], rows: array<int, callable>}>>
+	 */
+	private array $user_roles_pending = array();
+
+	/**
 	 * The plugins activated on this request, which is what usually rewrites
 	 * the role map.
 	 *
@@ -177,6 +189,7 @@ final class Listeners {
 		// What a role may do, said once per request rather than once per
 		// add_cap() (#2080).
 		add_action( 'bettershield_events_before_flush', array( $this, 'record_role_changes' ) );
+		add_action( 'bettershield_events_before_flush', array( $this, 'record_user_role_changes' ) );
 		add_action( 'deactivated_plugin', array( $this, 'on_plugin_deactivated' ), 10, 1 );
 		// Its name read while its files are still there (#2120).
 		add_action( 'delete_plugin', array( $this, 'before_plugin_deleted' ), 10, 1 );
@@ -632,9 +645,9 @@ final class Listeners {
 		$policy     = \BetterShield\Password\Policy::instance();
 		$privileged = $policy->roles_are_privileged( $now ) || $policy->roles_are_privileged( $old_roles );
 
-		Writer::instance()->record(
-			'user_role_changed',
-			$privileged ? Writer::SEVERITY_HIGH : Writer::SEVERITY_MEDIUM,
+		// Who made it, as it was when it happened.
+		$args = array_merge(
+			self::actor_now(),
 			array(
 				'object_type' => 'user',
 				'object_id'   => (string) $user_id,
@@ -644,6 +657,94 @@ final class Listeners {
 				),
 			)
 		);
+
+		$this->hold_user_role_row(
+			$user_id,
+			$old_roles,
+			fn() => Writer::instance()->record( 'user_role_changed', $privileged ? Writer::SEVERITY_HIGH : Writer::SEVERITY_MEDIUM, $args )
+		);
+	}
+
+	/**
+	 * Hold one row about an account's roles until the request is over.
+	 *
+	 * The write is held whole, as the call that makes it, so what each row
+	 * is recorded as stays readable where it is decided.
+	 *
+	 * @param string[] $before The account's roles before this step.
+	 * @param callable $write  Records the row.
+	 */
+	private function hold_user_role_row( int $user_id, array $before, callable $write ): void {
+		$site = get_current_blog_id();
+
+		if ( ! isset( $this->user_roles_pending[ $site ][ $user_id ] ) ) {
+			$this->user_roles_pending[ $site ][ $user_id ] = array(
+				'before' => array_values( $before ),
+				'seen'   => array_values( $before ),
+				'rows'   => array(),
+			);
+		}
+
+		// Every role the account held at some point of the request, so a
+		// privileged one given and taken back before the end is still seen.
+		$user = get_userdata( $user_id );
+		if ( $user instanceof \WP_User ) {
+			$this->user_roles_pending[ $site ][ $user_id ]['seen'] = array_values(
+				array_unique( array_merge( $this->user_roles_pending[ $site ][ $user_id ]['seen'], (array) $user->roles ) )
+			);
+		}
+
+		$this->user_roles_pending[ $site ][ $user_id ]['rows'][] = $write;
+	}
+
+	/**
+	 * The held rows about accounts' roles, recorded for each account whose
+	 * roles at the end of the request differ from those it started with.
+	 */
+	public function record_user_role_changes(): void {
+		$pending                  = $this->user_roles_pending;
+		$this->user_roles_pending = array();
+
+		foreach ( $pending as $site => $accounts ) {
+			$switched = is_multisite() && (int) $site !== get_current_blog_id();
+
+			if ( $switched ) {
+				switch_to_blog( (int) $site );
+			}
+
+			try {
+				foreach ( $accounts as $user_id => $held ) {
+					$user   = new \WP_User( (int) $user_id );
+					$now    = $user->exists() ? array_values( (array) $user->roles ) : array();
+					$before = $held['before'];
+
+					sort( $now );
+					sort( $before );
+
+					if ( $now === $before ) {
+						/*
+						 * Back where it started. A role that comes and goes is
+						 * routine churn, except a privileged one: for that
+						 * moment the account could use it, so the grant and its
+						 * removal are recorded as they happened.
+						 */
+						$briefly = array_values( array_diff( (array) ( $held['seen'] ?? array() ), $before ) );
+
+						if ( array() === $briefly || ! \BetterShield\Password\Policy::instance()->roles_are_privileged( $briefly ) ) {
+							continue;
+						}
+					}
+
+					foreach ( $held['rows'] as $write ) {
+						$write();
+					}
+				}
+			} finally {
+				if ( $switched ) {
+					restore_current_blog();
+				}
+			}
+		}
 	}
 
 	/**
@@ -726,7 +827,10 @@ final class Listeners {
 			return;
 		}
 
-		$this->record_role_change( 'user_role_granted', $user_id, (string) $role );
+		$user = get_userdata( $user_id );
+		$now  = $user instanceof \WP_User ? (array) $user->roles : array();
+
+		$this->record_role_change( 'user_role_granted', $user_id, (string) $role, array_values( array_diff( $now, array( (string) $role ) ) ) );
 	}
 
 	/**
@@ -908,10 +1012,19 @@ final class Listeners {
 		// A check may read what this changed.
 		\BetterShield\Plugin::owe_audit_for_change();
 
-		$this->record_role_change( 'user_role_revoked', $user_id, (string) $role );
+		$user = get_userdata( $user_id );
+		$now  = $user instanceof \WP_User ? (array) $user->roles : array();
+
+		$this->record_role_change( 'user_role_revoked', $user_id, (string) $role, array_values( array_unique( array_merge( $now, array( (string) $role ) ) ) ) );
 	}
 
-	private function record_role_change( string $event, int $user_id, string $role ): void {
+	/**
+	 * @param string[]|null $before The account's roles before this step, to
+	 *                              hold the row until the request is over;
+	 *                              null to record it now (super admin, which
+	 *                              is not a role).
+	 */
+	private function record_role_change( string $event, int $user_id, string $role, ?array $before = null ): void {
 		if ( $user_id <= 0 || '' === $role ) {
 			return;
 		}
@@ -926,15 +1039,26 @@ final class Listeners {
 		$privileged = self::SUPER_ADMIN_ROLE === $role
 			|| \BetterShield\Password\Policy::instance()->roles_are_privileged( array( $role ) );
 
-		Writer::instance()->record(
-			$event,
-			$privileged ? Writer::SEVERITY_HIGH : Writer::SEVERITY_MEDIUM,
-			array(
-				'object_type' => 'user',
-				'object_id'   => (string) $user_id,
-				'context'     => array( 'role' => $role ),
-			)
+		$args = array(
+			'object_type' => 'user',
+			'object_id'   => (string) $user_id,
+			'context'     => array( 'role' => $role ),
 		);
+
+		if ( null !== $before ) {
+			// Who made it, as it was when it happened.
+			$args = array_merge( self::actor_now(), $args );
+
+			$this->hold_user_role_row(
+				$user_id,
+				$before,
+				fn() => Writer::instance()->record( $event, $privileged ? Writer::SEVERITY_HIGH : Writer::SEVERITY_MEDIUM, $args )
+			);
+
+			return;
+		}
+
+		Writer::instance()->record( $event, $privileged ? Writer::SEVERITY_HIGH : Writer::SEVERITY_MEDIUM, $args );
 	}
 
 	/* ---- application passwords ------------------------------------- */
@@ -1759,16 +1883,24 @@ final class Listeners {
 			return;
 		}
 
-		// Checks read these settings and the role map. On a network the
-		// write lands in the site being changed, and so does the flag.
-		\BetterShield\Plugin::owe_audit_for_change();
-
 		global $wpdb;
 
 		// What a role may do is a privilege change, not a setting change, and
 		// it is rated to match: nothing else on this list can quietly promote
 		// every account that holds a role.
 		$is_roles = ( $wpdb->get_blog_prefix() . 'user_roles' ) === $option;
+
+		/*
+		 * Checks read these settings and the role map. On a network the
+		 * write lands in the site being changed, and so does the flag. The
+		 * role map owes it only once the request is seen to have changed it
+		 * (record_role_changes()): a plugin rewriting it and putting it back
+		 * on every admin request made every admin screen run the whole
+		 * audit (#3128).
+		 */
+		if ( ! $is_roles ) {
+			\BetterShield\Plugin::owe_audit_for_change();
+		}
 
 		$context = array();
 
@@ -1841,8 +1973,9 @@ final class Listeners {
 	 * writer's test seam, beside its own buffer.
 	 */
 	public function forget_pending(): void {
-		$this->roles_pending = array();
-		$this->activating    = array();
+		$this->roles_pending      = array();
+		$this->activating         = array();
+		$this->user_roles_pending = array();
 	}
 
 	/**
@@ -1875,13 +2008,9 @@ final class Listeners {
 		$pending          = $this->roles_pending[ $site ];
 		$pending['after'] = $new;
 
-		// Captured as it happens, as every other observed change is: what
-		// the role was is only known now.
-		$token = \BetterShield\Remediation\Observed::option( $option, $old, $new );
-
-		if ( '' !== $token ) {
-			$pending['tokens'][] = $token;
-		}
+		// What the role was is kept as `before`, the map as the request found
+		// it; the old value is saved once the request is over, for what it
+		// changed (observe_role_changes()).
 
 		foreach ( array( 'granted', 'revoked', 'roles_added', 'roles_removed', 'renamed' ) as $key ) {
 			$pending[ $key ] = array_values( array_unique( array_merge( $pending[ $key ], $diff[ $key ] ) ) );
@@ -1916,11 +2045,18 @@ final class Listeners {
 			}
 
 			try {
+				$change = self::net_role_change( $change );
+
 				$context = $this->role_changes( $change, $activating );
 
 				if ( null === $context ) {
 					continue;
 				}
+
+				// Changed by the end of the request: the next screen audits.
+				\BetterShield\Plugin::owe_audit_for_change();
+
+				$change['tokens'] = self::observe_role_changes( (string) $change['option'], (array) $change['before'], (array) ( $change['after'] ?? array() ) );
 
 				// The row links the way back where it stands for one change
 				// that has one; the rest are listed where observed changes are.
@@ -1946,6 +2082,73 @@ final class Listeners {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Save the old value of each role the request changed, once, from the map
+	 * as the request found it and left it.
+	 *
+	 * Saved on every write, a plugin that takes a capability away and gives
+	 * it back on each admin request used two of the hourly hundred and the
+	 * site's thousand per page load, all for a role it left as it was, and a
+	 * real change later in the hour was not saved (#3129). One role at a
+	 * time, so a request that changes two roles still saves both.
+	 *
+	 * @param array<string, mixed> $before
+	 * @param array<string, mixed> $after
+	 * @return string[] The tokens saved.
+	 */
+	private static function observe_role_changes( string $option, array $before, array $after ): array {
+		$tokens = array();
+
+		foreach ( array_keys( $after ) as $role ) {
+			if ( ! isset( $before[ $role ] ) || $before[ $role ] === $after[ $role ] ) {
+				continue;
+			}
+
+			$one          = $before;
+			$one[ $role ] = $after[ $role ];
+			$token        = \BetterShield\Remediation\Observed::option( $option, $before, $one );
+
+			if ( '' !== $token ) {
+				$tokens[] = $token;
+			}
+		}
+
+		return $tokens;
+	}
+
+	/**
+	 * A request's role changes as the request left them.
+	 *
+	 * A plugin that takes a capability away and gives it straight back on
+	 * every admin request wrote "granted" and "took away" as a High row, and
+	 * an alert, on every page load, with the role ending each request as it
+	 * began (#3127). What the role held at the start and holds at the end
+	 * is what is said, with one exception kept on purpose: a capability the
+	 * role did not hold at the start, granted and taken back, is still said
+	 * both ways, because for that moment every account holding the role
+	 * could use it. A capability taken away and given back never let anyone
+	 * do more than before, and says nothing.
+	 *
+	 * @param array<string, mixed> $change What note_role_change() gathered.
+	 * @return array<string, mixed>
+	 */
+	private static function net_role_change( array $change ): array {
+		$before = (array) $change['before'];
+		$net    = self::role_diff( $before, (array) ( $change['after'] ?? array() ) );
+		$held   = self::role_diff( array(), $before )['granted'];
+
+		// Granted at some point and not held at the start: said, even if taken back.
+		$briefly = array_values( array_diff( (array) $change['granted'], $held, $net['granted'] ) );
+
+		$change['granted']     = array_values( array_unique( array_merge( $net['granted'], $briefly ) ) );
+		$change['revoked']     = array_values( array_unique( array_merge( $net['revoked'], array_intersect( $briefly, (array) $change['revoked'] ) ) ) );
+		$change['roles_added'] = array_values( array_unique( array_merge( $net['roles_added'], array_diff( (array) $change['roles_added'], array_keys( $before ) ) ) ) );
+		$change['roles_removed'] = $net['roles_removed'];
+		$change['renamed']       = $net['renamed'];
+
+		return $change;
 	}
 
 	/**

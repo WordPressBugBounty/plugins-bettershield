@@ -467,7 +467,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 		wp_cache_flush();
 
 		// Per-user records: the password-policy flag and the two-factor set.
-		$meta_keys = array( 'bettershield_password_below_policy', 'bettershield_totp_secret', 'bettershield_totp_pending', 'bettershield_totp_confirmed', 'bettershield_totp_last_step', 'bettershield_backup_codes', 'bettershield_backup_codes_pending', 'bettershield_2fa_park', 'bettershield_2fa_required_since', 'bettershield_sudo_until', 'bettershield_passkey_confirmed_until', 'bettershield_last_login', 'bettershield_release_seen', 'bettershield_last_overview_visit', 'bettershield_overview_visit_window', 'bettershield_app_password_limits', 'bettershield_account_notice_queue' );
+		$meta_keys = array( 'bettershield_password_below_policy', 'bettershield_totp_secret', 'bettershield_totp_pending', 'bettershield_totp_confirmed', 'bettershield_totp_last_step', 'bettershield_backup_codes', 'bettershield_backup_codes_pending', 'bettershield_backup_codes_origins', 'bettershield_backup_codes_spent', 'bettershield_2fa_park', 'bettershield_2fa_required_since', 'bettershield_sudo_until', 'bettershield_passkey_confirmed_until', 'bettershield_last_login', 'bettershield_release_seen', 'bettershield_last_overview_visit', 'bettershield_overview_visit_window', 'bettershield_app_password_limits', 'bettershield_account_notice_queue' );
 
 		/*
 		 * On a network the two-factor grace clock is kept per site, because a

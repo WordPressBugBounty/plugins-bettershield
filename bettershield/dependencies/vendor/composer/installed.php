@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'bettershield/abilities-runtime',
-        'pretty_version' => 'v1.1.14',
-        'version' => '1.1.14.0',
-        'reference' => 'd8cfc9d4e85d6632f9136e1f87c19cbdd392da83',
+        'pretty_version' => 'v1.1.15',
+        'version' => '1.1.15.0',
+        'reference' => 'a6e2311d4d76d354221baab95ac5ef5487f512bb',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -20,9 +20,9 @@
             'dev_requirement' => false,
         ),
         'bettershield/abilities-runtime' => array(
-            'pretty_version' => 'v1.1.14',
-            'version' => '1.1.14.0',
-            'reference' => 'd8cfc9d4e85d6632f9136e1f87c19cbdd392da83',
+            'pretty_version' => 'v1.1.15',
+            'version' => '1.1.15.0',
+            'reference' => 'a6e2311d4d76d354221baab95ac5ef5487f512bb',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

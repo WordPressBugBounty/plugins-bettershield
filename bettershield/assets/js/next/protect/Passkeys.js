@@ -226,20 +226,28 @@ function SharedTwoFactor( { shared } ) {
 		<Alert
 			layout="default"
 			tone="warning"
-			desc={ sprintf(
-				/* translators: 1: another security plugin's name, 2: how many accounts it has two-factor set up for. */
-				_n(
-					'Two plugins handle two-factor here: BetterShield and %1$s. %2$d account has two-factor set up there, so a passkey cannot sign it in and is not offered to it.',
-					'Two plugins handle two-factor here: BetterShield and %1$s. %2$d accounts have two-factor set up there, so a passkey cannot sign them in and is not offered to them.',
-					shared.count,
-					'bettershield'
+			desc={ [
+				// Every plugin that asks, named in one sentence: "Two plugins" was
+				// said with three, beside a line naming the others (#3118).
+				sprintf(
+					/* translators: %s: one or more security plugin names, e.g. "Wordfence Security and WP 2FA". */
+					_n( '%s also asks for its own codes here.', '%s also ask for their own codes here.', ( shared.names || [ shared.name ] ).length, 'bettershield' ),
+					shared.name
 				),
-				shared.name,
-				shared.count
-			) }
+				sprintf(
+					/* translators: %d: how many accounts have two-factor set up in another plugin. */
+					_n(
+						'%d account has two-factor set up there, so a passkey cannot sign it in and is not offered to it.',
+						'%d accounts have two-factor set up there, so a passkey cannot sign them in and is not offered to them.',
+						shared.count,
+						'bettershield'
+					),
+					shared.count
+				),
+			].join( ' ' ) }
 			actions={
 				<Button type="secondary" size="sm" isBusy={ isWorking( busy, 'setup-reopen' ) } onClick={ () => reopenSetup( 'coexistence' ) }>
-					{ __( 'Choose in Quick Setup', 'bettershield' ) }
+					{ __( 'Review in Quick Setup', 'bettershield' ) }
 				</Button>
 			}
 		/>

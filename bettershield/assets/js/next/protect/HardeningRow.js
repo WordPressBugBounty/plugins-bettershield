@@ -62,6 +62,29 @@ function picked( field, values ) {
  */
 function Fields( { fields, values, onChange } ) {
 	const box = useRef( null );
+	// The optional boxes opened on this screen: once opened, one stays open.
+	const [ opened, setOpened ] = useState( {} );
+
+	/*
+	 * An optional box that starts empty, as "Other websites to allow" does,
+	 * is folded behind its own name until it is wanted: a row that is off
+	 * stays one line (#3121). A choice that decides what the switch does is
+	 * never folded, and neither is a box already holding something or one
+	 * that starts with a default.
+	 */
+	const folded = ( field ) => false === field.required && ! field.choices && ! field.default && '' === String( values[ field.key ] || '' ) && ! opened[ field.key ];
+
+	const unfold = ( field ) => {
+		setOpened( ( was ) => ( { ...was, [ field.key ]: true } ) );
+
+		window.requestAnimationFrame( () => {
+			const own = box.current && box.current.querySelector( `[data-field="${ field.key }"] input` );
+
+			if ( own ) {
+				own.focus();
+			}
+		} );
+	};
 
 	/*
 	 * Back to the default, and focus with it: the line that held the button
@@ -91,6 +114,16 @@ function Fields( { fields, values, onChange } ) {
 		<div className="bs-ds-hrow__fields" ref={ box }>
 			{ fields.map( ( field ) => {
 				let control;
+
+				if ( folded( field ) ) {
+					return (
+						<div key={ field.key } className="bs-ds-hrow__field" data-field={ field.key }>
+							<Button type="link" size="sm" trailing="chevron-down" trailingTone="3" aria-expanded={ false } onClick={ () => unfold( field ) }>
+								{ field.label }
+							</Button>
+						</div>
+					);
+				}
 
 				if ( field.choices && field.multiple ) {
 					/*
@@ -418,6 +451,8 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	const [ previewFor, setPreviewFor ] = useState( null );
 	const [ previewing, setPreviewing ] = useState( false );
 	const [ fieldValues, setFieldValues ] = useState( {} );
+	// The end of the title line, where the row's questions are drawn.
+	const [ askSlot, setAskSlot ] = useState( null );
 	const [ monitorOpen, setMonitorOpen ] = useState( false );
 	// What the last undo from this row left in place, and why: a guard file
 	// someone else changed is left alone, and the screen said only "Off"
@@ -726,6 +761,9 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 			id={ titleId }
 			focusKey={ item.id }
 			className={ `bs-ds-hrow${ on ? ' is-on' : '' }` }
+			// "How this works · Preview the Change" on the title line rather
+			// than a line of their own under every row (#3121).
+			titleSlot={ setAskSlot }
 			title={ item.title }
 			about={ item.description }
 			// Where "On" comes from, for a row nothing outside can check, in the
@@ -885,6 +923,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 			<Topics
 				items={ topics }
 				about={ item.title }
+				askSlot={ askSlot }
 				// One open at a time in the row: an answer closes the
 				// preview, and the preview closes the answer (#2523).
 				shut={ !! showing }

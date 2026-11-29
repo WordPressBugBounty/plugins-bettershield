@@ -44,12 +44,20 @@ function jobsText( jobs ) {
  */
 export function migrateText( plugin ) {
 	const parts = [
-		sprintf(
-			/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits". */
-			__( '%1$s still handles %2$s here. BetterShield can take this over and bring its settings with it.', 'bettershield' ),
-			plugin.name,
-			jobsText( plugin.jobs )
-		),
+		// Its settings are offered only where it has some to bring (#3118).
+		false !== plugin.brings
+			? sprintf(
+					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits". */
+					__( '%1$s still handles %2$s here. BetterShield can take this over and bring its settings with it.', 'bettershield' ),
+					plugin.name,
+					jobsText( plugin.jobs )
+			  )
+			: sprintf(
+					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits". */
+					__( '%1$s still handles %2$s here. BetterShield can take this over with its own settings; nothing comes over from %1$s.', 'bettershield' ),
+					plugin.name,
+					jobsText( plugin.jobs )
+			  ),
 	];
 
 	if ( plugin.accounts > 0 ) {
@@ -73,12 +81,19 @@ export function migrateText( plugin ) {
 		plugin.can_deactivate
 			? sprintf(
 					/* translators: %s: a plugin's name. */
-					__( 'Migrate & Deactivate moves it, then switches %s off.', 'bettershield' ),
+					_n( 'Migrate & Deactivate moves this job, then switches %s off.', 'Migrate & Deactivate moves these jobs, then switches %s off.', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
+					plugin.name
+			  )
+			: plugin.network
+			? // A site's administrator can't switch off a network-active plugin (#3118).
+			  sprintf(
+					/* translators: %s: a plugin's name. */
+					_n( 'Migrate moves this job. Then a network administrator deactivates %s from Network Admin › Plugins to finish.', 'Migrate moves these jobs. Then a network administrator deactivates %s from Network Admin › Plugins to finish.', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
 					plugin.name
 			  )
 			: sprintf(
 					/* translators: %s: a plugin's name. */
-					__( 'Migrate moves it. Then deactivate %s from the Plugins screen to finish.', 'bettershield' ),
+					_n( 'Migrate moves this job. Then deactivate %s from the Plugins screen to finish.', 'Migrate moves these jobs. Then deactivate %s from the Plugins screen to finish.', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
 					plugin.name
 			  )
 	);
@@ -123,9 +138,24 @@ export default function MigrateNotice() {
 					) }
 					desc={ migrateText( plugin ) }
 					onDismiss={ working ? undefined : () => dismissMigrate( plugin.file ) }
+					// Several notices sit together: each control names its plugin (#3116).
+					/* translators: %s: a plugin's name. */
+					dismissLabel={ sprintf( __( 'Dismiss the notice about %s', 'bettershield' ), plugin.name ) }
 					actions={
 						<>
-							<Button type="primary" size="sm" isBusy={ 'migrate' === busy } disabled={ working } onClick={ () => {
+							<Button
+								type="primary"
+								size="sm"
+								isBusy={ 'migrate' === busy }
+								disabled={ working }
+								aria-label={
+									plugin.can_deactivate
+										? /* translators: %s: a plugin's name. */
+										  sprintf( __( 'Migrate & Deactivate %s', 'bettershield' ), plugin.name )
+										: /* translators: %s: a plugin's name. */
+										  sprintf( __( 'Migrate %s', 'bettershield' ), plugin.name )
+								}
+								onClick={ () => {
 									announce(
 										sprintf(
 											/* translators: %s: a plugin's name. */
@@ -137,7 +167,14 @@ export default function MigrateNotice() {
 								} }>
 								{ plugin.can_deactivate ? __( 'Migrate & Deactivate', 'bettershield' ) : __( 'Migrate', 'bettershield' ) }
 							</Button>
-							<Button type="secondary" size="sm" disabled={ working } onClick={ () => reopenSetup( 'coexistence' ) }>
+							<Button
+								type="secondary"
+								size="sm"
+								disabled={ working }
+								/* translators: %s: a plugin's name. */
+								aria-label={ sprintf( __( 'Review %s in Quick Setup', 'bettershield' ), plugin.name ) }
+								onClick={ () => reopenSetup( 'coexistence' ) }
+							>
 								{ __( 'Review in Quick Setup', 'bettershield' ) }
 							</Button>
 						</>

@@ -1584,14 +1584,56 @@ final class Manager {
 			return;
 		}
 
-		status_header( 404 );
-		nocache_headers();
+		/*
+		 * Answered as any missing address is, with the theme's own page, not
+		 * a page of this plugin's: a plain one here marked the address as
+		 * closed on purpose. The request is left asking for nothing, so no
+		 * plugin that routes on a query variable serves it and core's query
+		 * comes back not found. The one that reads the address itself does
+		 * so later on this hook, so the address is held back until the hook
+		 * is over, and the theme then draws the page for the one asked for.
+		 */
+		$wp->query_vars    = array( 'error' => '404' );
+		$wp->matched_rule  = '';
+		$wp->matched_query = '';
 
-		wp_die(
-			esc_html__( 'This page is not available.', 'bettershield' ),
-			esc_html__( 'Not found', 'bettershield' ),
-			array( 'response' => 404 )
-		);
+		if ( isset( $_SERVER['REQUEST_URI'] ) ) {
+			$asked                  = $_SERVER['REQUEST_URI']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- put back exactly as it came; nothing is stored or printed.
+			$_SERVER['REQUEST_URI'] = trailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) );
+
+			$put_back = static function () use ( &$put_back, $asked ): void {
+				$_SERVER['REQUEST_URI'] = $asked;
+				remove_action( 'parse_request', $put_back, PHP_INT_MAX );
+			};
+
+			add_action( 'parse_request', $put_back, PHP_INT_MAX );
+		}
+
+		self::main_query_finds_nothing();
+	}
+
+	/**
+	 * Let the next main query come back empty, as it does for an address
+	 * nothing lives at.
+	 *
+	 * A request left asking for nothing but `error=404` is marked not found,
+	 * yet the query still runs unconstrained and hands back the latest post,
+	 * which becomes the global post. The page drawn for it then differs from
+	 * any other missing address: comments open, the post's data in reach of
+	 * the theme and of anything printing on the page.
+	 */
+	public static function main_query_finds_nothing(): void {
+		$nothing = static function ( $posts, $query ) use ( &$nothing ) {
+			if ( ! $query instanceof \WP_Query || ! $query->is_main_query() ) {
+				return $posts;
+			}
+
+			remove_filter( 'posts_pre_query', $nothing, PHP_INT_MAX );
+
+			return array();
+		};
+
+		add_filter( 'posts_pre_query', $nothing, PHP_INT_MAX, 2 );
 	}
 
 	/**

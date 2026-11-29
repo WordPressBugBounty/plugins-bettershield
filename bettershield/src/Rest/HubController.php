@@ -198,7 +198,7 @@ final class HubController {
 		if ( ! Pairing::pretty_routed() ) {
 			return new \WP_Error(
 				'bettershield_hub_plain_permalinks',
-				__( 'Connecting needs pretty permalinks. Choose any structure except Plain under Settings → Permalinks, then come back.', 'bettershield' ),
+				__( 'Connecting needs pretty permalinks. Choose any structure except Plain under Settings › Permalinks, then come back.', 'bettershield' ),
 				array( 'status' => 409 )
 			);
 		}

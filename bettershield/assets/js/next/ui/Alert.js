@@ -39,8 +39,9 @@ const ALIASES = { safe: 'success', good: 'success', caution: 'warning' };
  * @param {*}        props.live      Announce it: true for an action just taken, 'alert' for one that was refused.
  * @param {Object}   props.alertRef  Takes the alert's element, to move focus to it.
  * @param {string}   props.icon      An icon in place of the tone's own.
+ * @param {string}   props.dismissLabel The dismiss button's name, where several alerts sit together.
  */
-export default function Alert( { tone = 'success', layout = 'compact', title, desc, children, onDismiss, actions, live = false, alertRef, icon: iconName = '' } ) {
+export default function Alert( { tone = 'success', layout = 'compact', title, desc, children, onDismiss, actions, live = false, alertRef, icon: iconName = '', dismissLabel = '' } ) {
 	const known = ALIASES[ tone ] || ( ICONS[ tone ] ? tone : 'info' );
 	const [ icon, iconTone ] = ICONS[ known ];
 	const description = desc || children || null;
@@ -48,7 +49,7 @@ export default function Alert( { tone = 'success', layout = 'compact', title, de
 	const shape = [ 'default', 'banner' ].includes( layout ) ? layout : 'compact';
 	const classes = `bs-ds-alert bs-ds-alert--${ known }${ 'compact' === shape ? '' : ` bs-ds-alert--${ shape }` }`;
 	const dismiss = onDismiss ? (
-		<button type="button" className="bs-ds-alert__dismiss" aria-label={ __( 'Dismiss', 'bettershield' ) } onClick={ onDismiss }>
+		<button type="button" className="bs-ds-alert__dismiss" aria-label={ dismissLabel || __( 'Dismiss', 'bettershield' ) } onClick={ onDismiss }>
 			<Icon name="x" size={ 16 } tone="2" />
 		</button>
 	) : null;

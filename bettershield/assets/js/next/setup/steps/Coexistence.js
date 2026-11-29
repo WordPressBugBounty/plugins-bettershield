@@ -455,7 +455,8 @@ export default function Coexistence() {
 		.filter( bringsLimits )
 		.sort( ( a, b ) => a.limits.rank - b.limits.rank );
 	const limitsKept = limitsFrom[ 0 ];
-	const limitsLost = ( source ) => Boolean( limitsKept ) && limitsFrom.includes( source ) && source !== limitsKept;
+	// By key: the import list below holds copies of the sources, and the tip reads those.
+	const limitsLost = ( source ) => Boolean( limitsKept ) && source.key !== limitsKept.key && limitsFrom.some( ( one ) => one.key === source.key );
 
 	const imports = carrying
 		.map( ( source ) => ( limitsLost( source ) ? { ...source, carried: source.carried.filter( ( title ) => ! source.limits.drops.includes( title ) ) } : source ) )
@@ -746,7 +747,7 @@ export default function Coexistence() {
 					{ [
 						sprintf(
 							/* translators: 1: one or more plugin names, 2: this plugin's name. */
-							__( 'Deactivate %1$s on the Plugins screen when ready. %2$s never switches it off.', 'bettershield' ),
+							_n( 'Deactivate %1$s on the Plugins screen when ready. %2$s never switches it off.', 'Deactivate %1$s on the Plugins screen when ready. %2$s never switches them off.', away.length, 'bettershield' ),
 							listOf( away.map( ( plugin ) => plugin.name ) ),
 							brand()
 						),
@@ -761,6 +762,72 @@ export default function Coexistence() {
 					</Button>
 				</span>
 			</>
+		);
+	};
+
+	/*
+	 * The sign-in numbers a source brings, said with the card: the tip read
+	 * only "Login protection" while the lockout fell from two hours to one
+	 * minute, and the plugin whose numbers were dropped went unnamed (#3119).
+	 */
+	const limitsLine = ( source ) => {
+		if ( ! bringsLimits( source ) || ! source.limits.numbers ) {
+			return null;
+		}
+
+		if ( limitsLost( source ) ) {
+			return null;
+		}
+
+		const dropped = limitsFrom.filter( limitsLost ).map( ( one ) => one.name );
+
+		const { threshold, window_minutes: windowMinutes, lockout_minutes: lockoutMinutes } = source.limits.numbers;
+		const current = source.limits.current || {};
+		const looser = source.limits.looser || [];
+		const said = {
+			/* translators: 1: attempts allowed now, 2: attempts allowed after. */
+			threshold: sprintf( __( 'attempts allowed go from %1$s to %2$s', 'bettershield' ), formatCount( current.threshold ), formatCount( threshold ) ),
+			/* translators: 1: minutes now, 2: minutes after. */
+			window_minutes: sprintf( __( 'failures are counted over %2$s minutes instead of %1$s', 'bettershield' ), formatCount( current.window_minutes ), formatCount( windowMinutes ) ),
+			/* translators: 1: minutes now, 2: minutes after. */
+			lockout_minutes: sprintf( __( 'the lockout drops from %1$s minutes to %2$s', 'bettershield' ), formatCount( current.lockout_minutes ), formatCount( lockoutMinutes ) ),
+		};
+
+		return (
+			<span className="bs-ds-setup-coex__limits">
+				{ sprintf(
+					/* translators: 1: failed attempts allowed, 2: minutes they are counted over, 3: minutes locked out. */
+					_n(
+						'Sign-in attempt limits: %1$s failed try in %2$s minutes, then a %3$s-minute lockout.',
+						'Sign-in attempt limits: %1$s failed tries in %2$s minutes, then a %3$s-minute lockout.',
+						threshold,
+						'bettershield'
+					),
+					formatCount( threshold ),
+					formatCount( windowMinutes ),
+					formatCount( lockoutMinutes )
+				) }
+				{ dropped.length > 0 && (
+					<>
+						{ ' ' }
+						{ sprintf(
+							/* translators: %s: one or more plugin names. */
+							_n( 'These are stricter, so %s’s numbers are not used.', 'These are stricter, so the numbers from %s are not used.', dropped.length, 'bettershield' ),
+							listOf( dropped )
+						) }
+					</>
+				) }
+				{ looser.length > 0 && (
+					<strong>
+						{ ' ' }
+						{ sprintf(
+							/* translators: %s: what gets looser, e.g. "the lockout drops from 120 minutes to 1". */
+							__( 'Less protection than now: %s.', 'bettershield' ),
+							listOf( looser.map( ( field ) => said[ field ] ).filter( Boolean ) )
+						) }
+					</strong>
+				) }
+			</span>
 		);
 	};
 
@@ -791,14 +858,18 @@ export default function Coexistence() {
 								) }
 							</strong>{ ' ' }
 							{ listOf( source.carried ) }
+							{ limitsLine( source ) }
 						</span>
 					) ) }
 					<span>
-						{ sprintf(
-							/* translators: %s: the plugin's name. */
-							__( '%s copies these when you continue. The other plugin’s own settings stay as they are.', 'bettershield' ),
-							brand()
-						) }
+						{ 'login_url' === row.job && row.address_waits
+							? // Held for the way back in, it does not come over on continue (#3116).
+							  __( 'The sign-in address comes over once a way back in is set up, later in this setup. The other plugin keeps it until then.', 'bettershield' )
+							: sprintf(
+									/* translators: %s: the plugin's name. */
+									__( '%s copies these when you continue. The other plugin’s own settings stay as they are.', 'bettershield' ),
+									brand()
+							  ) }
 					</span>
 					{ offTip( row ) }
 				</span>
@@ -828,7 +899,13 @@ export default function Coexistence() {
 					  sprintf( _n( '%s other security plugin is active', '%s other security plugins are active', others, 'bettershield' ), formatCount( others ) )
 					: __( 'Another security plugin is active', 'bettershield' )
 			}
-			subtitle={ sprintf( /* translators: %s: the plugin's name. */ __( 'Switch to %s for a seamless security experience.', 'bettershield' ), brand() ) }
+			subtitle={ __( 'Choose which plugin does each job. Nothing changes until you continue.', 'bettershield' ) }
+			// Every job kept, nothing comes over and nothing is switched off (#3116).
+			note={
+				Object.values( choices ).some( ( choice ) => 'bettershield' === choice )
+					? undefined
+					: __( 'Every job stays with the other plugins, so nothing comes over and nothing is switched off.', 'bettershield' )
+			}
 			footer={
 				<Footer
 					primary={ {
@@ -865,7 +942,19 @@ export default function Coexistence() {
 									quiet
 									inline
 									value={ chosen }
-									options={ text.options.map( ( option ) => ( 'bettershield' === option.value ? { ...option, tip: useTip( row ) } : option ) ) }
+									options={ text.options.map( ( option ) => {
+										if ( 'bettershield' === option.value ) {
+											return { ...option, tip: useTip( row ) };
+										}
+
+										/*
+										 * Kept with the other plugin, what does not wait on
+										 * this answer still comes over, the allowed and
+										 * refused addresses among it, and the ⓘ that said so
+										 * sat only on Use BetterShield (#3119).
+										 */
+										return 'keep' === option.value && 'keep' === chosen && ( tipFor[ row.job ] || [] ).length ? { ...option, tip: useTip( row ) } : option;
+									} ) }
 									onChange={ ( value ) => setChoices( { ...choices, [ row.job ]: value } ) }
 								/>
 								{ text.note ? <p className="bs-ds-setup__note">{ text.note }</p> : null }

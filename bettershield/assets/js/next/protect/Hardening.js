@@ -316,6 +316,8 @@ export default function Hardening() {
 				// Not every protection here has a full way back: Strict HTTPS
 				// stays in browsers that saw it (#2821).
 				undoNote={ __( 'Every change is logged, and most can be undone.', 'bettershield' ) }
+				// Links to each card, held in reach while the list scrolls (#3121).
+				sections={ __( 'Hardening sections', 'bettershield' ) }
 			/>
 		</>
 	);

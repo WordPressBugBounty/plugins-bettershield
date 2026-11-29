@@ -718,7 +718,7 @@ final class RecoveryLink {
 	 * was waited on, until the host's gateway gave up with a 504 and the new
 	 * link on the page was never seen (#3059).
 	 */
-	private static function finish_response(): void {
+	public static function finish_response(): void {
 		ignore_user_abort( true );
 
 		if ( function_exists( 'fastcgi_finish_request' ) ) {

@@ -4,7 +4,7 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.1.14
+Stable tag: 1.1.15
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -367,6 +367,18 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 
 == Changelog ==
 
+= 1.1.15 - 29/11/2026 =
+
+- Added: Backups | The backup check reads when your backup plugin last finished a backup, and says when the last one failed
+- Improved: Hardening | A shorter screen: optional boxes fold away, help links sit beside each title, and section links stay in reach
+- Improved: Activity | Repeated rows from one file check, or failed sign-ins from one network, are grouped into one entry you can open
+- Improved: Page not found | Closed author sitemaps, the hidden sign-in page and the decoy page now use your theme's own Page not found page
+- Fixed: Safe mode | A site's safe mode no longer lifts network administrators' sign-in protections, and removing a protection still asks for the password
+- Fixed: Settings migration | Moving from another security plugin keeps the stricter sign-in limits, warns what gets looser, and says "migrated" only when true
+- Fixed: Two-Factor | Backup codes used after moving from another plugin stay used, and only accounts that plugin asked for a code are moved
+- Fixed: Alerts | A plugin that removes and restores a role's permission on every page no longer sends High alerts or reruns the audit
+- Fixed: Sessions | Saving an account whose roles end up unchanged, as on forum sites, no longer signs that account out
+
 = 1.1.14 - 26/11/2026 =
 
 - Added: Two-Factor | Require two-factor for specific people, or leave people out, not only whole roles
@@ -699,6 +711,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 - Added: Multisite | Every site's score in one table and rules a network can set once
 
 == Upgrade Notice ==
+
+= 1.1.15 =
+
+Safe mode now stays within the site it was raised for, and moving from another security plugin keeps the stricter sign-in limits. Using BetterShield Ultra? Update it to 1.1.1 too. Recommended for all sites.
 
 = 1.1.14 =
 

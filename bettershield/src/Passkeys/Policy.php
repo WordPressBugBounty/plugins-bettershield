@@ -502,7 +502,7 @@ final class Policy {
 	 * @param array<string, mixed> $session Core's record of the session.
 	 */
 	public function refuses_session( \WP_User $user, array $session ): bool {
-		if ( ! is_multisite() || SafeMode::is_active() ) {
+		if ( ! is_multisite() || SafeMode::stands_aside_for( $user ) ) {
 			return false;
 		}
 
@@ -532,7 +532,7 @@ final class Policy {
 	 * @return mixed
 	 */
 	public function gate( $user, $username = '', $password = '' ) {
-		if ( ! $user instanceof \WP_User || SafeMode::is_active() ) {
+		if ( ! $user instanceof \WP_User || SafeMode::stands_aside_for( $user ) ) {
 			return $user;
 		}
 

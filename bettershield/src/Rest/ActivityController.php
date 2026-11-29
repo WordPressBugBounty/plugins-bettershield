@@ -183,9 +183,13 @@ final class ActivityController {
 	public function list_events( \WP_REST_Request $request ): \WP_REST_Response {
 		$filters = $this->filters( $request );
 
-		$page = Query::page(
-			array_merge( $filters, array( 'cursor' => (int) $request->get_param( 'cursor' ) ) )
-		);
+		/*
+		 * Read without a filter or a search, back-to-back rows of one event
+		 * from one source come as one entry (#3122). Narrowed, every matching
+		 * row is listed on its own.
+		 */
+		$args = array_merge( $filters, array( 'cursor' => (int) $request->get_param( 'cursor' ) ) );
+		$page = array() === array_filter( $filters, static fn( string $value ): bool => '' !== $value ) ? Query::grouped_page( $args ) : Query::page( $args );
 
 		return rest_ensure_response(
 			array(

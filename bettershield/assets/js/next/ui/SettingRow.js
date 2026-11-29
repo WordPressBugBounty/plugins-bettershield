@@ -98,6 +98,8 @@ export function Toggle( { checked, onChange, disabled = false, labelledBy, descr
  * @param {string}   props.id       The title's id, when something else points at it.
  * @param {string}   props.focusKey The name a link's `?focus=` gives this setting.
  * @param {string}   props.className Extra classes.
+ * @param {Function} props.titleSlot Takes the element at the end of the title line, for a row that draws
+ *                                   its own questions there rather than on a line of their own.
  */
 export default function SettingRow( {
 	title,
@@ -116,6 +118,7 @@ export default function SettingRow( {
 	id,
 	focusKey = undefined,
 	className = '',
+	titleSlot = null,
 } ) {
 	const made = useId().replace( /[^\w-]/g, '' );
 	const titleId = id || `bs-ds-setting-${ made }`;
@@ -165,6 +168,7 @@ export default function SettingRow( {
 							</InfoTip>
 						) : null }
 						{ badge }
+						{ titleSlot ? <span className={ `bs-ds-setting__asks${ lead ? ' bs-ds-setting__asks--lead' : '' }` } ref={ titleSlot } /> : null }
 					</div>
 					{ about ? (
 						<div className="bs-ds-setting__about" id={ aboutId }>

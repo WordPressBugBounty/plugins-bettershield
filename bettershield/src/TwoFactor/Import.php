@@ -19,7 +19,9 @@
  * What cannot come over is said, never skipped quietly: an account whose
  * factor there is not an authenticator app (an email code, a security key),
  * or whose secret cannot be read, is named to the owner before the switch
- * and told by email after it. Unused backup codes come over with the
+ * and recorded after it, which emails the account where the site's alert
+ * settings send account notices to it (administrators by default, everyone
+ * else only when switched on). Unused backup codes come over with the
  * secret: Wordfence's hashed the moment they are read, and the hashes Two
  * Factor and WP 2FA keep of theirs as they are, since a hash is enough to
  * check a code. An account with no code left is told to make a new set.
@@ -191,13 +193,30 @@ final class Import {
 			return 0;
 		}
 
-		$ids = \BetterShield\Onboarding\Coexistence::two_factor_left_behind_ids( $file );
+		$ids  = \BetterShield\Onboarding\Coexistence::two_factor_left_behind_ids( $file );
+		$told = get_option( self::NOT_MOVED_OPTION, array() );
+		$told = is_array( $told ) ? $told : array();
+		$said = array_map( 'intval', (array) ( $told[ $file ] ?? array() ) );
+		$new  = array();
 
+		/*
+		 * Once per account per plugin, as `carry()` tells them: switched on
+		 * and off again, the same account was told again each time, every
+		 * notice queued for email (#3116).
+		 */
 		foreach ( $ids as $user_id ) {
-			self::record( 'two_factor_not_moved', $user_id, (string) $active[ $file ]['name'] );
+			if ( ! in_array( (int) $user_id, $said, true ) ) {
+				self::record( 'two_factor_not_moved', (int) $user_id, (string) $active[ $file ]['name'] );
+				$new[] = (int) $user_id;
+			}
 		}
 
-		return count( $ids );
+		if ( array() !== $new ) {
+			$told[ $file ] = array_values( array_unique( array_merge( $said, $new ) ) );
+			update_option( self::NOT_MOVED_OPTION, $told, false );
+		}
+
+		return count( $new );
 	}
 
 	/**
@@ -213,8 +232,18 @@ final class Import {
 			return;
 		}
 
-		\BetterShield\Onboarding\QuickSetup::keep_two_factor_elsewhere();
 		self::take_back( $file );
+
+		/*
+		 * Two-factor goes back to the other plugins only when this was the
+		 * last one BetterShield holds accounts for. Another plugin's accounts
+		 * still here, and the rule it brought, are still BetterShield's: the
+		 * choice stays, so that rule keeps waiting and this plugin's accounts
+		 * come over again when it is switched off.
+		 */
+		if ( array() === self::open_imports() ) {
+			\BetterShield\Onboarding\QuickSetup::keep_two_factor_elsewhere();
+		}
 
 		if ( ! $network || ! is_multisite() ) {
 			return;
@@ -224,7 +253,11 @@ final class Import {
 
 		foreach ( is_array( $stored ) ? array_map( 'intval', $stored ) : array() as $site ) {
 			switch_to_blog( $site );
-			\BetterShield\Onboarding\QuickSetup::keep_two_factor_elsewhere();
+
+			if ( array() === self::open_imports() ) {
+				\BetterShield\Onboarding\QuickSetup::keep_two_factor_elsewhere();
+			}
+
 			restore_current_blog();
 		}
 	}
@@ -658,7 +691,13 @@ final class Import {
 			}
 		}
 
-		return $out;
+		/*
+		 * Only the accounts it asks for a code, as the setup counts them: it
+		 * keeps a secret after its two-factor is switched off, and for a role
+		 * that may not use it. Every row moved, and accounts signing in with
+		 * a password alone were asked for a code nobody remembered (#3117).
+		 */
+		return array_intersect_key( $out, array_flip( \BetterShield\Onboarding\Coexistence::wfls_asked( array_keys( $out ) ) ) );
 	}
 
 	/**

@@ -131,9 +131,9 @@ final class ReadSurface {
 			),
 			'get-backup-visibility' => array(
 				'label' => __( 'See which backup plugin is installed', 'bettershield' ),
-				'description' => __( 'Recognized active and inactive backup plugins. Host backups, backup age and restore testing remain unknown; plugin presence is not proof of a usable backup.', 'bettershield' ),
+				'description' => __( 'Recognized active and inactive backup plugins, and the last backup as the backup plugin itself records it: last_backup is its time in UTC (ISO 8601) or "unknown", last_backup_by names the plugin, and last_backup_status is finished, failed, finished_earlier, not_reported, none_recorded or unknown. Only some plugins keep that record on the site. Restore testing is not checked; a recorded backup is not proof that it can be restored.', 'bettershield' ),
 				'permission' => 'can_read', 'method' => 'backups',
-				'output' => array( 'active_plugins' => $strings, 'inactive_plugins' => $strings, 'host_backups' => $string, 'last_backup' => $string, 'restore_test' => $string, 'lists_truncated' => $boolean ),
+				'output' => array( 'active_plugins' => $strings, 'inactive_plugins' => $strings, 'host_backups' => $string, 'last_backup' => $string, 'last_backup_by' => $string, 'last_backup_status' => $string, 'restore_test' => $string, 'lists_truncated' => $boolean ),
 			),
 			'get-site-settings' => array(
 				'label' => __( 'Get this site’s own settings', 'bettershield' ),

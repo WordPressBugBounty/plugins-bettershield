@@ -15,7 +15,7 @@
 
 import './Topics.css';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from '@wordpress/element';
+import { createPortal, useEffect, useId, useLayoutEffect, useRef, useState } from '@wordpress/element';
 import { _x, sprintf } from '@wordpress/i18n';
 import useInert from '../../ui/inert';
 import Alert from './Alert';
@@ -24,6 +24,18 @@ import Button from './Button';
 
 function reducedMotion() {
 	return !! window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+}
+
+/**
+ * Drawn where it is, or into another element: React's events still reach
+ * the group through a portal, so Escape closes an answer from either place.
+ *
+ * @param {*}       node   What to draw.
+ * @param {Element} target Where, or nothing for in place.
+ * @return {*} The node, or a portal.
+ */
+function maybePortal( node, target ) {
+	return target ? createPortal( node, target ) : node;
 }
 
 /** A close that never reports its end still lets go of the answer. */
@@ -88,8 +100,10 @@ export function Answer( { item } ) {
  * @param {boolean}  props.shut      The screen opened its own disclosure in `extra`: any open answer closes, so
  *                                   the two never stack open under the row (#2523).
  * @param {Function} props.onOpen    Told when an answer opens, so the screen can close its own.
+ * @param {Element}  props.askSlot   Where to draw the questions instead of on a line of their own, such as a
+ *                                   row's title line; the answers still open under the row.
  */
-export default function Topics( { items, className = '', extra = null, about = '', shut = false, onOpen } ) {
+export default function Topics( { items, className = '', extra = null, about = '', shut = false, onOpen, askSlot = null } ) {
 	// `open` is the topic asked for; `shown` is the one whose answer is drawn,
 	// which outlives `open` by the length of the closing transition.
 	const [ open, setOpen ] = useState( null );
@@ -182,7 +196,8 @@ export default function Topics( { items, className = '', extra = null, about = '
 		// The Escape handler catches keys from the buttons and links inside;
 		// the group itself takes no focus of its own.
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions
-		<div className={ `bs-ds-topics${ open ? ' is-open' : '' }${ className ? ` ${ className }` : '' }` } onKeyDown={ onKeyDown }>
+		<div className={ `bs-ds-topics${ open ? ' is-open' : '' }${ askSlot ? ' is-asked-above' : '' }${ className ? ` ${ className }` : '' }` } onKeyDown={ onKeyDown }>
+			{ maybePortal(
 			<div className="bs-ds-topics__row">
 				{ list.map( ( item ) => (
 					<Button
@@ -213,7 +228,9 @@ export default function Topics( { items, className = '', extra = null, about = '
 					</Button>
 				) ) }
 				{ extra }
-			</div>
+			</div>,
+				askSlot
+			) }
 
 			<div
 				ref={ panel }

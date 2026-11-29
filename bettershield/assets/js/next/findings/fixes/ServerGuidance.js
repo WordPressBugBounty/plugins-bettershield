@@ -176,21 +176,59 @@ export const GUIDES = {
 		links: finding.control && finding.control.url ? [ { label: finding.control.label, href: finding.control.url } ] : [],
 	} ),
 
-	backup_plugin_not_visible: ( evidence, address ) => ( {
-		what: __( 'BetterShield found no active backup plugin it recognizes. Your host may still back up the site, but this check cannot see that.', 'bettershield' ),
-		where: __( 'Backups often come from your hosting provider, outside WordPress. Ask them first; a backup plugin is the other way.', 'bettershield' ),
-		steps: [
-			__( 'Ask your hosting provider whether they back up this site, how often, where the copies are kept, and how to restore one.', 'bettershield' ),
-			__( 'If their backups suit you, choose “I manage this myself” from its menu.', 'bettershield' ),
-			__( 'If not, install a backup plugin that keeps copies off this server, and try restoring one.', 'bettershield' ),
-			thenCheck(),
-		],
-		message: sprintf(
+	backup_plugin_not_visible: ( evidence, address ) => {
+		const plugin = evidence.last_backup_by || ( Array.isArray( evidence.active_plugins ) ? evidence.active_plugins[ 0 ] : '' ) || '';
+		const when = evidence.last_backup && 'unknown' !== evidence.last_backup ? formatTime( evidence.last_backup ) : '';
+		const message = sprintf(
 			/* translators: %s: the site's address, e.g. shop.example.com. */
 			__( 'Hello. Do you back up my site %s? How often, how long are copies kept, and how do I restore one? Thank you.', 'bettershield' ),
 			address
-		),
-	} ),
+		);
+
+		if ( plugin && ( 'never_run' === evidence.state || 'last_failed' === evidence.state ) ) {
+			let what;
+
+			if ( 'never_run' === evidence.state ) {
+				/* translators: %s: a backup plugin's name. */
+				what = sprintf( __( '%s is active, but it reports no backup yet. Until one finishes, there is no copy of the site to go back to.', 'bettershield' ), plugin );
+			} else if ( when ) {
+				/* translators: 1: a backup plugin's name; 2: when its last backup ran. */
+				what = sprintf( __( '%1$s reports that its last backup (%2$s) didn’t finish.', 'bettershield' ), plugin, when );
+			} else {
+				/* translators: %s: a backup plugin's name. */
+				what = sprintf( __( '%s reports that its last backup didn’t finish.', 'bettershield' ), plugin );
+			}
+
+			return {
+				what,
+				outside: false,
+				where: __( 'You fix this in the backup plugin’s own settings. BetterShield only reads what it records.', 'bettershield' ),
+				steps: [
+					'last_failed' === evidence.state
+						? /* translators: %s: a backup plugin's name. */
+						  sprintf( __( 'Open %s and read the log of its last backup to see what stopped it.', 'bettershield' ), plugin )
+						: /* translators: %s: a backup plugin's name. */
+						  sprintf( __( 'Open %s and run a backup, keeping the copy off this server.', 'bettershield' ), plugin ),
+					__( 'Set it to run on a schedule, and try restoring one copy.', 'bettershield' ),
+					__( 'If your host keeps your backups instead, choose “I manage this myself” from its menu.', 'bettershield' ),
+					thenCheck(),
+				],
+				message,
+			};
+		}
+
+		return {
+			what: __( 'BetterShield found no active backup plugin it recognizes. Your host may still back up the site, but this check cannot see that.', 'bettershield' ),
+			where: __( 'Backups often come from your hosting provider, outside WordPress. Ask them first; a backup plugin is the other way.', 'bettershield' ),
+			steps: [
+				__( 'Ask your hosting provider whether they back up this site, how often, where the copies are kept, and how to restore one.', 'bettershield' ),
+				__( 'If their backups suit you, choose “I manage this myself” from its menu.', 'bettershield' ),
+				__( 'If not, install a backup plugin that keeps copies off this server, and try restoring one.', 'bettershield' ),
+				thenCheck(),
+			],
+			message,
+		};
+	},
 
 	plugins_directory_unclaimed: ( evidence, address ) => {
 		const files = Array.isArray( evidence.files ) ? evidence.files : [];

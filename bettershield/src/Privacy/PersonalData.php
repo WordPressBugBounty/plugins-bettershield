@@ -194,6 +194,18 @@ final class PersonalData {
 				'window'     => $until_setup_settles,
 				'on_erasure' => self::ERASURE_REMOVED,
 			),
+			'bettershield_backup_codes_origins'  => array(
+				'what'       => __( 'A keyed digest for each backup code brought over from another two-factor plugin. The codes themselves are not stored.', 'bettershield' ),
+				'why'        => __( 'Spending a code brought over is remembered by its digest, so the other plugin’s copy of it can’t bring it back.', 'bettershield' ),
+				'window'     => $until_two_factor_off,
+				'on_erasure' => self::ERASURE_REMOVED,
+			),
+			'bettershield_backup_codes_spent'    => array(
+				'what'       => __( 'Keyed digests of backup codes brought over from another plugin and spent here.', 'bettershield' ),
+				'why'        => __( 'A spent code stays spent if the other plugin is switched on and off again and its accounts come back.', 'bettershield' ),
+				'window'     => __( 'until the account is erased or the plugin’s data is removed', 'bettershield' ),
+				'on_erasure' => self::ERASURE_REMOVED,
+			),
 			'bettershield_2fa_park'              => array(
 				'what'       => __( 'A hash naming a sign-in that is waiting on the second-factor screen.', 'bettershield' ),
 				'why'        => __( 'It is how that screen finds the sign-in it belongs to, without the sign-in itself being stored where a hash could open it.', 'bettershield' ),
@@ -1088,6 +1100,7 @@ final class PersonalData {
 		Rest\Sudo::forget( (int) $user->ID );
 		Password\Policy::forget_everywhere( (int) $user->ID );
 		TwoFactor\Policy::forget( (int) $user->ID );
+		TwoFactor\BackupCodes::forget_spent( (int) $user->ID );
 		Events\SinceLastVisit::forget( (int) $user->ID );
 		Onboarding\Release::forget( (int) $user->ID );
 		Claim::release( 'newloc_' . (int) $user->ID );

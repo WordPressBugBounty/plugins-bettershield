@@ -562,6 +562,24 @@ final class Protection {
 	}
 
 	/**
+	 * A list's name as the Login screen shows it. The refusal named the
+	 * stored key, so an owner read "allowlist may hold at most 500 entries"
+	 * (#3119).
+	 */
+	public static function list_label( string $list ): string {
+		switch ( $list ) {
+			case 'allowlist':
+				return __( 'Always allowed', 'bettershield' );
+			case 'blocklist':
+				return __( 'Never allowed to sign in', 'bettershield' );
+			case 'trusted_proxies':
+				return __( 'Addresses of your CDN or proxy', 'bettershield' );
+		}
+
+		return $list;
+	}
+
+	/**
 	 * Whether these numbers count fewer failures: a higher threshold, a
 	 * shorter window to reach it in, or a shorter pause once it is reached.
 	 *
@@ -885,11 +903,11 @@ final class Protection {
 		foreach ( array( 'allowlist', 'blocklist', 'trusted_proxies' ) as $list ) {
 			if ( isset( $input[ $list ] ) && ! is_array( $input[ $list ] ) ) {
 				/* translators: %s: the setting's name. */
-				return new \WP_Error( 'bettershield_bad_list', sprintf( __( '%s must be a list.', 'bettershield' ), $list ), array( 'status' => 400 ) );
+				return new \WP_Error( 'bettershield_bad_list', sprintf( __( '%s must be a list.', 'bettershield' ), self::list_label( $list ) ), array( 'status' => 400 ) );
 			}
 			if ( isset( $input[ $list ] ) && count( $input[ $list ] ) > self::MAX_LIST_ENTRIES ) {
 				/* translators: 1: the setting's name, 2: the most entries it may hold. */
-				return new \WP_Error( 'bettershield_list_too_long', sprintf( __( '%1$s may hold at most %2$d entries.', 'bettershield' ), $list, self::MAX_LIST_ENTRIES ), array( 'status' => 400 ) );
+				return new \WP_Error( 'bettershield_list_too_long', sprintf( __( '%1$s may hold at most %2$d entries.', 'bettershield' ), self::list_label( $list ), self::MAX_LIST_ENTRIES ), array( 'status' => 400 ) );
 			}
 		}
 

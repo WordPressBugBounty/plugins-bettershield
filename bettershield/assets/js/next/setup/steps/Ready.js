@@ -37,6 +37,7 @@ import { ROUTES } from '../api';
 import viaCore from '../core';
 import RecommendedPlugins from './Ecosystem';
 import { keepHyphenated, listOf } from '../../../setup/format';
+import { announce } from '../../../ui/announce';
 import brand from '../brand';
 
 function Line( { on = true, children, extra, headRef } ) {
@@ -417,7 +418,12 @@ export default function Ready() {
 										isBusy={ `activate:${ entry.file }` === busy }
 										disabled={ null !== busy }
 										accessibleWhenDisabled={ `activate:${ entry.file }` === busy }
-										onClick={ () => hold( `activate:${ entry.file }`, () => viaCore( entry.activate_url ).then( () => refresh() ) ) }
+										onClick={ () => {
+											// Said as Migrate's press is (#3116).
+											/* translators: %s: a plugin's name. */
+											announce( sprintf( __( 'Turning %s back on…', 'bettershield' ), entry.name ) );
+											hold( `activate:${ entry.file }`, () => viaCore( entry.activate_url ).then( () => refresh() ) );
+										} }
 										/* translators: %s: a plugin's name. */
 										aria-label={ sprintf( __( 'Turn %s Back On', 'bettershield' ), entry.name ) }
 									>
@@ -482,16 +488,30 @@ export default function Ready() {
 		) : null,
 		summary.two_factor.required ? (
 			<Line key="required">
-				{ sprintf(
-					/* translators: %d: number of days. */
-					_n(
-						'Two-factor required for administrators within %d day',
-						'Two-factor required for administrators within %d days',
-						summary.two_factor.grace_days,
-						'bettershield'
-					),
-					summary.two_factor.grace_days
-				) }
+				{ ( summary.two_factor.roles || [] ).length > 0
+					? // Every role it is required of, by name: not administrators alone,
+					  // and not "administrators" for a rule on Editor only (#3118).
+					  sprintf(
+							/* translators: 1: role names, e.g. "Administrator and Editor", 2: number of days. */
+							_n(
+								'Two-factor required for %1$s within %2$d day',
+								'Two-factor required for %1$s within %2$d days',
+								summary.two_factor.grace_days,
+								'bettershield'
+							),
+							listOf( summary.two_factor.roles ),
+							summary.two_factor.grace_days
+					  )
+					: sprintf(
+							/* translators: %d: number of days. */
+							_n(
+								'Two-factor required for administrators within %d day',
+								'Two-factor required for administrators within %d days',
+								summary.two_factor.grace_days,
+								'bettershield'
+							),
+							summary.two_factor.grace_days
+					  ) }
 			</Line>
 		) : null,
 		<Line
@@ -659,8 +679,11 @@ export default function Ready() {
 						<span>
 							{ createInterpolateElement(
 								keepHyphenated(
-									/* translators: <login> and <hardening> wrap links to those screens; <new /> is "(opens in a new tab)" for screen readers. */
-									__( 'Left off: a custom sign-in address on <login>Login & Access<new /></login>, and Strict HTTPS (HSTS) on <hardening>Hardening<new /></hardening>. A mistake with either can lock people out.', 'bettershield' )
+									summary.address_on
+										? /* translators: <hardening> wraps a link to that screen; <new /> is "(opens in a new tab)" for screen readers. */
+										  __( 'Left off: Strict HTTPS (HSTS) on <hardening>Hardening<new /></hardening>. A mistake with it can lock people out.', 'bettershield' )
+										: /* translators: <login> and <hardening> wrap links to those screens; <new /> is "(opens in a new tab)" for screen readers. */
+										  __( 'Left off: a custom sign-in address on <login>Login & Access<new /></login>, and Strict HTTPS (HSTS) on <hardening>Hardening<new /></hardening>. A mistake with either can lock people out.', 'bettershield' )
 								),
 								{
 									// In a new tab, as the other in-step links: the

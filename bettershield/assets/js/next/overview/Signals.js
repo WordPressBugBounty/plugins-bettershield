@@ -96,6 +96,36 @@ export function Unusual( { panel } ) {
  * @param {Object} props
  * @param {Object} props.split The overview payload's `neighbors`.
  */
+/**
+ * Who still does a job BetterShield can take, counting the jobs as well as
+ * the plugins: one plugin with one job read "these jobs … take them over"
+ * (#3116).
+ *
+ * @param {Object} split The overview payload's `neighbors`.
+ * @return {string} The line.
+ */
+function migrateLine( split ) {
+	const jobs = ( split.others || [] )
+		.filter( ( other ) => ( split.migrate || [] ).includes( other.name ) )
+		.reduce( ( total, other ) => total + ( other.jobs || [] ).length, 0 );
+
+	if ( split.migrate.length > 1 ) {
+		return sprintf(
+			/* translators: 1: plugin names, 2: this plugin's name. */
+			__( '%1$s still do these jobs. %2$s can take them over.', 'bettershield' ),
+			listOf( split.migrate ),
+			brand()
+		);
+	}
+
+	return sprintf(
+		/* translators: 1: a plugin's name, 2: this plugin's name. */
+		_n( '%1$s still does this job. %2$s can take it over.', '%1$s still does these jobs. %2$s can take them over.', jobs || 1, 'bettershield' ),
+		listOf( split.migrate ),
+		brand()
+	);
+}
+
 export function Neighbors( { split } ) {
 	// Opens the Quick Setup on the step where the choice is made; Settings,
 	// which it pointed to, has no way to change it (#2149).
@@ -124,7 +154,23 @@ export function Neighbors( { split } ) {
 			   * A plugin still keeping sign-in limits or two-factor gets the step's own migration (#2755).
 			   * "Locked out twice" only where both limit sign-ins at once: kept by choice, this plugin's limit is off.
 			   */ }
-			{ ( split.migrate || [] ).length ? (
+			{ ! ( split.migrate || [] ).length && ( split.double || [] ).length && split.plugins_url ? (
+				// Handed to BetterShield, and still limiting until it is switched off (#3118).
+				<ActionRow
+					text={ sprintf(
+						/* translators: %s: one or more plugin names. */
+						_n(
+							'%s also limits sign-ins until it is deactivated, so people can be locked out twice.',
+							'%s also limit sign-ins until they are deactivated, so people can be locked out twice.',
+							split.double.length,
+							'bettershield'
+						),
+						listOf( split.double )
+					) }
+					link={ __( 'Open Plugins', 'bettershield' ) }
+					href={ split.plugins_url }
+				/>
+			) : ( split.migrate || [] ).length ? (
 				<ActionRow
 					text={
 						( split.double || [] ).length
@@ -138,12 +184,7 @@ export function Neighbors( { split } ) {
 									),
 									listOf( split.double )
 							  )
-							: sprintf(
-									/* translators: 1: one or more plugin names, 2: this plugin's name. */
-									_n( '%1$s still does these jobs. %2$s can take them over.', '%1$s still do these jobs. %2$s can take them over.', split.migrate.length, 'bettershield' ),
-									listOf( split.migrate ),
-									brand()
-							  )
+							: migrateLine( split )
 					}
 					link={ __( 'Migrate', 'bettershield' ) }
 					onClick={ () => reopenSetup( 'coexistence' ) }

@@ -26,6 +26,7 @@ namespace BetterShield\Fixes;
 
 use BetterShield\Audit\Auditor;
 use BetterShield\Audit\BackupVisibility;
+use BetterShield\Audit\HostProtections;
 use BetterShield\Events\Writer;
 use BetterShield\Support\Claim;
 use BetterShield\Undo\Ledger;
@@ -73,9 +74,30 @@ final class PluginUpdates {
 			// Whether WordPress can write the plugins folder without asking
 			// for a password nobody is there to type.
 			'can_install' => self::can_install(),
-			'backup_seen' => array() !== BackupVisibility::report()['active_plugins'],
+			// A backup in sight, or what was found instead: no backup plugin,
+			// one that has never run a backup, or one whose last run failed.
+			'backup_seen' => BackupVisibility::backup_seen(),
+			'backup'      => self::backup(),
 			'updates_url' => is_multisite() ? network_admin_url( 'update-core.php' ) : admin_url( 'update-core.php' ),
 			'updated'     => self::open_updates(),
+		);
+	}
+
+	/**
+	 * What the update step says about backups: why none is in sight, and the
+	 * last one the backup plugin records, as it records it.
+	 *
+	 * @return array{state: string, by: string, at: string, status: string}
+	 */
+	private static function backup(): array {
+		$finding = HostProtections::provides( 'backups' ) ? null : BackupVisibility::finding();
+		$report  = $finding ?? BackupVisibility::report();
+
+		return array(
+			'state'  => null === $finding ? '' : (string) $finding['state'],
+			'by'     => '' !== $report['last_backup_by'] ? $report['last_backup_by'] : (string) ( $report['active_plugins'][0] ?? '' ),
+			'at'     => 'unknown' === $report['last_backup'] ? '' : $report['last_backup'],
+			'status' => $report['last_backup_status'],
 		);
 	}
 

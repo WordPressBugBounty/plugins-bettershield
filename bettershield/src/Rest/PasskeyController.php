@@ -339,7 +339,7 @@ final class PasskeyController {
 	private static function spend_adding_proof( \WP_User $user ) {
 		$two_factor = \BetterShield\TwoFactor\Manager::instance();
 
-		if ( SafeMode::is_active() || ! $two_factor->enabled( (int) $user->ID ) ) {
+		if ( SafeMode::stands_aside_for( $user ) || ! $two_factor->enabled( (int) $user->ID ) ) {
 			return true;
 		}
 
@@ -367,7 +367,7 @@ final class PasskeyController {
 	 * @return true|\WP_Error
 	 */
 	public static function holder_proved( \WP_User $user, string $code, bool $spend = true ) {
-		if ( SafeMode::is_active() ) {
+		if ( SafeMode::stands_aside_for( $user ) ) {
 			return true;
 		}
 
@@ -526,7 +526,7 @@ final class PasskeyController {
 		 * Safe mode is exempt, as it is everywhere else: it exists for the
 		 * owner who is already locked out.
 		 */
-		if ( ! $user_verified && ! SafeMode::is_active() ) {
+		if ( ! $user_verified && ! SafeMode::stands_aside_for( $user ) ) {
 			self::record_use( $user, false );
 
 			/*
@@ -657,7 +657,7 @@ final class PasskeyController {
 			// Changing passkeys asks this account for a current code, so the
 			// screen asks with the press rather than after a refusal (#2147).
 			// Not in safe mode, the way back in, where nothing is asked.
-			'needs_code' => ! SafeMode::is_active() && \BetterShield\TwoFactor\Manager::instance()->enabled( (int) wp_get_current_user()->ID ),
+			'needs_code' => ! SafeMode::stands_aside_for( wp_get_current_user() ) && \BetterShield\TwoFactor\Manager::instance()->enabled( (int) wp_get_current_user()->ID ),
 			// Another security plugin has two-factor set up for this account,
 			// so no passkey is offered to it (#2465).
 			'elsewhere'  => '' !== \BetterShield\Onboarding\Coexistence::two_factor_for_user( wp_get_current_user() ),

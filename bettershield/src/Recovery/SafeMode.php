@@ -63,6 +63,29 @@ final class SafeMode {
 	}
 
 	/**
+	 * Whether the pause stands an account's own sign-in protections aside:
+	 * its second factor, its passkey-only rule.
+	 *
+	 * The network's pause does, for every account. A site's own pause does
+	 * for every account but a super admin: a site's recovery credential is in
+	 * the hands of that site's administrators, and a super admin's session
+	 * opens Network Admin and every site, so standing their protections down
+	 * is the network's to decide. A super admin locked out uses the network's
+	 * recovery link. On a single site there is no one above the site.
+	 */
+	public static function stands_aside_for( \WP_User $user ): bool {
+		if ( ! self::is_active() ) {
+			return false;
+		}
+
+		if ( ! is_multisite() || self::is_network_active() ) {
+			return true;
+		}
+
+		return ! is_super_admin( (int) $user->ID );
+	}
+
+	/**
 	 * Whether the network as a whole is stood down.
 	 */
 	public static function is_network_active(): bool {

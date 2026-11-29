@@ -92,13 +92,15 @@ final class PasswordHold {
 	 * Whether the hold refuses this account's password right now.
 	 */
 	public static function blocks( int $id ): bool {
-		if ( $id < 1 || ! self::has( $id ) || SafeMode::is_active() ) {
+		if ( $id < 1 || ! self::has( $id ) ) {
 			return false;
 		}
 
 		$user = get_userdata( $id );
 
-		if ( ! $user ) {
+		// A site's own pause does not stand a super admin's hold aside, as it
+		// does not their second factor.
+		if ( ! $user || SafeMode::stands_aside_for( $user ) ) {
 			return false;
 		}
 

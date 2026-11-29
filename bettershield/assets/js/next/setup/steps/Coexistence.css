@@ -62,3 +62,8 @@
 	font-weight: 500;
 	color: var(--bs-ds-color-text-primary);
 }
+
+/* The sign-in numbers a plugin brings, on their own line under its list. */
+.bs-ds-setup-coex__limits {
+	display: block;
+}

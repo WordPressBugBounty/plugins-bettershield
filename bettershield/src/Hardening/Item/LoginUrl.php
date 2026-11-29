@@ -68,6 +68,9 @@ final class LoginUrl {
 	/** Whether enforcing took core's admin shortcuts away, so reverting gives back only what it took. */
 	private static bool $took_shortcuts = false;
 
+	/** The address a refused request asked for, held while the made-up one is parsed. */
+	private static ?string $asked_uri = null;
+
 	/**
 	 * What a sign-in address may be made of.
 	 *
@@ -671,7 +674,7 @@ final class LoginUrl {
 	public static function competing_plugin(): ?string {
 		$names = \BetterShield\Onboarding\Coexistence::doing( 'login_url' );
 
-		return array() === $names ? null : implode( ', ', $names );
+		return array() === $names ? null : wp_sprintf( '%l', $names );
 	}
 
 	/**
@@ -695,6 +698,23 @@ final class LoginUrl {
 			return array(
 				'available' => true,
 				'note'      => null,
+			);
+		}
+
+		/*
+		 * Its address is held to come over once the way back in exists: the
+		 * notice beside this says to keep that plugin on until then, and this
+		 * note said to turn its address off (#3118).
+		 */
+		if ( class_exists( \BetterShield\Onboarding\QuickSetup::class ) && array() !== \BetterShield\Onboarding\QuickSetup::state()['held_import'] ) {
+			return array(
+				'available' => false,
+				'reason'    => 'other_plugin',
+				'note'      => sprintf(
+					/* translators: %s: plugin name. */
+					__( '%s moves your sign-in page now. Its address comes over here once recovery is set up, so keep it on until then.', 'bettershield' ),
+					$competing
+				),
 			);
 		}
 
@@ -765,8 +785,8 @@ final class LoginUrl {
 		// gate on, so a card still says so whenever it is off.
 		if ( ! self::$gate_coming && ! Manager::instance()->is_active( 'admin_gate' ) ) {
 			$notes[] = Manager::instance()->is_active( 'login_url' )
-				? __( 'Signed-out visitors who open /wp-admin/ are sent to the new address. Also turn on "Dashboard privacy for visitors".', 'bettershield' )
-				: __( 'Signed-out visitors who open /wp-admin/ are sent to the new address unless "Dashboard privacy for visitors" is on.', 'bettershield' );
+				? __( 'Signed-out visitors who open /wp-admin/ are sent to the new address. Also turn on “Dashboard privacy for visitors”.', 'bettershield' )
+				: __( 'Signed-out visitors who open /wp-admin/ are sent to the new address unless “Dashboard privacy for visitors” is on.', 'bettershield' );
 		}
 
 		// Core's comment form and reply links send a signed-out visitor to
@@ -1229,6 +1249,7 @@ final class LoginUrl {
 
 		// The request parser prefers path info, which still names the old address.
 		unset( $_SERVER['PATH_INFO'] );
+		self::$asked_uri        = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- put back exactly as it came; nothing is stored or printed here.
 		$_SERVER['REQUEST_URI'] = trailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) ) . str_repeat( '-/', 10 );
 
 		add_action( 'wp_loaded', array( self::class, 'draw_missing_page' ), PHP_INT_MAX );
@@ -1239,24 +1260,43 @@ final class LoginUrl {
 	 * before the script that was asked for carries on.
 	 */
 	public static function draw_missing_page(): void {
-		global $wp_query;
-
 		if ( ! defined( 'WP_USE_THEMES' ) ) {
 			define( 'WP_USE_THEMES', true );
 		}
 
-		wp();
-
-		// A query string or plain permalinks can still find something.
-		if ( ! $wp_query->is_404() ) {
-			$wp_query->set_404();
-		}
+		self::query_as_a_missing_page();
 
 		status_header( 404 );
 		nocache_headers();
 
 		require_once ABSPATH . WPINC . '/template-loader.php';
 		exit;
+	}
+
+	/** Runs the main query for the made-up address, and leaves it not found. */
+	public static function query_as_a_missing_page(): void {
+		global $wp_query;
+
+		\BetterShield\Hardening\Manager::main_query_finds_nothing();
+
+		wp();
+
+		/*
+		 * The made-up address is for the parser only, so it finds nothing.
+		 * The page is drawn for the address that was asked for: a theme or
+		 * plugin that prints the current address (a breadcrumb, a canonical
+		 * link) would otherwise print one no visitor typed, and that marks
+		 * the page as different from any other missing address.
+		 */
+		if ( null !== self::$asked_uri ) {
+			$_SERVER['REQUEST_URI'] = self::$asked_uri;
+			self::$asked_uri        = null;
+		}
+
+		// A query string or plain permalinks can still find something.
+		if ( ! $wp_query->is_404() ) {
+			$wp_query->set_404();
+		}
 	}
 
 	/** Whether this request names core's retired registration script, at any depth. */

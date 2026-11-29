@@ -3203,10 +3203,10 @@ final class Checks {
 			'backup_plugin_not_visible' => array(
 				'group' => Areas::CONFIGURATION,
 				'hardening_item' => null,
-				'title' => __( 'No recognized backup plugin is active', 'bettershield' ),
+				'title' => __( 'No finished backup was found', 'bettershield' ),
 				'severity' => 'low',
 				'why' => __( 'Your host may already back up your site. Check that backups run and that you know how to restore one. If so, choose “I manage this myself”.', 'bettershield' ),
-				'break_note' => __( 'This check only looks at your plugin list.', 'bettershield' ),
+				'break_note' => __( 'This check reads your plugin list and what your backup plugin records about its last backup. It can’t tell whether a backup can be restored.', 'bettershield' ),
 				'test' => static function (): ?array {
 					return HostProtections::provides( 'backups' ) ? null : BackupVisibility::finding();
 				},
@@ -3427,7 +3427,7 @@ final class Checks {
 				'title'          => __( 'Some network sites have no recovery options set up', 'bettershield' ),
 				'severity'       => 'medium',
 				'why'            => __( 'On these sites, nobody has a recovery link or recovery codes. Anyone who loses their passkey will need the network administrator to get back in.', 'bettershield' ),
-				'break_note'     => __( 'On each site listed, generate a recovery link or print codes under Protection → Recovery. Nothing else changes.', 'bettershield' ),
+				'break_note'     => __( 'On each site listed, generate a recovery link or print codes under Protection › Recovery. Nothing else changes.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {
 					if ( ! is_multisite() || ! is_main_site() || array() === \BetterShield\Network\Policies::passkey()['roles'] ) {

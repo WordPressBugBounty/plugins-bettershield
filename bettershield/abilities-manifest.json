@@ -1,11 +1,11 @@
 {
     "schema": "bettershield.abilities-manifest/1",
     "plugin": "bettershield",
-    "plugin_version": "1.1.14",
+    "plugin_version": "1.1.15",
     "locale": "en_US",
     "catalog_hashes": {
-        "read": "sha256:3625a765918754340f72167f8996c883615e8c5b4acdc1ffba3aad471b9dc2bf",
-        "write": "sha256:da9d84518cc2e696de9bf36327ff706b30809c232bd7620a329b268249dab1d0"
+        "read": "sha256:7af8054fe2007d64c6b28c9a5e53db21c4b5cb4f700d2011b57c26be07b1cacf",
+        "write": "sha256:a23f7364557e8263de14b739fba56e8643e3188174be9de551b184c2c267cda0"
     },
     "limits": {
         "write_per_hour": 5,
@@ -896,7 +896,7 @@
             "dark": false,
             "tool": {
                 "name": "get-backup-visibility",
-                "description": "Recognized active and inactive backup plugins. Host backups, backup age and restore testing remain unknown; plugin presence is not proof of a usable backup.",
+                "description": "Recognized active and inactive backup plugins, and the last backup as the backup plugin itself records it: last_backup is its time in UTC (ISO 8601) or \"unknown\", last_backup_by names the plugin, and last_backup_status is finished, failed, finished_earlier, not_reported, none_recorded or unknown. Only some plugins keep that record on the site. Restore testing is not checked; a recorded backup is not proof that it can be restored.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {},
@@ -930,6 +930,12 @@
                         "last_backup": {
                             "type": "string"
                         },
+                        "last_backup_by": {
+                            "type": "string"
+                        },
+                        "last_backup_status": {
+                            "type": "string"
+                        },
                         "restore_test": {
                             "type": "string"
                         },
@@ -944,6 +950,8 @@
                         "inactive_plugins",
                         "host_backups",
                         "last_backup",
+                        "last_backup_by",
+                        "last_backup_status",
                         "restore_test",
                         "lists_truncated"
                     ]

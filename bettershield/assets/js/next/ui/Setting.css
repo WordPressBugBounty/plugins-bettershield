@@ -148,3 +148,40 @@
 	letter-spacing: -0.02em;
 	color: var(--bs-ds-color-text-success);
 }
+
+/* A row's questions drawn on its title line: closed, the answer box under
+   the row takes no room, and an under-area holding nothing else goes too
+   (#3121). */
+.bs-ds-setting__asks {
+	display: flex;
+	min-width: 0;
+}
+
+.bs-ds-setting__asks > .bs-ds-topics__row {
+	flex: 1 1 auto;
+}
+
+.bs-ds-topics.is-asked-above:not(.is-open),
+.bs-ds-setting__under:has(> .bs-ds-topics.is-asked-above:not(.is-open):only-child) {
+	display: none;
+}
+
+/* A narrow card: the questions take a line of their own again, as before,
+   rather than pushing the state onto one. */
+@container bs-ds-content (max-width: 600px) {
+
+	.bs-ds-setting__asks {
+		flex-basis: 100%;
+	}
+}
+
+/* Only where the text column is too narrow for two questions does the line
+   under a switch use the switch's room too; wider, it keeps the column's
+   edge, so the title, questions and description start in one place. */
+@container bs-ds-content (max-width: 359px) {
+
+	.bs-ds-setting__asks--lead {
+		flex-basis: calc(100% + 36px + var(--bs-ds-space-sm));
+		margin-inline-start: calc((36px + var(--bs-ds-space-sm)) * -1);
+	}
+}

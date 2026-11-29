@@ -580,7 +580,7 @@ function alike( a, b ) {
  * @param {Object}  props.hostBanLine          Whether this server can write the auth-log line, and whether its host decided it.
  * @param {boolean} props.lockoutsRun          Whether this site can read visitor addresses, so lockouts can run.
  */
-function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proofOfWorkAvailable, alsoLimiting = [], coexistenceUrl = '', hostBanLine = {}, lockoutsRun = true } ) {
+function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proofOfWorkAvailable, alsoLimiting = [], coexistenceUrl = '', limitsChosen = false, pluginsUrl = '', hostBanLine = {}, lockoutsRun = true } ) {
 	const { saveLoginProtection, reopenSetup, busy } = useStore();
 	const [ draft, setDraft ] = useState( null );
 	// The settings this bar's own cards have edited since the last save.
@@ -766,20 +766,35 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 						<Alert
 							layout="default"
 							tone="info"
-							desc={ sprintf(
-								/* translators: %s: the name of another plugin, or the names of several, e.g. "Limit Login Attempts Reloaded and Loginizer". */
-								_n(
-									'%s also limits sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
-									'%s also limit sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
-									alsoLimiting.length,
-									'bettershield'
-								),
-								listOf( alsoLimiting )
-							) }
+							desc={ limitsChosen
+								? sprintf(
+										/* translators: %s: the name of another plugin, or the names of several. */
+										_n(
+											'%s also limits sign-in attempts until it is deactivated. Deactivate it to use only BetterShield’s limit.',
+											'%s also limit sign-in attempts until they are deactivated. Deactivate them to use only BetterShield’s limit.',
+											alsoLimiting.length,
+											'bettershield'
+										),
+										listOf( alsoLimiting )
+								  )
+								: sprintf(
+										/* translators: %s: the name of another plugin, or the names of several, e.g. "Limit Login Attempts Reloaded and Loginizer". */
+										_n(
+											'%s also limits sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
+											'%s also limit sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
+											alsoLimiting.length,
+											'bettershield'
+										),
+										listOf( alsoLimiting )
+								  ) }
 							actions={
-								coexistenceUrl ? (
+								limitsChosen && pluginsUrl ? (
+									<Button type="secondary" size="sm" href={ pluginsUrl }>
+										{ __( 'Open Plugins', 'bettershield' ) }
+									</Button>
+								) : coexistenceUrl ? (
 									<Button type="secondary" size="sm" isBusy={ isWorking( busy, 'setup-reopen' ) } onClick={ () => reopenSetup( 'coexistence' ) }>
-										{ __( 'Choose a Plugin in Quick Setup', 'bettershield' ) }
+										{ __( 'Review in Quick Setup', 'bettershield' ) }
 									</Button>
 								) : null
 							}
@@ -1378,6 +1393,8 @@ export default function LoginAccess() {
 							scopeNote={ data.scope_note }
 							alsoLimiting={ data.also_limiting || [] }
 							coexistenceUrl={ data.coexistence_url || '' }
+							limitsChosen={ Boolean( data.limits_chosen ) }
+							pluginsUrl={ data.plugins_url || '' }
 							publicScopeNote={ data.scope_note_public }
 							proofOfWorkAvailable={ data.proof_of_work_available }
 							hostBanLine={ data.host_ban_line || {} }

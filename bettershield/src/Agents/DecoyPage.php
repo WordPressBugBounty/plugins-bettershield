@@ -159,7 +159,38 @@ final class DecoyPage {
 		remove_action( 'template_redirect', 'redirect_canonical' );
 		status_header( 404 );
 		nocache_headers();
-		// Force the ordinary theme's 404, even if another query matched a post.
-		add_filter( 'template_include', static function ( $template ) { return get_404_template() ?: __DIR__ . '/decoy-404.php'; }, PHP_INT_MAX );
+		add_filter( 'template_include', array( self::class, 'missing_page_template' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * The template the decoy is drawn with: the one any missing address on
+	 * the site gets.
+	 *
+	 * While the request is still not found, that is the template it was
+	 * handed. The template loader picks the theme's 404 template, or its
+	 * index template where the theme has none, and a plugin that draws the
+	 * site's not-found page picks its own on this filter. Replacing it with
+	 * the 404 template alone drew a bare page on themes without one. Only a
+	 * request something has turned back into a found one is put back to not
+	 * found and drawn with the theme's page, so no post is shown at the path.
+	 *
+	 * @param mixed $template
+	 * @return string
+	 */
+	public static function missing_page_template( $template ): string {
+		global $wp_query;
+
+		if ( $wp_query instanceof \WP_Query && $wp_query->is_404() && is_string( $template ) && '' !== $template ) {
+			return $template;
+		}
+
+		if ( $wp_query instanceof \WP_Query ) {
+			$wp_query->set_404();
+			$wp_query->posts      = array();
+			$wp_query->post       = null;
+			$wp_query->post_count = 0;
+		}
+
+		return get_404_template() ?: ( get_index_template() ?: __DIR__ . '/decoy-404.php' );
 	}
 }
