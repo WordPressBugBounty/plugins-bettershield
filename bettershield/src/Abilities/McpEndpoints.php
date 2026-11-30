@@ -61,6 +61,19 @@ final class McpEndpoints {
 	/** How long a route that couldn't be asked is left before asking again. */
 	private const KEEP_UNCHECKED = HOUR_IN_SECONDS;
 
+	/**
+	 * Per route: since when it couldn't be asked, and whether its last clear
+	 * answer was closed. Kept apart from the answers, which expire.
+	 */
+	public const UNASKED_OPTION = 'bettershield_mcp_routes_unasked';
+
+	/**
+	 * How long a route that lets anyone in, and has never answered, stays
+	 * unchecked. A slow moment is over long before; a host that stops a site
+	 * calling itself is not, and there the permission check is all there is.
+	 */
+	private const UNASKED_LIMIT = DAY_IN_SECONDS;
+
 	/** Seconds one call to another plugin's route may take. */
 	private const TIMEOUT = 3;
 
@@ -103,7 +116,7 @@ final class McpEndpoints {
 	 * One matched route as the report lists it, or null for core's own.
 	 *
 	 * @param array<int|string, mixed> $handlers
-	 * @return array{route: string, owner: string, owner_label: string, open: bool, sign_in: bool, advisory: bool}|null
+	 * @return array{route: string, owner: string, owner_label: string, open: bool, sign_in: bool, not_mcp: bool, unchecked: bool, advisory: bool}|null
 	 */
 	public static function row( string $route, array $handlers ): ?array {
 		$owner   = '';
@@ -128,7 +141,17 @@ final class McpEndpoints {
 
 		$sign_in = 1 === preg_match( self::SIGN_IN, $route );
 		$refused = false;
-		$open    = ! $sign_in && $through && self::serves_stranger( $route, $refused );
+		$serves  = ! $sign_in && $through ? self::serves_stranger( $route, $refused ) : false;
+
+		if ( ! $sign_in && $through ) {
+			$serves = self::settle( $route, $serves );
+		}
+
+		$open    = true === $serves;
+		// Let through, and not answered in time: neither open nor closed. Read
+		// as open, a slow moment after an update cost the score and sent a
+		// grade email for a route that refuses strangers (#3108).
+		$unknown = null === $serves;
 
 		return array(
 			'route'       => $route,
@@ -140,7 +163,10 @@ final class McpEndpoints {
 			'sign_in'     => $sign_in,
 			// Let through, called, and neither refused nor answered as MCP:
 			// it doesn't ask for a sign-in, it just isn't an AI connection.
-			'not_mcp'     => ! $open && ! $sign_in && $through && ! $refused,
+			'not_mcp'     => ! $open && ! $sign_in && $through && ! $refused && ! $unknown,
+			// Couldn't be asked this time (timed out, the site couldn't call
+			// itself, or the report ran out of time first): not counted as open.
+			'unchecked'   => $unknown,
 			'advisory'    => '' !== $owner && self::has_advisory( $owner ),
 		);
 	}
@@ -157,12 +183,13 @@ final class McpEndpoints {
 	 * unless it came back as a JSON-RPC error. A refusal (401, 403, a
 	 * WWW-Authenticate challenge, an error) is not open, and sets
 	 * `$refused`. A route that couldn't be asked (loopback blocked, timed
-	 * out, or past this report's time budget) reads as its permission
-	 * callback says: open, as before it was asked.
+	 * out, or past this report's time budget) is null: not known, and never
+	 * counted as open, since a slow answer says nothing about who gets one.
 	 *
 	 * @param bool $refused Set when the route asked the caller to sign in.
+	 * @return bool|null Null when the route couldn't be asked.
 	 */
-	private static function serves_stranger( string $route, bool &$refused = false ): bool {
+	private static function serves_stranger( string $route, bool &$refused = false ): ?bool {
 		// A route with a parameter in its path can't be called as listed.
 		if ( str_contains( $route, '(?P<' ) || str_contains( $route, '(' ) ) {
 			return true;
@@ -175,7 +202,7 @@ final class McpEndpoints {
 		if ( isset( $kept[ $key ] ) && is_array( $kept[ $key ] ) && (int) ( $kept[ $key ]['until'] ?? 0 ) > time() ) {
 			$refused = ! empty( $kept[ $key ]['refused'] );
 
-			return ! empty( $kept[ $key ]['open'] );
+			return ! empty( $kept[ $key ]['unchecked'] ) ? null : ! empty( $kept[ $key ]['open'] );
 		}
 
 		$answer = self::ask( $route );
@@ -183,24 +210,64 @@ final class McpEndpoints {
 		// Past this report's time budget: not the route's doing, so nothing
 		// is kept, and it is asked on the next load.
 		if ( false === $answer ) {
-			return true;
+			return null;
 		}
 
 		if ( null === $answer ) {
 			$kept[ $key ] = array(
-				'open'    => true,
-				'refused' => false,
-				'until'   => time() + self::KEEP_UNCHECKED,
+				'open'      => false,
+				'refused'   => false,
+				'unchecked' => true,
+				'until'     => time() + self::KEEP_UNCHECKED,
 			);
-		} else {
-			$kept[ $key ] = $answer + array( 'until' => time() + self::KEEP );
+			set_transient( self::CACHE, $kept, self::KEEP );
+
+			return null;
 		}
+
+		$kept[ $key ] = $answer + array( 'until' => time() + self::KEEP );
 
 		set_transient( self::CACHE, $kept, self::KEEP );
 
 		$refused = ! empty( $kept[ $key ]['refused'] );
 
 		return ! empty( $kept[ $key ]['open'] );
+	}
+
+	/**
+	 * What to say of a route, given how the last attempt to ask it went.
+	 *
+	 * One that couldn't be asked is unknown, which keeps the finding as it
+	 * was (#3108). Left at that, a site that can never call itself would
+	 * never be told of a route that lets anyone in, so after a day without
+	 * an answer the route reads as its permission check says: open. Not where
+	 * its last clear answer was closed, which is better evidence.
+	 *
+	 * @param bool|null $serves What asking it found; null when it couldn't be asked.
+	 */
+	private static function settle( string $route, ?bool $serves ): ?bool {
+		$all   = get_option( self::UNASKED_OPTION, array() );
+		$all   = is_array( $all ) ? $all : array();
+		$key   = md5( $route );
+		$entry = is_array( $all[ $key ] ?? null ) ? $all[ $key ] : array();
+		$since = (int) ( $entry['since'] ?? 0 );
+		$next  = array(
+			'since'  => null === $serves ? ( $since > 0 ? $since : time() ) : 0,
+			'closed' => null === $serves ? ! empty( $entry['closed'] ) : ! $serves,
+		);
+
+		if ( $entry !== $next ) {
+			$all[ $key ] = $next;
+
+			// Routes come and go with their plugins; the newest are kept.
+			update_option( self::UNASKED_OPTION, array_slice( $all, -200, null, true ), false );
+		}
+
+		if ( null === $serves && ! $next['closed'] && time() - $next['since'] >= self::UNASKED_LIMIT ) {
+			return true;
+		}
+
+		return $serves;
 	}
 
 	/**
@@ -316,6 +383,21 @@ final class McpEndpoints {
 	 */
 	public static function forget(): void {
 		delete_transient( self::CACHE );
+
+		// Changed code may not be closed any more. How long a route has gone
+		// unasked stays, or a site updating daily would never reach the limit.
+		$all = get_option( self::UNASKED_OPTION, array() );
+
+		if ( is_array( $all ) && array() !== $all ) {
+			foreach ( $all as $key => $entry ) {
+				$all[ $key ] = array(
+					'since'  => (int) ( is_array( $entry ) ? ( $entry['since'] ?? 0 ) : 0 ),
+					'closed' => false,
+				);
+			}
+
+			update_option( self::UNASKED_OPTION, $all, false );
+		}
 	}
 
 	/**

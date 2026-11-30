@@ -1071,6 +1071,19 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 					withUsername={ true }
 				/>
 
+				{ /* The Quick Setup asks this and says it can be changed here; nothing here did (#3153). */ }
+				<Rule
+					focusKey="cloudflare"
+					title={ __( 'Cloudflare is in front of this site', 'bettershield' ) }
+					help={ __( 'When on, visitors who come through Cloudflare are seen by their own address, so a lockout reaches only them. Leave it off if your site doesn’t use Cloudflare.', 'bettershield' ) }
+					// The connection card above answers this too, with its own save,
+					// so a draft opened before that answer is not what is on.
+					checked={ Boolean( edited.includes( 'cloudflare' ) ? value.cloudflare : saved.cloudflare ) }
+					saved={ Boolean( saved.cloudflare ) }
+					disabled={ saving }
+					onChange={ ( on ) => set( { cloudflare: on } ) }
+				/>
+
 				<SettingRow
 					className="bs-ds-proxies"
 					focusKey="trusted_proxies"
@@ -1083,7 +1096,7 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 							lead: __( 'Until it is listed here, visitors coming through it are never locked out, because the site can’t see who they are.', 'bettershield' ),
 							note: {
 								tone: 'info',
-								text: __( 'Cloudflare needs no entry; its published ranges are recognized.', 'bettershield' ),
+								text: __( 'Cloudflare needs no entry here. Turn on “Cloudflare is in front of this site” above, and its published ranges are recognized.', 'bettershield' ),
 							},
 						},
 					] }

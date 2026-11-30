@@ -107,6 +107,46 @@ final class ExposedArtifacts {
 	private const DISK_READ_BYTES = 65536;
 
 	/**
+	 * How a tool left under a name of its own is recognized: by the opening
+	 * of the file, as each tool writes it.
+	 *
+	 * Narrower than the tests for the fixed names, because every PHP file in
+	 * the folder is read here, not only one already named like a tool. Each
+	 * matches the comment the tool's file opens with, or a class or namespace
+	 * it declares: a page or a script that only mentions a tool is not one,
+	 * and quarantine would take that page off the site. A renamed tool is
+	 * never asked for either: its name is the only thing keeping a stranger
+	 * from it, and running it to find out is not a check.
+	 */
+	private const RENAMED_SIGNATURES = array(
+		'database_manager' => '#\A\s*<\?php\s*/\*\*\s*(?:Adminer - Compact database management|Adminer Editor - Compact database editor)#i',
+		'installer'        => '#\A\s*<\?php\s*/\*\*[\s*]*Bootstrap utility to ex[at]{2}ract the core installer|^[ \t]*namespace\s+Duplicator\\\\Installer\\\\Bootstrap\b|^[ \t]*(?:(?:abstract|final)\s+)?class\s+(?:DUPX_\w+|InstallerBootstrapData)\b#m',
+		'search_replace'   => '#\A\s*<\?php\s*/\*\*[\s*]*(?:Safe )?Search and Replace on Database with Serialized Data|^[ \t]*class\s+icit_srdb\w*\b|^[ \t]*function\s+icit_srdb_\w+#mi',
+	);
+
+	/** How many PHP files in one folder are read to look for a renamed tool. */
+	private const MAX_RENAMED_READS = 500;
+
+	/** The PHP files WordPress itself keeps in its folder. */
+	private const CORE_FILES = array(
+		'index.php',
+		'wp-activate.php',
+		'wp-blog-header.php',
+		'wp-comments-post.php',
+		'wp-config.php',
+		'wp-config-sample.php',
+		'wp-cron.php',
+		'wp-links-opml.php',
+		'wp-load.php',
+		'wp-login.php',
+		'wp-mail.php',
+		'wp-settings.php',
+		'wp-signup.php',
+		'wp-trackback.php',
+		'xmlrpc.php',
+	);
+
+	/**
 	 * A migration archive, which is named for the site and the moment it was
 	 * made, so it is looked for on disk rather than guessed at.
 	 */
@@ -220,6 +260,12 @@ final class ExposedArtifacts {
 				$files[ $archive ] = 'archive';
 			}
 
+			$renamed = self::renamed_tools_in( self::base_directory( $base ) );
+
+			foreach ( $renamed as $file => $kind ) {
+				$files[ $file ] = $kind;
+			}
+
 			foreach ( $files as $file => $kind ) {
 				$path = ltrim( '' === $relative ? (string) $file : $relative . '/' . $file, '/' );
 
@@ -229,6 +275,10 @@ final class ExposedArtifacts {
 						'file' => (string) $file,
 						'kind' => $kind,
 					);
+
+					if ( isset( $renamed[ $file ] ) ) {
+						$paths[ $path ]['renamed'] = true;
+					}
 				}
 			}
 		}
@@ -343,6 +393,67 @@ final class ExposedArtifacts {
 		arsort( $found );
 
 		return array_keys( $found );
+	}
+
+	/**
+	 * The tools in one folder left under a name of their own, by name, with
+	 * what kind each one is.
+	 *
+	 * Only the folder itself is listed, and only the opening of each PHP file
+	 * is read; nothing is run or asked for. WordPress's own files and the
+	 * names already asked about are skipped, and so is anything past the
+	 * first MAX_RENAMED_READS files, which keeps a crowded web root from
+	 * turning one check into a read of the whole folder.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function renamed_tools_in( ?string $directory ): array {
+		if ( null === $directory || ! is_dir( $directory ) ) {
+			return array();
+		}
+
+		$names = @scandir( $directory ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable folder is answered by finding no tool in it.
+
+		if ( ! is_array( $names ) ) {
+			return array();
+		}
+
+		$found = array();
+		$read  = 0;
+
+		foreach ( $names as $name ) {
+			if ( 1 !== preg_match( '/\.(?:php[3-8]?|phtml)$/i', $name ) || isset( self::TOOLS[ $name ] ) || in_array( $name, self::CORE_FILES, true ) ) {
+				continue;
+			}
+
+			if ( $read >= self::MAX_RENAMED_READS ) {
+				break;
+			}
+
+			$file = $directory . '/' . $name;
+
+			if ( ! is_file( $file ) || ! is_readable( $file ) ) {
+				continue;
+			}
+
+			++$read;
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- the opening of a local file, read to recognize it; nothing is stored, echoed or run.
+			$opening = @file_get_contents( $file, false, null, 0, self::DISK_READ_BYTES );
+
+			if ( ! is_string( $opening ) || '' === $opening ) {
+				continue;
+			}
+
+			foreach ( self::RENAMED_SIGNATURES as $kind => $signature ) {
+				if ( 1 === preg_match( $signature, $opening ) ) {
+					$found[ $name ] = $kind;
+					break;
+				}
+			}
+		}
+
+		return $found;
 	}
 
 	/**
@@ -515,14 +626,20 @@ final class ExposedArtifacts {
 				return $answer;
 			}
 
-			if ( in_array( $tool['kind'], self::READ_FROM_DISK, true ) ) {
+			if ( ! empty( $tool['renamed'] ) || in_array( $tool['kind'], self::READ_FROM_DISK, true ) ) {
 				if ( self::file_is_the_tool( $tool ) ) {
-					$answer['tools'][] = array(
+					$entry = array(
 						'path' => (string) $path,
 						'base' => $tool['base'],
 						'file' => $tool['file'],
 						'kind' => $tool['kind'],
 					);
+
+					if ( ! empty( $tool['renamed'] ) ) {
+						$entry['renamed'] = true;
+					}
+
+					$answer['tools'][] = $entry;
 				}
 
 				continue;
@@ -744,7 +861,7 @@ final class ExposedArtifacts {
 	 * site's own page under that name, or the inert file a quarantine leaves —
 	 * is not reported, and neither is one that cannot be read.
 	 *
-	 * @param array{base: string, file: string, kind: string} $tool
+	 * @param array{base: string, file: string, kind: string, renamed?: bool} $tool
 	 */
 	private static function file_is_the_tool( array $tool ): bool {
 		$directory = self::base_directory( $tool['base'] );
@@ -764,6 +881,12 @@ final class ExposedArtifacts {
 
 		if ( ! is_string( $opening ) || '' === $opening ) {
 			return false;
+		}
+
+		if ( ! empty( $tool['renamed'] ) ) {
+			$signature = self::RENAMED_SIGNATURES[ $tool['kind'] ] ?? null;
+
+			return null !== $signature && 1 === preg_match( $signature, $opening );
 		}
 
 		switch ( $tool['kind'] ) {
@@ -810,7 +933,18 @@ final class ExposedArtifacts {
 
 		$file      = basename( (string) ( $found['file'] ?? '' ) );
 		$directory = self::base_directory( (string) ( $found['base'] ?? '' ) );
-		$known     = isset( self::TOOLS[ $file ] ) || 1 === preg_match( self::ARCHIVE_PATTERN, $file );
+		// A renamed tool has no fixed name to match, so its opening is read
+		// again: only a file that is still the tool is moved.
+		$known = isset( self::TOOLS[ $file ] )
+			|| 1 === preg_match( self::ARCHIVE_PATTERN, $file )
+			|| ( ! empty( $found['renamed'] ) && '' !== $file && self::file_is_the_tool(
+				array(
+					'base'    => (string) ( $found['base'] ?? '' ),
+					'file'    => $file,
+					'kind'    => (string) ( $found['kind'] ?? '' ),
+					'renamed' => true,
+				)
+			) );
 
 		if ( null === $directory || '' === $file || ! $known ) {
 			return new \WP_Error(

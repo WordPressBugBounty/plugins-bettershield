@@ -92,6 +92,10 @@ final class Plugin {
 			Mcp\Hub::retire_saved_address();
 		}
 
+		// A network that updated has no recovery link of its own yet: that is
+		// made on activation, which an update does not run.
+		Recovery\RecoveryLink::catch_up_network();
+
 		// Folders an older release guarded with index.php, which the uploads
 		// code block makes useless, are guarded properly as soon as somebody
 		// looks rather than on tomorrow's task. Two option reads otherwise.
@@ -446,6 +450,11 @@ final class Plugin {
 		// A plugin or theme deleted through WordPress takes its open file
 		// changes with it.
 		Integrity\Scanner::register();
+
+		// A core update to or from a pre-release writes its bundled themes over
+		// the ones on disk; their next comparison takes that in as an update.
+		// Ahead of core's own listener, which leaves the request for the About page.
+		add_action( '_core_updated_successfully', array( Integrity\Baseline::class, 'core_rewrote_bundled' ), 5, 1 );
 
 		// Capture before anything else registers: a listener added after the
 		// action it watches has already fired records nothing.

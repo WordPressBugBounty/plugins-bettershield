@@ -99,11 +99,21 @@ export default function LoginAddress() {
 								hidden.content,
 								hidden.type
 						  )
-						: sprintf(
+						: null }
+					{ ! hidden.content && 'route' === hidden.type
+						? sprintf(
+								/* translators: %s: the sign-in address. */
+								__( 'WordPress answers at %s for one of its own addresses, and your sign-in form hides it. Pick another sign-in address.', 'bettershield' ),
+								state.address
+						  )
+						: null }
+					{ ! hidden.content && 'route' !== hidden.type
+						? sprintf(
 								/* translators: %s: the sign-in address. */
 								__( 'Your sign-in page at %s is blocking one of your site’s pages.', 'bettershield' ),
 								state.address
-						  ) }
+						  )
+						: null }
 				</p>
 			) : null }
 			{ state.active && ( ! moved || hidden ) ? (
@@ -117,7 +127,11 @@ export default function LoginAddress() {
 						onChange={ setSlug }
 						disabled={ working }
 					/>
-					<p className="bs-ds-fix__note">{ __( 'Your current sign-in address stops working once you change it. The page keeps its address.', 'bettershield' ) }</p>
+					<p className="bs-ds-fix__note">
+						{ 'route' === hidden?.type
+							? __( 'Your current sign-in address stops working once you change it.', 'bettershield' )
+							: __( 'Your current sign-in address stops working once you change it. The page keeps its address.', 'bettershield' ) }
+					</p>
 					<div className="bs-ds-fix__actions">
 						<Button type="primary" size="sm" isBusy={ working } disabled={ working || '' === slug || Boolean( problem ) } onClick={ change }>
 							{ __( 'Change the Sign-In Address', 'bettershield' ) }

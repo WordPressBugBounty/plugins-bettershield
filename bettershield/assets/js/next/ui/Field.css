@@ -101,14 +101,27 @@
 	color: var(--bs-ds-color-text-tertiary);
 }
 
+/*
+ * WordPress 7.2 darkens a field's border on hover, at the weight of the rule
+ * above and loaded after it. The border stays what the field's state gives
+ * it: the control's, the brand's while focused, the error's while invalid.
+ */
+.bs-ds-app .bs-ds-field .components-text-control__input:hover:not(:disabled),
+.bs-ds-app .bs-ds-field .components-textarea-control__input:hover:not(:disabled) {
+	border-color: var(--bs-ds-color-border-control);
+}
+
 .bs-ds-app .bs-ds-field .components-text-control__input:focus,
-.bs-ds-app .bs-ds-field .components-textarea-control__input:focus {
+.bs-ds-app .bs-ds-field .components-textarea-control__input:focus,
+.bs-ds-app .bs-ds-field .components-text-control__input:focus:hover:not(:disabled),
+.bs-ds-app .bs-ds-field .components-textarea-control__input:focus:hover:not(:disabled) {
 	border-color: var(--bs-ds-color-border-brand);
 	outline: none;
 	box-shadow: 0 0 0 1px var(--bs-ds-color-border-brand);
 }
 
-.bs-ds-app .bs-ds-field.is-invalid .components-text-control__input {
+.bs-ds-app .bs-ds-field.is-invalid .components-text-control__input,
+.bs-ds-app .bs-ds-field.is-invalid .components-text-control__input:hover:not(:disabled) {
 	border-color: var(--bs-ds-color-text-error);
 }
 
@@ -216,11 +229,22 @@
 	background: var(--bs-ds-color-text-on-brand);
 }
 
+/* WordPress 7.2 darkens an unticked box's border on hover, at this weight and after it. */
+.bs-ds-app .bs-ds-field .components-checkbox-control__input[type="checkbox"]:hover:not(:disabled, :checked) {
+	border-color: var(--bs-ds-color-icon-tertiary);
+}
+
 .bs-ds-app .bs-ds-field .components-checkbox-control__input[type="checkbox"]:focus-visible,
 .bs-ds-app .bs-ds-field .components-radio-control__input[type="radio"]:focus-visible {
 	outline: 2px solid var(--bs-ds-color-border-brand);
 	outline-offset: 2px;
 	box-shadow: none;
+}
+
+/* The ring is for the keyboard: WordPress 7.2 draws one on every focus, a click included. */
+.bs-ds-app .bs-ds-field .components-checkbox-control__input[type="checkbox"]:focus:not(:focus-visible),
+.bs-ds-app .bs-ds-field .components-radio-control__input[type="radio"]:focus:not(:focus-visible) {
+	outline: none;
 }
 
 .bs-ds-app .bs-ds-field .components-checkbox-control__input-container {
@@ -229,7 +253,15 @@
 	margin: 0;
 }
 
-.bs-ds-app .bs-ds-field svg.components-checkbox-control__checked {
+/*
+ * The tick, dark on the brand fill. Up to WordPress 7.1 it is a filled path;
+ * from 7.2 a stroke in the current color, which core sets to white (gray when
+ * disabled) at this rule's weight. The class is named twice to stay ahead of
+ * the disabled rule.
+ */
+.bs-ds-app .bs-ds-field svg.components-checkbox-control__checked.components-checkbox-control__checked,
+.bs-ds-app .bs-ds-field svg.components-checkbox-control__indeterminate.components-checkbox-control__indeterminate {
+	color: var(--bs-ds-color-text-on-brand);
 	fill: var(--bs-ds-color-text-on-brand);
 }
 

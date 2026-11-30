@@ -22,6 +22,8 @@ import './Ready.css';
 
 import { createInterpolateElement, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { keepSheet } from '../../data/recovery';
+import Alert from '../../ui/Alert';
 import Badge from '../../ui/Badge';
 import Button from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -178,6 +180,64 @@ function coexistenceWords( row ) {
 	}
 }
 
+/**
+ * The way back in, when the setup ends without one.
+ *
+ * The recovery link is mailed when the plugin is activated, and on a host
+ * that cannot send mail it never arrives. The setup used to finish as
+ * complete without a word about it, leaving the owner with no way back in
+ * if they were locked out (#3157). Said before the setup ends, with the
+ * recovery codes, which need no email, offered in place.
+ *
+ * @param {Object}   props
+ * @param {string}   props.mail     Where the recovery email stands: sent, failed or not_sent.
+ * @param {boolean}  props.lapsed   The link was mailed and has since expired.
+ * @param {string}   props.address  Where a code is added to.
+ * @param {string}   props.href     The Recovery tab.
+ * @param {boolean}  props.saved    Codes were saved on this visit.
+ * @param {boolean}  props.working  The codes are being issued.
+ * @param {boolean}  props.disabled Another write is in progress.
+ * @param {Function} props.onCodes  Issues the codes and downloads them.
+ */
+function NoWayBackIn( { mail, lapsed, address, href, saved, working, disabled, onCodes } ) {
+	if ( saved ) {
+		return (
+			<Alert tone="success" layout="default" live title={ __( 'Recovery codes downloaded', 'bettershield' ) }>
+				{ sprintf(
+					/* translators: %s: the address a code is added to. */
+					__( 'Keep the file somewhere off this site. If you are ever locked out, open %s followed by one of the codes.', 'bettershield' ),
+					address
+				) }
+			</Alert>
+		);
+	}
+
+	return (
+		<Alert
+			tone="warning"
+			layout="default"
+			title={ lapsed ? __( 'Your recovery link has expired', 'bettershield' ) : 'failed' === mail ? __( 'Your recovery email couldn’t be sent', 'bettershield' ) : __( 'No recovery email was sent', 'bettershield' ) }
+			actions={
+				<>
+					<Button type="secondary" size="sm" icon="download" iconTone="2" isBusy={ working } disabled={ disabled } accessibleWhenDisabled={ working } onClick={ onCodes }>
+						{ __( 'Download Recovery Codes', 'bettershield' ) }
+					</Button>
+					<Button type="link" size="sm" href={ href } target="_blank" rel="noopener noreferrer">
+						{ __( 'Open Recovery', 'bettershield' ) }
+						<span className="screen-reader-text">{ __( '(opens in a new tab)', 'bettershield' ) }</span>
+					</Button>
+				</>
+			}
+		>
+			{ lapsed
+				? __( 'The recovery link you were sent no longer works. Download recovery codes now, so you can still get back in if you are ever locked out.', 'bettershield' )
+				: 'failed' === mail
+				? __( 'This site couldn’t send email, so the recovery link never reached you. Download recovery codes now, so you can still get back in if you are ever locked out.', 'bettershield' )
+				: __( 'You have no recovery link yet. Download recovery codes now, so you can still get back in if you are ever locked out.', 'bettershield' ) }
+		</Alert>
+	);
+}
+
 export default function Ready() {
 	const { state, run, hold, busy, links, refresh, visible, next } = useSetup();
 	const toHub = visible.includes( 'hub' );
@@ -197,6 +257,8 @@ export default function Ready() {
 	const [ offHere, setOffHere ] = useState( [] );
 	const [ applying, setApplying ] = useState( null );
 	const [ changesOpen, setChangesOpen ] = useState( false );
+	// Codes downloaded from this step, so it can say so once they are on file.
+	const [ codesSaved, setCodesSaved ] = useState( false );
 	// The switch is held while it works, which takes the keyboard to the
 	// page; once it lets go, the keyboard comes back to the line, as an undo
 	// does. Read after that render, not in the request's finally, where the
@@ -260,6 +322,19 @@ export default function Ready() {
 			} )
 			.finally( () => setApplying( null ) );
 	};
+
+	// Printed codes, issued and downloaded in one press.
+	// A refusal (codes issued since, from the Recovery tab) is said by the
+	// setup, and the state is read again so the warning goes with it.
+	const issueCodes = () =>
+		run( 'recovery-codes', ROUTES.recoveryCodes, {} ).then( ( answer ) => {
+			if ( answer && Array.isArray( answer.codes ) && answer.codes.length ) {
+				keepSheet( answer.codes, ( state.recovery || {} ).code_address || '' );
+				setCodesSaved( true );
+			} else if ( ! answer && 'function' === typeof refresh ) {
+				refresh();
+			}
+		} );
 
 	/*
 	 * The whole set back at once, newest first, by the token each fix was
@@ -643,6 +718,20 @@ export default function Ready() {
 				</Footer>
 			}
 		>
+			{ /* No way back in is said before anything else on the last step. */ }
+			{ codesSaved || ( ! summary.recovery && ! ( ( state.recovery || {} ).codes_left > 0 ) && ( 'sent' !== ( state.recovery || {} ).mail || false === ( state.recovery || {} ).usable ) ) ? (
+				<NoWayBackIn
+					mail={ ( state.recovery || {} ).mail }
+					lapsed={ 'sent' === ( state.recovery || {} ).mail && false === ( state.recovery || {} ).usable }
+					address={ ( state.recovery || {} ).code_address || '' }
+					href={ links.recovery }
+					saved={ codesSaved }
+					working={ 'recovery-codes' === busy }
+					disabled={ null !== busy }
+					onCodes={ issueCodes }
+				/>
+			) : null }
+
 			{ /* The list first, as the design opens the step; what Setup changed under it. */ }
 			<RecommendedPlugins
 				register={ ( installChosen ) => {

@@ -1261,6 +1261,8 @@ function Found( { title, badge, about = null, children = null } ) {
 function McpServers( { endpoints } ) {
 	const list = endpoints || [];
 	const open = list.filter( ( endpoint ) => endpoint.open ).length;
+	// Not answered in time: neither open nor known to ask for a sign-in (#3108).
+	const unchecked = list.filter( ( endpoint ) => endpoint.unchecked ).length;
 
 	let badge = <Badge tone={ kindTone( 'good' ) }>{ __( 'None found', 'bettershield' ) }</Badge>;
 	let about = null;
@@ -1283,18 +1285,27 @@ function McpServers( { endpoints } ) {
 				) }
 			</Badge>
 		);
-		about = open
-			? sprintf(
-					/* translators: 1: how many endpoints accept calls without signing in, 2: how many there are. */
-					_n( '%1$d of %2$d accepts calls without signing in.', '%1$d of %2$d accept calls without signing in.', open, 'bettershield' ),
-					open,
-					list.length
-			  )
-			: sprintf(
-					/* translators: %d: how many endpoints other plugins run. */
-					_n( '%d endpoint from another plugin. It asks callers to sign in.', '%d endpoints from other plugins. Each asks callers to sign in.', list.length, 'bettershield' ),
-					list.length
-			  );
+		if ( open ) {
+			about = sprintf(
+				/* translators: 1: how many endpoints accept calls without signing in, 2: how many there are. */
+				_n( '%1$d of %2$d accepts calls without signing in.', '%1$d of %2$d accept calls without signing in.', open, 'bettershield' ),
+				open,
+				list.length
+			);
+		} else if ( unchecked ) {
+			about = sprintf(
+				/* translators: 1: how many endpoints could not be checked this time, 2: how many there are. */
+				_n( '%1$d of %2$d could not be checked this time, so the last answer stands. It is asked again on the next check.', '%1$d of %2$d could not be checked this time, so the last answer stands. They are asked again on the next check.', unchecked, 'bettershield' ),
+				unchecked,
+				list.length
+			);
+		} else {
+			about = sprintf(
+				/* translators: %d: how many endpoints other plugins run. */
+				_n( '%d endpoint from another plugin. It asks callers to sign in.', '%d endpoints from other plugins. Each asks callers to sign in.', list.length, 'bettershield' ),
+				list.length
+			);
+		}
 	}
 
 	return (
@@ -1312,6 +1323,9 @@ function McpServers( { endpoints } ) {
 							</span>
 							{ endpoint.open ? (
 								<Badge tone={ kindTone( 'high' ) }>{ __( 'anyone, no sign-in', 'bettershield' ) }</Badge>
+							) : endpoint.unchecked ? (
+								// Not answered in time, so not counted as open (#3108).
+								<Badge>{ __( 'not checked yet', 'bettershield' ) }</Badge>
 							) : endpoint.sign_in ? (
 								// OAuth discovery and sign-in steps have to answer a caller with no token (#2939).
 								<Badge>{ __( 'sign-in route', 'bettershield' ) }</Badge>

@@ -109,7 +109,7 @@ final class QuickSetup {
 	/**
 	 * The stored progress, with every key present.
 	 *
-	 * @return array{status: string, step: string, skipped_steps: string[], score_before: int, started_at: int, completed_at: int, skipped: bool, offer: string, opened: bool, visit_owed: bool, team: string, proxy: string, coexistence: array<string, string>, coexistence_saved: bool, coexistence_limiters: string[]|null, recovery_received: int, reopened_at: int, hub_until: int, hub_again: bool, installed: string[], imported: array<int, array{name: string, count: int}>, deactivated: array<int, array{file: string, name: string}>}
+	 * @return array{status: string, step: string, skipped_steps: string[], score_before: int, started_at: int, completed_at: int, skipped: bool, offer: string, opened: bool, visit_owed: bool, team: string, proxy: string, coexistence: array<string, string>, coexistence_saved: bool, coexistence_limiters: string[]|null, coexistence_over: string[]|null, coexistence_unasked: string[], recovery_received: int, reopened_at: int, hub_until: int, hub_again: bool, installed: string[], imported: array<int, array{name: string, count: int}>, deactivated: array<int, array{file: string, name: string}>}
 	 */
 	public static function state(): array {
 		$stored = get_option( self::OPTION, array() );
@@ -117,6 +117,7 @@ final class QuickSetup {
 
 		$status   = is_string( $stored['status'] ?? null ) ? $stored['status'] : '';
 		$limiters = $stored['coexistence_limiters'] ?? null;
+		$over     = $stored['coexistence_over'] ?? null;
 		$step     = self::current_step( $stored['step'] ?? '' );
 		$skipped  = array_map( array( self::class, 'current_step' ), array_filter( (array) ( $stored['skipped_steps'] ?? array() ), 'is_string' ) );
 
@@ -152,6 +153,13 @@ final class QuickSetup {
 			// The plugins limiting sign-ins when those choices were saved;
 			// null for choices saved before they were stored with them.
 			'coexistence_limiters' => is_array( $limiters ) ? array_values( array_filter( $limiters, 'is_string' ) ) : null,
+			// The security plugins active when those choices were saved, so a
+			// plugin activated afterwards still counts as never asked about;
+			// null for choices saved before they were stored with them.
+			'coexistence_over'     => is_array( $over ) ? array_values( array_filter( $over, 'is_string' ) ) : null,
+			// Jobs put back to the other plugin without the owner answering
+			// (it was switched off and on again), still open to the move.
+			'coexistence_unasked'  => array_values( array_filter( (array) ( $stored['coexistence_unasked'] ?? array() ), 'is_string' ) ),
 			'recovery_received'    => (int) ( $stored['recovery_received'] ?? 0 ),
 			// When the owner asked to run a finished setup again; 0 when not.
 			'reopened_at'          => (int) ( $stored['reopened_at'] ?? 0 ),
@@ -276,7 +284,13 @@ final class QuickSetup {
 		$state = self::state();
 
 		if ( $state['coexistence_saved'] && 'bettershield' === ( $state['coexistence'][ $job ] ?? '' ) ) {
-			self::save( array( 'coexistence' => array_merge( $state['coexistence'], array( $job => 'keep' ) ) ) );
+			self::save(
+				array(
+					'coexistence'         => array_merge( $state['coexistence'], array( $job => 'keep' ) ),
+					// Not the owner's answer: the Overview still offers the move.
+					'coexistence_unasked' => array_values( array_unique( array_merge( $state['coexistence_unasked'], array( $job ) ) ) ),
+				)
+			);
 		}
 	}
 
@@ -1553,18 +1567,21 @@ final class QuickSetup {
 		$before = self::state();
 
 		/*
-		 * Which plugins limit sign-ins as the choice is made, kept with it:
-		 * the audit stays quiet about the ones the owner chose over, and
-		 * speaks up about one activated afterwards. The same choices saved
-		 * over a different set of them are a new decision, and recorded.
+		 * Which plugins limit sign-ins as the choice is made, kept with it.
+		 * The same choices saved over a different set of them are a new
+		 * decision, and recorded.
 		 */
 		$limiters = Coexistence::limiter_files();
+		$over     = array_map( 'strval', array_keys( Coexistence::active() ) );
+		sort( $over );
 
 		self::save(
 			array(
 				'coexistence'          => $choices,
 				'coexistence_saved'    => true,
 				'coexistence_limiters' => $limiters,
+				'coexistence_over'     => $over,
+				'coexistence_unasked'  => array(),
 				/*
 				 * The address chosen for BetterShield but held until the way
 				 * back in is set up, which on a new install is always: Protect's

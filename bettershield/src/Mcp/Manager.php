@@ -1319,6 +1319,43 @@ final class Manager {
 	/* ---- the consent page ------------------------------------------------------ */
 
 	/**
+	 * The consent page's query, as `$_GET` holds it (slashed).
+	 *
+	 * Some hosts' firewalls empty `$_GET` for an address whose query holds a
+	 * value with a space followed by one shaped like `host.tld/path`, which
+	 * every standard client sends (`scope=read write`, then `resource`), and
+	 * leave the request's own address whole. The page then saw no details and
+	 * refused every connection as an unknown application (#3150). Where `$_GET`
+	 * carries none of the consent's details and the address does, they are
+	 * read from the address, which is what the browser sent. Nothing changes
+	 * where `$_GET` has them.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function consent_query(): array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read only; see serve_consent().
+		$get = is_array( $_GET ) ? $_GET : array();
+
+		if ( array() !== array_intersect_key( $get, array_flip( self::CONSENT_PARAMS ) ) ) {
+			return $get;
+		}
+
+		$uri   = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- parsed below and validated per parameter in OAuth.
+		$query = (string) wp_parse_url( $uri, PHP_URL_QUERY );
+
+		if ( '' === $query ) {
+			return $get;
+		}
+
+		parse_str( $query, $parsed );
+
+		$found = array_intersect_key( $parsed, array_flip( self::CONSENT_PARAMS ) );
+
+		// Slashed, as `$_GET` is, so the caller reads both the same way.
+		return array() === $found ? $get : wp_slash( $found );
+	}
+
+	/**
 	 * Ask a person whether an assistant may reach this site, and how far.
 	 *
 	 * A normal front-end request, so the cookie is read the ordinary way. A
@@ -1337,7 +1374,7 @@ final class Manager {
 		 * compares byte for byte when the answer comes back.
 		 */
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- the nonce is checked below, after the request has been validated; every value here is matched against an explicit allow-list in OAuth::validate_authorize_request() and none is stored or echoed unescaped.
-		$source = $posted ? $_POST : $_GET;
+		$source = $posted ? $_POST : self::consent_query();
 
 		$params = array();
 
@@ -1380,7 +1417,7 @@ final class Manager {
 				return;
 
 			case 'refuse':
-				$this->say( __( 'This connection could not be set up', 'bettershield' ), (string) $outcome['message'], (int) $outcome['status'], $outcome['link'] ?? null );
+				$this->say( __( 'This connection could not be set up', 'bettershield' ), (string) $outcome['message'], (int) $outcome['status'], $outcome['links'] ?? ( isset( $outcome['link'] ) ? array( $outcome['link'] ) : array() ) );
 
 				return;
 
@@ -1431,6 +1468,21 @@ final class Manager {
 	}
 
 	/**
+	 * Whether none of an authorization request's own parameters arrived.
+	 *
+	 * @param array<string, string> $params The request's parameters.
+	 */
+	private static function nothing_arrived( array $params ): bool {
+		foreach ( array( 'client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource' ) as $key ) {
+			if ( '' !== (string) ( $params[ $key ] ?? '' ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * What the consent page should do, decided without doing any of it.
 	 *
 	 * Separated from the page so the decision can be exercised: the page
@@ -1443,6 +1495,33 @@ final class Manager {
 	 * @return array<string, mixed>
 	 */
 	public static function consent_outcome( array $params, bool $posted ): array {
+		/*
+		 * Nothing of a connection arrived: the address opened bare, from
+		 * history or a bookmark, or a host's firewall stripped the query.
+		 * Checked as "that application identifier is not one this site
+		 * issues", it read as if the hub or the assistant had sent a wrong
+		 * one, with no next step (#3151). Said as what it is, with the two
+		 * places a connection starts from. A request that carries anything
+		 * at all is checked as before, in the same order.
+		 */
+		if ( self::nothing_arrived( $params ) ) {
+			return array(
+				'action'  => 'refuse',
+				'message' => __( 'None of the connection’s details reached this page, so there is nothing to approve. Start again from this site’s dashboard: BetterShield › Hub to connect BetterShield Hub, or Agents › Connect to connect an assistant.', 'bettershield' ),
+				'status'  => 400,
+				'links'   => array(
+					array(
+						'href'  => admin_url( 'admin.php?page=' . \BetterShield\Admin\Sections::HUB ),
+						'label' => __( 'Open BetterShield › Hub', 'bettershield' ),
+					),
+					array(
+						'href'  => add_query_arg( 'tab', 'connect', admin_url( 'admin.php?page=' . \BetterShield\Admin\Sections::AGENTS ) ),
+						'label' => __( 'Open Agents › Connect', 'bettershield' ),
+					),
+				),
+			);
+		}
+
 		$checked = OAuth::validate_authorize_request( $params );
 
 		if ( is_wp_error( $checked ) ) {
@@ -1877,9 +1956,9 @@ final class Manager {
 	/**
 	 * A plain page saying why nothing happened.
 	 *
-	 * @param array{href: string, label: string}|null $link Where to go instead, when there is somewhere.
+	 * @param array<int, array{href: string, label: string}> $links Where to go instead, when there is somewhere; the first is the main one.
 	 */
-	private function say( string $heading, string $message, int $status, ?array $link = null ): void {
+	private function say( string $heading, string $message, int $status, array $links = array() ): void {
 		status_header( $status );
 		self::send_page_headers( $status );
 		header( 'Content-Type: text/html; charset=utf-8', true, $status );
@@ -1887,8 +1966,14 @@ final class Manager {
 		echo self::page_head( $heading ); // phpcs:ignore WordPress.Security.EscapeOutput -- assembled and escaped in page_head().
 		echo '<h1>' . esc_html( $heading ) . '</h1><p class="bs-lead">' . esc_html( $message ) . '</p>';
 
-		if ( null !== $link ) {
-			echo '<p class="bs-actions"><a class="bs-primary bs-link" href="' . esc_url( (string) $link['href'] ) . '">' . esc_html( (string) $link['label'] ) . '</a></p>';
+		if ( array() !== $links ) {
+			echo '<p class="bs-actions">';
+
+			foreach ( array_values( $links ) as $i => $link ) {
+				echo '<a class="' . ( 0 === $i ? 'bs-primary' : 'bs-secondary' ) . ' bs-link" href="' . esc_url( (string) $link['href'] ) . '">' . esc_html( (string) $link['label'] ) . '</a>';
+			}
+
+			echo '</p>';
 		}
 		echo '</main></body></html>';
 		exit;
@@ -1945,7 +2030,8 @@ final class Manager {
 			. '.bs-password input{width:100%;padding:10px 12px;border:1px solid var(--bs-line);border-radius:8px;background:var(--bs-surface);color:var(--bs-ink);font:inherit}'
 			. '.bs-problem{margin:0 0 20px;padding:12px 16px;border:1px solid var(--bs-line);border-left:3px solid var(--bs-accent);border-radius:8px;font-size:14px;color:var(--bs-ink)}'
 			. '.bs-note{margin:0 0 24px;font-size:13px;color:var(--bs-muted)}'
-			. '.bs-actions{display:flex;gap:12px}'
+			. '.bs-actions{display:flex;flex-wrap:wrap;gap:12px}'
+			. '@media (max-width:420px){.bs-actions{flex-direction:column}}'
 			. 'button{flex:1;padding:12px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}'
 			. '.bs-primary{border:1px solid var(--bs-accent);background:var(--bs-accent);color:var(--bs-accent-ink)}'
 			. '.bs-secondary{border:1px solid var(--bs-line);background:transparent;color:var(--bs-ink)}'

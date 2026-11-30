@@ -63,6 +63,19 @@ final class Baseline {
 	 */
 	public const QUIET_OPTION = 'bettershield_integrity_quiet_hold';
 
+	/**
+	 * Theme => the version its header said when a core update wrote its
+	 * bundled copy over it. See `core_rewrote_bundled()`.
+	 */
+	public const CORE_REWROTE_OPTION = 'bettershield_integrity_core_rewrote';
+
+	/**
+	 * How long a core update's word for a bundled theme it rewrote holds.
+	 * The update happened at one moment, and an edit made to the theme a week
+	 * later is not something it wrote.
+	 */
+	public const CORE_REWROTE_WINDOW = DAY_IN_SECONDS;
+
 	/** Location => the unconfirmed version it has already been checked at once. */
 	public const UNCONFIRMED_OPTION = 'bettershield_integrity_unconfirmed_checked';
 
@@ -441,7 +454,7 @@ final class Baseline {
 		$version = (string) $target['version'];
 		$moved   = ! $first && '' !== $version && $version !== self::recorded_version( $context, $slug );
 
-		$updated = $moved && self::was_updated( $target );
+		$updated = ( $moved && self::was_updated( $target ) ) || ( ! $first && self::rewritten_by_core( $target ) );
 
 		return array(
 			'first'    => $first,
@@ -578,6 +591,112 @@ final class Baseline {
 	 */
 	public static function release_hold( array $target ): void {
 		self::forget_entry( self::QUIET_OPTION, (string) $target['context'], (string) $target['slug'] );
+		self::forget_entry( self::CORE_REWROTE_OPTION, (string) $target['context'], (string) $target['slug'] );
+	}
+
+	/**
+	 * A core update to or from a pre-release writes every bundled theme from
+	 * its package, though the theme's version may not move, so its rewritten
+	 * files read as edits (#3136). Each bundled theme on disk is noted at the
+	 * version its header now says, and its next comparison takes it in as an
+	 * update does. A stable-to-stable update only adds a bundled theme that
+	 * isn't there yet, which is a first look already.
+	 *
+	 * Core's own rule decides it: a dash in either version. The global still
+	 * holds the version being left when this action runs.
+	 *
+	 * The note is stamped with the moment of the update and holds for
+	 * CORE_REWROTE_WINDOW at most, and a full run that began after it ends it
+	 * for every theme it didn't walk. Without that, a bundled theme that isn't
+	 * active was never walked, kept the note for good, and took in any edit
+	 * made to it later as the update's own work.
+	 *
+	 * @param mixed $new_version The version just installed.
+	 */
+	public static function core_rewrote_bundled( $new_version = '' ): void {
+		global $_new_bundled_files;
+
+		$old_version = (string) ( $GLOBALS['wp_version'] ?? '' );
+
+		if ( ! str_contains( $old_version . (string) $new_version, '-' ) || ! is_array( $_new_bundled_files ) || ( defined( 'CORE_UPGRADE_SKIP_NEW_BUNDLED' ) && CORE_UPGRADE_SKIP_NEW_BUNDLED ) ) {
+			return;
+		}
+
+		$noted = get_option( self::CORE_REWROTE_OPTION, array() );
+		$noted = is_array( $noted ) ? $noted : array();
+
+		foreach ( array_keys( $_new_bundled_files ) as $bundled ) {
+			if ( ! preg_match( '~^themes/([a-z0-9-]+)/$~', (string) $bundled, $match ) ) {
+				continue;
+			}
+
+			$version = Unpublished::version_on_disk(
+				array(
+					'context' => Unpublished::CONTEXT_THEME,
+					'slug'    => $match[1],
+					'root'    => untrailingslashit( get_theme_root( $match[1] ) ) . '/' . $match[1],
+				)
+			);
+
+			if ( '' !== $version ) {
+				$noted[ Unpublished::CONTEXT_THEME . '|' . $match[1] ] = array(
+					'version' => $version,
+					'at'      => time(),
+				);
+			}
+		}
+
+		update_option( self::CORE_REWROTE_OPTION, $noted, false );
+	}
+
+	/**
+	 * Whether a core update wrote this theme's bundled copy over it, at the
+	 * version now on disk, within the window.
+	 *
+	 * @param array<string, mixed> $target
+	 */
+	private static function rewritten_by_core( array $target ): bool {
+		if ( Unpublished::CONTEXT_THEME !== (string) $target['context'] ) {
+			return false;
+		}
+
+		$noted = get_option( self::CORE_REWROTE_OPTION, array() );
+		$note  = is_array( $noted ) ? ( $noted[ Unpublished::CONTEXT_THEME . '|' . $target['slug'] ] ?? null ) : null;
+
+		if ( ! is_array( $note ) || '' === (string) ( $note['version'] ?? '' ) || (string) $note['version'] !== (string) $target['version'] ) {
+			return false;
+		}
+
+		$age = time() - (int) ( $note['at'] ?? 0 );
+
+		return $age >= 0 && $age <= self::CORE_REWROTE_WINDOW;
+	}
+
+	/**
+	 * A full run that began after a core update has walked every theme it
+	 * was going to, so the notes from before it began have done their work.
+	 * A theme it didn't walk is one the run doesn't compare, and keeping its
+	 * note would only vouch for whatever happens to it next.
+	 *
+	 * @param int $began When the run began, as a Unix time.
+	 */
+	public static function forget_core_rewrites_before( int $began ): void {
+		$noted = get_option( self::CORE_REWROTE_OPTION, null );
+
+		if ( ! is_array( $noted ) ) {
+			return;
+		}
+
+		$kept = array_filter(
+			$noted,
+			static fn( $note ): bool => is_array( $note ) && (int) ( $note['at'] ?? 0 ) >= $began && time() - (int) $note['at'] <= self::CORE_REWROTE_WINDOW
+		);
+
+		if ( array() === $kept ) {
+			delete_option( self::CORE_REWROTE_OPTION );
+		} elseif ( $kept !== $noted ) {
+			update_option( self::CORE_REWROTE_OPTION, $kept, false );
+		}
 	}
 
 	/**

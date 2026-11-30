@@ -18,9 +18,8 @@ import { createPortal, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useResource, useStore } from '../../store';
 import { copyToClipboard } from '../../ui/copy';
-import { download } from '../../ui/download';
 import { whenPhrase } from '../../ui/when';
-import { linkState, noCodesWord, readinessCount } from '../data/recovery';
+import { keepSheet, linkState, noCodesWord, readinessCount } from '../data/recovery';
 import Alert from '../ui/Alert';
 import Armed from '../ui/Armed';
 import Badge from '../ui/Badge';
@@ -45,6 +44,27 @@ function glanceLabels() {
 		readiness: __( 'Recovery check', 'bettershield' ),
 		lockdown: __( 'Lockdown', 'bettershield' ),
 	};
+}
+
+/**
+ * What the link tile says under its word: until when a ready link works, so
+ * a link close to its end is seen here and not only in the Findings.
+ *
+ * @param {string} link      Where the link stands.
+ * @param {string} expiresOn The date it stops working, in the site's format.
+ */
+export function linkDetail( link, expiresOn ) {
+	if ( 'available' !== link ) {
+		return __( 'Generate a new one below', 'bettershield' );
+	}
+
+	return expiresOn
+		? sprintf(
+				/* translators: %s: the date the link stops working. */
+				__( 'Works until %s', 'bettershield' ),
+				expiresOn
+		  )
+		: __( 'Good for one use', 'bettershield' );
 }
 
 function RecoverySummary( { data } ) {
@@ -81,7 +101,7 @@ function RecoverySummary( { data } ) {
 			icon: 'link',
 			label: labels.link,
 			value: linkWord[ link ] || linkWord.available,
-			detail: 'available' === link ? __( 'Good for one use', 'bettershield' ) : __( 'Generate a new one below', 'bettershield' ),
+			detail: linkDetail( link, data.recovery_link_expires_on ),
 			tone: 'available' === link ? 'good' : 'caution',
 		},
 		{
@@ -128,7 +148,7 @@ function RecoverySummary( { data } ) {
 	return <Stats label={ __( 'Recovery at a glance', 'bettershield' ) } tiles={ tiles } />;
 }
 
-export function RecoveryLink( { exists, mailed, receipt = '', state = '' } ) {
+export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailedTo = '' } ) {
 	const { generateRecovery, confirmRecoveryReceived, busy } = useStore();
 	const confirming = isWorking( busy, 'recovery-received' );
 	const [ url, setUrl ] = useState( null );
@@ -183,6 +203,12 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '' } ) {
 		standing = __(
 			'The link’s email could not be sent. Generate a new one and store it now. This cancels the old one.',
 			'bettershield'
+		);
+	} else if ( true === mailed && mailedTo ) {
+		standing = sprintf(
+			/* translators: %s: the address the link was emailed to, with its name part hidden, e.g. a•••@example.org. */
+			__( 'A link exists and was emailed to %s. Generating a new one cancels it.', 'bettershield' ),
+			mailedTo
 		);
 	} else if ( true === mailed ) {
 		standing = __( 'A link exists and was emailed to the administration address. Generating a new one cancels it.', 'bettershield' );
@@ -359,32 +385,6 @@ function PrintedCodes( { codes, address } ) {
 			</ol>
 		</div>,
 		document.body
-	);
-}
-
-/**
- * The printed codes as a file, in the words Quick Setup's download uses.
- *
- * @param {string[]} codes   The codes.
- * @param {string}   address Where a code is added to.
- */
-function keepSheet( codes, address ) {
-	download(
-		'bettershield-recovery-codes.txt',
-		sprintf(
-			/* translators: %s: the site's host name. */
-			__( 'BetterShield recovery codes for %s', 'bettershield' ),
-			window.location.hostname
-		) +
-			'\n' +
-			sprintf(
-				/* translators: %s: the address a code is added to. */
-				__( 'If you are locked out, open %s followed by one of these codes. Each works once and pauses BetterShield’s protections for an hour. Keep this off this site.', 'bettershield' ),
-				address
-			) +
-			'\n\n' +
-			codes.join( '\n' ) +
-			'\n'
 	);
 }
 
@@ -568,7 +568,13 @@ function WayBackIn( { data } ) {
 				</Badge>
 			}
 		>
-			<RecoveryLink exists={ data.recovery_link_exists } mailed={ data.recovery_link_mailed } receipt={ data.recovery_receipt || '' } state={ link } />
+			<RecoveryLink
+				exists={ data.recovery_link_exists }
+				mailed={ data.recovery_link_mailed }
+				receipt={ data.recovery_receipt || '' }
+				state={ link }
+				mailedTo={ data.recovery_link_mailed_to || '' }
+			/>
 			<RecoveryCodes remaining={ data.recovery_codes_left } issued={ Boolean( data.recovery_codes_issued ) } />
 		</SettingsCard>
 	);

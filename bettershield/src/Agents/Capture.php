@@ -435,9 +435,51 @@ final class Capture {
 	public function on_validated( $is_valid, $input = null, $name = null ) {
 		if ( is_wp_error( $is_valid ) ) {
 			$this->close_or_record( self::name_of( $name ), 'input_invalid', $input );
+		} elseif ( true === $is_valid && self::sanitizing_refuses( self::name_of( $name ), $input, $this->open ) ) {
+			$this->close( self::name_of( $name ), 'input_invalid' );
 		}
 
 		return $is_valid;
+	}
+
+	/**
+	 * Whether WordPress 7.2's sanitize step, which runs after this filter and
+	 * fires nothing of its own, will refuse input validation just passed: two
+	 * values unique as sent that become one when cast, say. Left alone, the
+	 * open record was written as "Did not finish" at shutdown, not as the
+	 * invalid input it was (#3133).
+	 *
+	 * Asked only of an invocation this request has open, so a probe or a
+	 * direct validation call writes nothing. The step is the ability's own,
+	 * read through reflection because it is protected, and it only casts:
+	 * nothing runs. Before 7.2 there is no such step, and the answer is no.
+	 *
+	 * @param array<string, mixed> $open The invocations open in this request, by ability.
+	 * @param mixed                $input
+	 */
+	private static function sanitizing_refuses( ?string $name, $input, array $open ): bool {
+		if ( null === $name || empty( $open[ $name ] ) || ! function_exists( 'wp_get_ability' ) ) {
+			return false;
+		}
+
+		$ability = wp_get_ability( $name );
+
+		if ( ! is_object( $ability ) || ! method_exists( $ability, 'sanitize_input' ) ) {
+			return false;
+		}
+
+		try {
+			$step = new \ReflectionMethod( $ability, 'sanitize_input' );
+
+			// Needed on PHP 8.0 only; a no-op since 8.1, and deprecated in 8.5.
+			if ( PHP_VERSION_ID < 80100 ) {
+				$step->setAccessible( true );
+			}
+
+			return is_wp_error( $step->invoke( $ability, $input ) );
+		} catch ( \Throwable $e ) {
+			return false;
+		}
 	}
 
 	/**

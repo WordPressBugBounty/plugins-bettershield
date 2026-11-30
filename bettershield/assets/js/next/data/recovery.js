@@ -6,7 +6,8 @@
  * disagree about a link or a count.
  */
 
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
+import { download } from '../../ui/download';
 
 /**
  * No printed codes, in words: none issued yet, or a set whose every code has
@@ -92,4 +93,30 @@ export function readinessCount( report ) {
 	];
 
 	return { good: tones.filter( ( tone ) => 'good' === tone ).length, total: tones.length };
+}
+
+/**
+ * The printed codes as a file, as the Recovery tab and Quick Setup both download them.
+ *
+ * @param {string[]} codes   The codes.
+ * @param {string}   address Where a code is added to.
+ */
+export function keepSheet( codes, address ) {
+	download(
+		'bettershield-recovery-codes.txt',
+		sprintf(
+			/* translators: %s: the site's host name. */
+			__( 'BetterShield recovery codes for %s', 'bettershield' ),
+			window.location.hostname
+		) +
+			'\n' +
+			sprintf(
+				/* translators: %s: the address a code is added to. */
+				__( 'If you are locked out, open %s followed by one of these codes. Each works once and pauses BetterShield’s protections for an hour. Keep this off this site.', 'bettershield' ),
+				address
+			) +
+			'\n\n' +
+			codes.join( '\n' ) +
+			'\n'
+	);
 }

@@ -1891,21 +1891,16 @@ final class Checks {
 			 * plugin's pause. Quick Setup asks once; a limiter added later
 			 * was never mentioned.
 			 *
-			 * An owner who chose BetterShield there with that plugin active
-			 * kept both on purpose, and is not told again on every audit:
-			 * only a limiter activated since that choice, or one no choice
-			 * was ever saved over, is raised. Login & Access, where the
-			 * finding sends the owner, clears it either way: switching this
-			 * limit off there leaves the job to the other plugin, and the
-			 * note beside that switch opens the setup's step again, where
-			 * saving the choice with the plugins active now covers them.
+			 * It stays open while both limits run, whatever was chosen in
+			 * the setup (#3152). Switching this limit off, or the other
+			 * plugin's, closes it.
 			 */
 			'login_limits_overlap' => array(
 				'group'          => Areas::ACCESS,
 				'title'          => __( 'Two plugins limit sign-in attempts', 'bettershield' ),
 				'severity'       => 'low',
 				'why'            => __( 'Both plugins block people after wrong passwords. If the other plugin blocks someone, BetterShield cannot unblock them. Keep only one of the two switched on.', 'bettershield' ),
-				'break_note'     => __( 'Press Fix to choose which plugin keeps this job.', 'bettershield' ),
+				'break_note'     => __( 'Press Fix to leave this job to the other plugin. To keep BetterShield’s limit, deactivate the other plugin or switch its limit off.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {
 					$settings = \BetterShield\Login\Protection::instance()->settings();
@@ -1914,8 +1909,8 @@ final class Checks {
 						return null;
 					}
 
-					$setup  = \BetterShield\Onboarding\QuickSetup::state();
-					$others = \BetterShield\Onboarding\Coexistence::limiters_not_chosen( $setup['coexistence'], $setup['coexistence_limiters'] );
+					// Two limits running is the risk, whichever was chosen in the setup.
+					$others = \BetterShield\Onboarding\Coexistence::limiters();
 
 					return array() === $others ? null : array( 'plugins' => $others );
 				},
@@ -2087,10 +2082,21 @@ final class Checks {
 				'why'            => __( 'Anyone can connect an AI assistant to this plugin and use its tools. Plugins like this have given strangers admin access before.', 'bettershield' ),
 				'break_note'     => __( 'Update the plugin, turn off its AI connection or its no-sign-in option, or deactivate it.', 'bettershield' ),
 				'hardening_item' => null,
-				'test'           => static function (): ?array {
-					$open = array_values( array_filter( \BetterShield\Abilities\McpEndpoints::report(), static fn( array $row ): bool => $row['open'] ) );
+				'test'           => static function () {
+					$rows = \BetterShield\Abilities\McpEndpoints::report();
+					$open = array_values( array_filter( $rows, static fn( array $row ): bool => $row['open'] ) );
 
 					if ( array() === $open ) {
+						/*
+						 * A route that couldn't be asked this time is not known
+						 * to be closed: the last answer stands, so a slow moment
+						 * neither opens the finding (#3108) nor closes one that
+						 * was found open.
+						 */
+						if ( array() !== array_filter( $rows, static fn( array $row ): bool => ! empty( $row['unchecked'] ) ) ) {
+							return new \WP_Error( 'bettershield_mcp_unchecked', __( 'Some AI connections could not be checked this time.', 'bettershield' ) );
+						}
+
 						return null;
 					}
 
@@ -3476,10 +3482,23 @@ final class Checks {
 
 			'login_url_shadows_content' => array(
 				'group'          => Areas::ACCESS,
-				'title'          => __( 'A page uses the same address as your custom sign-in page', 'bettershield' ),
+				/*
+				 * A page or post by that name, or an address WordPress itself
+				 * answers at. A WordPress update can add one under a sign-in
+				 * address chosen before it (7.2's /random/), and calling that a
+				 * page sent the owner looking for content that isn't there.
+				 */
+				'title'          => static function (): string {
+					$manager = Manager::instance();
+					$found   = $manager->is_active( 'login_url' ) ? \BetterShield\Hardening\Item\LoginUrl::shadowed_content( (string) ( $manager->item_state( 'login_url' )['options']['slug'] ?? '' ) ) : null;
+
+					return 'route' === ( $found['type'] ?? '' )
+						? __( 'WordPress uses your custom sign-in address for one of its own addresses', 'bettershield' )
+						: __( 'A page uses the same address as your custom sign-in page', 'bettershield' );
+				},
 				'severity'       => 'medium',
-				'why'            => __( 'Visitors who open that page see your sign-in form instead, which also shows them your hidden sign-in address.', 'bettershield' ),
-				'break_note'     => __( 'Press Fix to pick a new sign-in address, or change the page’s address. Your current sign-in address stops working, so save the new one.', 'bettershield' ),
+				'why'            => __( 'Visitors who open that address see your sign-in form instead of what belongs there, which also shows them your hidden sign-in address.', 'bettershield' ),
+				'break_note'     => __( 'Press Fix to pick a new sign-in address. For a page, you can change the page’s address instead. Your current sign-in address stops working, so save the new one.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {
 					$manager = Manager::instance();
@@ -3713,7 +3732,7 @@ final class Checks {
 					}
 				},
 				'why'            => __( 'A change can be your developer’s edit, or code added by someone else. File Changes shows each change line by line.', 'bettershield' ),
-				'break_note'     => __( 'Restoring the original keeps the changed copy in quarantine, so nothing is lost. If a change was made on purpose, mark it as accepted.', 'bettershield' ),
+				'break_note'     => __( 'Restoring a changed file keeps the changed copy in quarantine, so nothing is lost. An added file has no original to restore. Mark changes made on purpose as accepted.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): array|\WP_Error|null {
 					// Shared code is the network's to act on, so it costs a

@@ -16,6 +16,9 @@
  * - .htaccess differing only inside a block an active cache plugin writes
  *   under its own marker is Medium, unless the block holds a line that runs
  *   or changes PHP or sends visitors to another host.
+ * - A guard file a plugin writes into its own folder after install (a
+ *   placeholder index, a deny-all .htaccess) is Medium when its bytes are
+ *   exactly the ones that plugin writes there.
  * - Anything else keeps its grade.
  *
  * There is no filter here, because code planted on a site can reach those.
@@ -92,6 +95,28 @@ final class KnownWrites {
 		),
 	);
 
+	/**
+	 * Plugin folder => path inside it => the SHA-256 of the guard file the
+	 * plugin writes there, with line endings read as "\n".
+	 *
+	 * These are written after install, so no release lists them. Only the
+	 * exact bytes count: the same name with one byte more is graded like any
+	 * other file added to a plugin.
+	 */
+	private const GUARDS = array(
+		'all-in-one-wp-migration' => array(
+			// "Kangaroos cannot jump here": plain text, no PHP.
+			'storage/index.php'  => 'c02d136d9137e51259a1176a978513a24e5b8247583d767b69633f69962edded',
+			'storage/index.html' => 'c02d136d9137e51259a1176a978513a24e5b8247583d767b69633f69962edded',
+			// Denies every request but its log.
+			'storage/.htaccess'  => '14b85c5225f763763c6cc79bc85d64eb3a3f5489481de3af5f858e1c47226333',
+			'storage/web.config' => 'dc66b848c9a70b2ba7d36b6d83058f916a6380887109175b08283fb57b386b23',
+		),
+	);
+
+	/** The most of a guard file read. Far above any listed. */
+	private const GUARD_MAX_BYTES = 4096;
+
 	/** File => owner's main file => what the file it generates always says. */
 	private const MARKED = array(
 		'advanced-cache.php' => array(
@@ -125,6 +150,10 @@ final class KnownWrites {
 			}
 
 			return self::only_known_lines_changed( $file ) ? self::EXPLAINED : 0;
+		}
+
+		if ( Manifest::CONTEXT_PLUGIN === $context ) {
+			return 'added' === $change_type && self::is_own_guard( (string) $target['slug'], $relative, $file ) ? self::EXPLAINED : 0;
 		}
 
 		if ( ! in_array( $context, array( Unpublished::CONTEXT_DROPIN, Unpublished::CONTEXT_MUPLUGIN ), true ) ) {
@@ -376,6 +405,25 @@ final class KnownWrites {
 		$kept       = preg_replace( $patterns, '', $contents );
 
 		return is_string( $kept ) ? hash( 'sha256', $kept ) : null;
+	}
+
+	/** Whether a file added to a plugin is, byte for byte, the guard that plugin writes at that path. */
+	private static function is_own_guard( string $slug, string $relative, string $file ): bool {
+		$expected = self::GUARDS[ $slug ][ $relative ] ?? null;
+
+		if ( null === $expected || ! is_file( $file ) ) {
+			return false;
+		}
+
+		// Read one byte past the cap: a longer file is not the guard.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a local file of a few hundred bytes, hashed and never kept.
+		$contents = @file_get_contents( $file, false, null, 0, self::GUARD_MAX_BYTES + 1 );
+
+		if ( ! is_string( $contents ) || strlen( $contents ) > self::GUARD_MAX_BYTES ) {
+			return false;
+		}
+
+		return hash_equals( $expected, hash( 'sha256', str_replace( "\r\n", "\n", $contents ) ) );
 	}
 
 	private static function active( string $file ): bool {

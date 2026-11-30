@@ -44,6 +44,10 @@ final class Lifecycle {
 			// recovery link to its own admin address.
 			self::walk_network( array( self::class, 'activate_site' ) );
 
+			// A site's link leaves a super admin's sign-in checks in place, so
+			// the network gets its own, made and mailed once, as each site's is.
+			Recovery\RecoveryLink::ensure_network();
+
 			// A key rotated before the switch applies again from the next
 			// request: the presser is carried over to it.
 			Hardening\Item\AuthKeys::hand_off_for_switch( true );
@@ -392,13 +396,9 @@ final class Lifecycle {
 				$site
 			),
 			$url,
-			array(
-				\BetterShield\Recovery\RecoveryLink::pauses_line(),
-				\BetterShield\Recovery\RecoveryLink::works_once_line(),
-				\BetterShield\Recovery\RecoveryLink::expiry_sentence( \BetterShield\Recovery\RecoveryLink::expires_at() ),
-				__( 'Making a new link from the dashboard stops this one working.', 'bettershield' ),
-			),
-			\BetterShield\Recovery\RecoveryLink::not_asked_line()
+			\BetterShield\Recovery\RecoveryLink::mail_lines(),
+			// Said once: making a new link is what turns this one off.
+			__( 'Didn’t activate BetterShield? Sign in and create a new link in BetterShield › Protection › Recovery. That turns this one off.', 'bettershield' )
 		);
 	}
 

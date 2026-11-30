@@ -38,6 +38,9 @@ final class AgentSurface {
 	public const ACCESS_ALLOWED = 'allowed';
 	public const ACCESS_UNKNOWN = 'unknown';
 
+	/** What a theme's source slug starts with, before its folder name. */
+	public const THEME_SOURCE = 'theme:';
+
 	/**
 	 * Days after which an unused application password counts as stale.
 	 */
@@ -380,8 +383,20 @@ final class AgentSurface {
 		 */
 		$name = method_exists( $ability, 'get_name' ) ? (string) $ability->get_name() : '';
 
-		if ( 0 === strpos( $name, 'bettershield/' ) ) {
-			$placeholder = self::placeholder_input( $schema );
+		/*
+		 * WordPress's own abilities are asked the same way, but only with an
+		 * input made of the schema's own choices: each required field filled
+		 * from its `enum` or `default`, nested objects included. That is input
+		 * a real caller sends, not an invented id. 7.2's `core/content-query`
+		 * requires `where.type`, a post type from a list, and without this it
+		 * read "Who can use it: Unknown" on every 7.2 site (#3132). A field
+		 * with no list of choices still leaves the answer unknown.
+		 */
+		$own  = 0 === strpos( $name, 'bettershield/' );
+		$core = 0 === strpos( $name, 'core/' );
+
+		if ( $own || $core ) {
+			$placeholder = self::placeholder_input( $schema, $core );
 
 			if ( null !== $placeholder && method_exists( $ability, 'validate_input' ) && true === $ability->validate_input( $placeholder ) ) {
 				return array(
@@ -402,10 +417,14 @@ final class AgentSurface {
 	 * a value of the declared type, or null where the schema is not an object
 	 * with named properties.
 	 *
+	 * With `$choices_only`, a field is filled only from its own `default` or
+	 * `enum`, an object field is filled the same way in turn, and a field
+	 * with neither makes the whole answer null.
+	 *
 	 * @param array<string, mixed> $schema
 	 * @return array<string, mixed>|null
 	 */
-	private static function placeholder_input( array $schema ): ?array {
+	private static function placeholder_input( array $schema, bool $choices_only = false ): ?array {
 		if ( 'object' !== ( $schema['type'] ?? '' ) || ! isset( $schema['properties'] ) || ! is_array( $schema['properties'] ) ) {
 			return null;
 		}
@@ -419,7 +438,26 @@ final class AgentSurface {
 				return null;
 			}
 
-			$input[ $key ] = self::placeholder_value( $property );
+			if ( ! $choices_only ) {
+				$input[ $key ] = self::placeholder_value( $property );
+				continue;
+			}
+
+			if ( array_key_exists( 'default', $property ) ) {
+				$input[ $key ] = $property['default'];
+			} elseif ( isset( $property['enum'] ) && is_array( $property['enum'] ) && array() !== $property['enum'] ) {
+				$input[ $key ] = reset( $property['enum'] );
+			} elseif ( 'object' === ( $property['type'] ?? '' ) ) {
+				$nested = self::placeholder_input( $property, true );
+
+				if ( null === $nested ) {
+					return null;
+				}
+
+				$input[ $key ] = $nested;
+			} else {
+				return null;
+			}
 		}
 
 		return $input;
@@ -744,6 +782,15 @@ final class AgentSurface {
 	 * header, or a fixed word for core, must-use plugins and the unknown.
 	 */
 	public static function source_label( string $source ): string {
+		if ( str_starts_with( $source, self::THEME_SOURCE ) ) {
+			$slug  = substr( $source, strlen( self::THEME_SOURCE ) );
+			$theme = wp_get_theme( $slug );
+			$name  = $theme->exists() ? wp_strip_all_tags( (string) $theme->get( 'Name' ) ) : $slug;
+
+			/* translators: %s: a theme's name. */
+			return sprintf( __( '%s (theme)', 'bettershield' ), '' !== $name ? $name : $slug );
+		}
+
 		switch ( $source ) {
 			case 'wordpress':
 				return 'WordPress';
@@ -886,6 +933,13 @@ final class AgentSurface {
 		}
 		if ( defined( 'WPMU_PLUGIN_DIR' ) ) {
 			foreach ( array( WPMU_PLUGIN_DIR, realpath( WPMU_PLUGIN_DIR ) ?: WPMU_PLUGIN_DIR ) as $directory ) { if ( str_starts_with( $file, trailingslashit( wp_normalize_path( $directory ) ) ) ) { return 'mu-plugin'; } }
+		}
+		// A theme registers abilities too: 7.2's Ipsum does (#3132).
+		foreach ( (array) ( $GLOBALS['wp_theme_directories'] ?? array() ) as $root ) {
+			foreach ( array_unique( array( (string) $root, realpath( (string) $root ) ?: (string) $root ) ) as $directory ) {
+				$prefix = trailingslashit( wp_normalize_path( $directory ) );
+				if ( str_starts_with( $file, $prefix ) && str_contains( substr( $file, strlen( $prefix ) ), '/' ) ) { return self::THEME_SOURCE . strtok( substr( $file, strlen( $prefix ) ), '/' ); }
+			}
 		}
 		return 'unknown';
 	}

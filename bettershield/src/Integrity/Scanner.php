@@ -148,6 +148,14 @@ final class Scanner {
 	private const SET_ASIDE_NAMED = 5;
 
 	/**
+	 * Whether this request lowered an open row to a known write, so the
+	 * findings are refreshed when the tick ends.
+	 *
+	 * @var bool
+	 */
+	private static $regraded = false;
+
+	/**
 	 * How many rows a newer row replaced one full run closes. Bounded so a
 	 * site carrying thousands of them settles over a few runs rather than in
 	 * one request.
@@ -367,6 +375,17 @@ final class Scanner {
 		 * once it has closed, later ticks have nothing to correct.
 		 */
 		if ( self::changes_counted( $state ) > $found && \BetterShield\Audit\Auditor::is_open( 'files_never_checked' ) ) {
+			\BetterShield\Audit\Auditor::run();
+			self::$regraded = false;
+		}
+
+		/*
+		 * An open row this tick lowered to a known write changes what the
+		 * altered-files finding says, and a scoped run publishes no result
+		 * that would refresh it. Once per row, ever.
+		 */
+		if ( self::$regraded ) {
+			self::$regraded = false;
 			\BetterShield\Audit\Auditor::run();
 		}
 
@@ -1129,13 +1148,23 @@ final class Scanner {
 		 * had been checked when a fraction of it had. What it found is already
 		 * recorded — the change rows are written as the comparison makes them.
 		 */
+		// Rows lowered to a known write in the tick that finished the run.
+		$regraded       = self::$regraded;
+		self::$regraded = false;
+
 		if ( self::SCOPE_ALL !== $scope ) {
 			delete_option( self::state_option( $scope ) );
+
+			if ( $regraded ) {
+				\BetterShield\Audit\Auditor::run();
+			}
 
 			return $state;
 		}
 
 		self::forget_walk();
+
+		Baseline::forget_core_rewrites_before( (int) strtotime( (string) $state['started_at'] ) );
 
 		$settled = self::settle_gone_locations( (array) $state['targets'] );
 
@@ -1188,7 +1217,7 @@ final class Scanner {
 		// so do package rows about a copy since replaced: a version changed
 		// without the upgrader (a deploy) kept the critical finding up until
 		// the daily audit (#2145).
-		if ( $summary !== $previous || $settled > 0 || $closed > 0 ) {
+		if ( $summary !== $previous || $settled > 0 || $closed > 0 || $regraded ) {
 			update_option( self::SUMMARY_OPTION, $summary, false );
 			\BetterShield\Audit\Auditor::run();
 		}
@@ -1771,7 +1800,7 @@ final class Scanner {
 
 		$existing = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT id, status, version, change_type, hash_before, hash_after FROM %i WHERE site_id = 0 AND path_hash = %s ORDER BY id DESC LIMIT 1',
+				'SELECT id, status, version, change_type, hash_before, hash_after, unconfirmed_update FROM %i WHERE site_id = 0 AND path_hash = %s ORDER BY id DESC LIMIT 1',
 				$table,
 				$path_hash
 			)
@@ -1813,6 +1842,27 @@ final class Scanner {
 						array( '%s', '%s', '%s' ),
 						array( '%d', '%d' )
 					);
+				}
+
+				/*
+				 * A row recorded before this release knew the file was a known
+				 * write keeps the grade it was written with, so the finding
+				 * stayed critical on sites that had it already. The same bytes
+				 * now read as explained, so the row takes that grade. Only ever
+				 * lowered to it here: a changed file is recorded anew below.
+				 */
+				if ( $explained && KnownWrites::EXPLAINED !== (int) $existing->unconfirmed_update ) {
+					$wpdb->update(
+						$table,
+						array( 'unconfirmed_update' => KnownWrites::EXPLAINED ),
+						array(
+							'site_id' => 0,
+							'id'      => (int) $existing->id,
+						),
+						array( '%d' ),
+						array( '%d', '%d' )
+					);
+					self::$regraded = true;
 				}
 
 				return;

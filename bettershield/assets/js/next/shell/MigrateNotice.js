@@ -1,7 +1,8 @@
 /**
  * After the Quick Setup, for each security plugin still doing a job
- * BetterShield can take over — kept in the setup, or never asked because the
- * step was skipped: what BetterShield would take, and one press to move it.
+ * BetterShield can take over that nobody was asked about — the step was
+ * skipped, or the plugin came after it: what BetterShield would take, and one
+ * press to move it. A job kept in the setup is not offered (#3139).
  *
  * The press is the setup's own save for those choices, so the same guards
  * hold. It never switches the plugin off itself: where the person may, it

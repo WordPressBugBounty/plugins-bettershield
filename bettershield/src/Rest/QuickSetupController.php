@@ -386,6 +386,20 @@ final class QuickSetupController {
 			array(
 				'methods'             => \WP_REST_Server::CREATABLE,
 				'callback'            => static function () {
+					/*
+					 * A set the owner already holds is never replaced from
+					 * here: Ready's state can be older than codes issued since
+					 * from the Recovery tab, and issuing again would quietly
+					 * retire the ones they saved. Recovery asks first.
+					 */
+					if ( OfflineCodes::exist() ) {
+						return new \WP_Error(
+							'bettershield_codes_exist',
+							__( 'You already have unused recovery codes, so no new set was made. To replace them, open Recovery.', 'bettershield' ),
+							array( 'status' => 409 )
+						);
+					}
+
 					$codes = OfflineCodes::issue();
 
 					if ( array() === $codes ) {
@@ -396,7 +410,9 @@ final class QuickSetupController {
 						);
 					}
 
-					return self::state( false, array( 'codes' => $codes ) );
+					// With the summary: the codes are asked for from Ready,
+					// which draws the summary and would lose it otherwise.
+					return self::state( true, array( 'codes' => $codes ) );
 				},
 				'permission_callback' => $weakens,
 			)

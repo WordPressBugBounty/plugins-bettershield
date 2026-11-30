@@ -95,6 +95,15 @@ export default function LoginLimits( { finding } ) {
 				) : null }
 			</div>
 			{ overlap ? <p className="bs-ds-fix__note">{ __( 'This switches BetterShield’s own pause off, so it may ask for your password first.', 'bettershield' ) }</p> : null }
+			{ overlap ? (
+				<p className="bs-ds-fix__note">
+					{ sprintf(
+						/* translators: %s: the names of other plugins that limit sign-in attempts. */
+						__( 'To keep BetterShield’s limit instead, deactivate %s from the Plugins screen, or switch its own sign-in limit off where it has one. This finding stays open until then.', 'bettershield' ),
+						name
+					) }
+				</p>
+			) : null }
 			{ said ? (
 				<p className="bs-ds-fix__note" role="status" ref={ status } tabIndex={ -1 }>
 					{ said }

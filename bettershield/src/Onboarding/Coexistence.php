@@ -1052,33 +1052,18 @@ final class Coexistence {
 	}
 
 	/**
-	 * The names of the active plugins limiting sign-in attempts that no
-	 * saved choice keeps beside this plugin's own limit.
+	 * The names of the active plugins that limit sign-in attempts.
 	 *
-	 * Choosing BetterShield for the job while another limiter is active is
-	 * the owner keeping both: the setup turns this plugin's limit on and
-	 * says where the other one is switched off by hand. That choice covers
-	 * the plugins that were limiting sign-ins when it was saved and no
-	 * others, so one activated since is still news. Nothing saved, or the
-	 * job kept with the other plugin while this one's limit runs anyway,
-	 * covers none of them.
+	 * Whatever was chosen in the setup. Choosing BetterShield for the job
+	 * turns this plugin's limit on and leaves the other plugin as it was,
+	 * since it is never switched off from here, so both still block people
+	 * and one can't release the other's lockouts. Read as settled once
+	 * chosen, the finding said Fixed while two limits ran (#3152).
 	 *
-	 * A choice saved before the plugins it was made over were stored with
-	 * it covers whichever are active now: it was made, and over which of
-	 * them can no longer be told.
-	 *
-	 * @param array<string, string> $saved   Job => choice, as last saved.
-	 * @param string[]|null         $covered The files limiting sign-ins when it was saved; null when not stored.
 	 * @return string[]
 	 */
-	public static function limiters_not_chosen( array $saved, ?array $covered ): array {
-		$active = self::active();
-
-		if ( 'bettershield' === ( $saved['login_limits'] ?? '' ) ) {
-			$active = null === $covered ? array() : array_diff_key( $active, array_flip( $covered ) );
-		}
-
-		return self::names_for( 'login_limits', $active );
+	public static function limiters(): array {
+		return self::names_for( 'login_limits', self::active() );
 	}
 
 	/**
@@ -2309,9 +2294,9 @@ final class Coexistence {
 
 	/**
 	 * After the Quick Setup, each security plugin still doing a job
-	 * BetterShield can take over — kept in the setup, or never asked because
-	 * the step was skipped — for the screens to offer the move the setup
-	 * would have made.
+	 * BetterShield can take over that nobody was asked about — the step was
+	 * skipped, or the plugin came after it — for the screens to offer the
+	 * move the setup would have made. A job kept in the setup is not offered.
 	 *
 	 * Not Patchstack, which this plugin runs beside, and not a plugin whose
 	 * notice was closed: closing it is keeping the plugin, and the Overview
@@ -2326,6 +2311,8 @@ final class Coexistence {
 
 		$state     = QuickSetup::state();
 		$choices   = $state['coexistence_saved'] ? (array) $state['coexistence'] : array();
+		$over      = $state['coexistence_over'];
+		$unasked   = $state['coexistence_unasked'];
 		$dismissed = array_map( 'strval', (array) get_option( self::MIGRATE_DISMISSED_OPTION, array() ) );
 		$found     = array();
 		$imports   = null;
@@ -2337,11 +2324,21 @@ final class Coexistence {
 				continue;
 			}
 
-			// A job nobody chose here is still the other plugin's.
-			$kept = array_values(
+			/*
+			 * A job nobody was asked about here: the step skipped, or the
+			 * plugin activated since. One the owner kept with the other
+			 * plugin is their answer, and offering to move it on the very
+			 * next screen read as if the choice hadn't been saved (#3139).
+			 * Who does which job still offers the change. An answer covers
+			 * only the plugins active when it was given, and a job put back
+			 * to the other plugin without asking was never answered.
+			 */
+			$asked = null === $over || in_array( $file, $over, true );
+			$kept  = array_values(
 				array_filter(
 					(array) $plugin['jobs'],
-					static fn( string $job ): bool => in_array( $job, self::CHOICE_JOBS, true ) && 'bettershield' !== ( $choices[ $job ] ?? 'keep' )
+					static fn( string $job ): bool => in_array( $job, self::CHOICE_JOBS, true )
+						&& ( ! $asked || ! array_key_exists( $job, $choices ) || in_array( $job, $unasked, true ) )
 				)
 			);
 

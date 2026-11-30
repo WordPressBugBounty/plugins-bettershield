@@ -130,6 +130,12 @@ final class RecoveryLink {
 	/** Whether this request's token was good but used by another at the same moment. */
 	private static bool $taken = false;
 
+	/**
+	 * Whether the token in this request was this site's or the network's
+	 * real link, past its life. Set by the attempts, read by the page.
+	 */
+	private static bool $expired = false;
+
 	public static function register(): void {
 		// Priority 0: recovery must run before anything else the plugin
 		// (or a future enforcement feature) does on init.
@@ -289,12 +295,7 @@ final class RecoveryLink {
 			self::keep_heading(),
 			'',
 			$url,
-			array(
-				self::pauses_line(),
-				self::works_once_line(),
-				self::expiry_sentence( self::expires_at() ),
-				__( 'Any recovery link sent before this one no longer works.', 'bettershield' ),
-			),
+			self::mail_lines( array( __( 'Any recovery link sent before this one no longer works.', 'bettershield' ) ) ),
 			self::not_asked_line()
 		);
 
@@ -319,6 +320,32 @@ final class RecoveryLink {
 	/** The address the link on record was mailed to, or '' when unknown. */
 	public static function mailed_to(): string {
 		return (string) get_option( self::MAILED_TO_OPTION, '' );
+	}
+
+	/**
+	 * The same address with its name part hidden after the first letter,
+	 * "a•••@example.org": enough for an owner to tell which inbox to look in,
+	 * for a screen that may be shown to somebody else.
+	 */
+	public static function mailed_to_masked(): string {
+		$to = self::mailed_to();
+		$at = strrpos( $to, '@' );
+
+		if ( false === $at || 0 === $at ) {
+			return '';
+		}
+
+		return mb_substr( $to, 0, 1 ) . '•••' . substr( $to, $at );
+	}
+
+	/**
+	 * The date the link on record stops working, in the site's date format,
+	 * or '' when there is no link.
+	 */
+	public static function expires_on(): string {
+		$expires = self::expires_at();
+
+		return null === $expires ? '' : (string) wp_date( (string) get_option( 'date_format', 'F j, Y' ), $expires );
 	}
 
 	/**
@@ -347,6 +374,74 @@ final class RecoveryLink {
 
 	public static function not_asked_line(): string {
 		return __( 'Didn’t ask for this? Sign in and create a new link in BetterShield › Protection › Recovery. That turns this one off.', 'bettershield' );
+	}
+
+	/**
+	 * What a site's link does not do on a network, said wherever the link is:
+	 * a super admin's session opens every site, so a site's link leaves their
+	 * sign-in checks in place (SafeMode::stands_aside_for()). Empty on a
+	 * single site, where nobody stands above the site.
+	 */
+	public static function network_admins_line(): string {
+		return is_multisite()
+			? __( 'This does not pause sign-in checks for network administrators. They use the network’s recovery link.', 'bettershield' )
+			: '';
+	}
+
+	/**
+	 * The lines every site's recovery email lists, the network sentence
+	 * included where there is one.
+	 *
+	 * @param string[] $extra Lines that follow the shared ones.
+	 * @return string[]
+	 */
+	public static function mail_lines( array $extra = array() ): array {
+		return array_values(
+			array_filter(
+				array_merge(
+					array(
+						self::pauses_line(),
+						self::network_admins_line(),
+						self::works_once_line(),
+						self::expiry_sentence( self::expires_at() ),
+					),
+					$extra
+				),
+				static fn( string $line ): bool => '' !== $line
+			)
+		);
+	}
+
+	/**
+	 * Where the request that used a link came from, for the email that says
+	 * it was used: the address with its last part hidden, as the activity
+	 * log keeps it, and the browser and system. Nothing more precise is
+	 * read or sent. Empty when neither can be told.
+	 */
+	public static function used_from(): string {
+		$resolved = \BetterShield\Support\ClientIp::resolve( \BetterShield\Login\Protection::trusted_proxies(), \BetterShield\Login\Protection::cloudflare() );
+		$address  = \BetterShield\Support\Ip::address_label( \BetterShield\Support\Ip::truncated_binary( (string) ( $resolved['ip'] ?? '' ) ) );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- reduced to a browser and system name below; never stored.
+		$agent  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$device = '' !== $agent ? \BetterShield\Login\Sessions::device_label( sanitize_text_field( $agent ) ) : '';
+
+		if ( null !== $address && '' !== $device ) {
+			/* translators: 1: internet address with its last part hidden, e.g. 203.0.113.x, 2: browser and system, e.g. "Chrome on macOS". */
+			return sprintf( __( 'It was used from %1$s, in %2$s.', 'bettershield' ), $address, $device );
+		}
+
+		if ( null !== $address ) {
+			/* translators: %s: internet address with its last part hidden, e.g. 203.0.113.x. */
+			return sprintf( __( 'It was used from %s.', 'bettershield' ), $address );
+		}
+
+		if ( '' !== $device ) {
+			/* translators: %s: browser and system, e.g. "Chrome on macOS". */
+			return sprintf( __( 'It was used in %s.', 'bettershield' ), $device );
+		}
+
+		return '';
 	}
 
 	/**
@@ -587,10 +682,15 @@ final class RecoveryLink {
 			return false;
 		}
 
-		// Refused the same way an unknown token is — same answer, same log —
-		// so the page never reveals that a token was real but stale.
+		/*
+		 * Past its life, the link opens nothing. It is not a guess either:
+		 * only the real link's hash matched. So it is not counted as one, and
+		 * the page says it expired and where a new one comes from rather than
+		 * "mistyped or already used", which sent the owner looking for a typo.
+		 * Saying so reveals nothing: whoever holds the token held the link.
+		 */
 		if ( self::expired() ) {
-			self::record_failure();
+			self::$expired = true;
 
 			return false;
 		}
@@ -699,14 +799,17 @@ final class RecoveryLink {
 	 * link was used by somebody who was not them.
 	 */
 	private static function mail_replacement_after_response( string $url ): void {
+		// Read from the request now, while it is the one that used the link.
+		$from = self::used_from();
+
 		add_action(
 			'shutdown',
-			static function () use ( $url ): void {
+			static function () use ( $url, $from ): void {
 				// Not delivered until a send says otherwise: a send killed by
 				// the host's time limit left the link reading as delivered (#3059).
 				self::record_mailed( false, (string) get_option( 'admin_email' ) );
 				self::finish_response();
-				self::mail_replacement( $url );
+				self::mail_replacement( $url, $from );
 			},
 			1000
 		);
@@ -744,20 +847,17 @@ final class RecoveryLink {
 	 * and keeps the one setting that takes a password away from arming behind
 	 * a link nobody holds.
 	 */
-	private static function mail_replacement( string $url ): void {
+	private static function mail_replacement( string $url, string $from = '' ): void {
 		$sent = RecoveryMail::send(
 			(string) get_option( 'admin_email' ),
 			\BetterShield\Alerts\Mailer::subject( __( 'Important: your emergency sign-in link for BetterShield was used (keep this email)', 'bettershield' ) ),
 			// What happened first, then why to keep the new link (#2843).
 			__( 'Your recovery link was used. Protection is paused for one hour.', 'bettershield' ),
-			__( 'If it was you, no action needed.', 'bettershield' ) . ' ' . self::keep_heading(),
+			// Where from, so an owner can tell whether it was them.
+			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . self::keep_heading(),
 			$url,
-			array(
-				self::pauses_line(),
-				self::works_once_line(),
-				self::expiry_sentence( self::expires_at() ),
-			),
-			__( 'Not you? Sign in and create a new link in BetterShield › Protection › Recovery. That turns the link above off at once.', 'bettershield' )
+			self::mail_lines(),
+			__( 'If this wasn’t you, sign in, create a new link in BetterShield › Protection › Recovery and change your password. The new link turns the one above off at once.', 'bettershield' )
 		);
 
 		self::record_mailed( (bool) $sent, (string) get_option( 'admin_email' ) );
@@ -948,10 +1048,10 @@ final class RecoveryLink {
 			return false;
 		}
 
-		// Refused the same way an unknown token is, so the page never reveals
-		// that a token was real but stale.
+		// Past its life: refused, not counted as a guess, and said (as the
+		// site's own link is above).
 		if ( self::network_expired() ) {
-			self::record_failure();
+			self::$expired = true;
 
 			return false;
 		}
@@ -996,12 +1096,14 @@ final class RecoveryLink {
 	}
 
 	private static function mail_network_replacement_after_response( string $url ): void {
+		$from = self::used_from();
+
 		add_action(
 			'shutdown',
-			static function () use ( $url ): void {
+			static function () use ( $url, $from ): void {
 				update_network_option( null, self::NETWORK_MAILED_OPTION, '0' );
 				self::finish_response();
-				self::mail_network_replacement( $url );
+				self::mail_network_replacement( $url, $from );
 			},
 			1000
 		);
@@ -1014,7 +1116,7 @@ final class RecoveryLink {
 	 * link to read on screen before this is attempted. The result is recorded
 	 * because the dashboard reports whether a link ever reached anybody.
 	 */
-	private static function mail_network_replacement( string $url ): void {
+	private static function mail_network_replacement( string $url, string $from = '' ): void {
 		$network = get_network();
 		$name    = $network ? wp_specialchars_decode( (string) $network->site_name, ENT_QUOTES ) : '';
 
@@ -1029,7 +1131,7 @@ final class RecoveryLink {
 			),
 			// What happened first, then why to keep the new link (#2843).
 			__( 'Your network’s recovery link was used. Protection is paused on every site for one hour.', 'bettershield' ),
-			__( 'If it was you, no action needed.', 'bettershield' ) . ' ' . sprintf(
+			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . sprintf(
 				/* translators: %s: the network's name, or its address. */
 				__( 'Save this email. If you’re ever locked out of the %s network, this link lets you back in.', 'bettershield' ),
 				$named
@@ -1040,10 +1142,127 @@ final class RecoveryLink {
 				self::works_once_line(),
 				self::expiry_sentence( self::network_expires_at(), true ),
 			),
-			__( 'Not you? Sign in to the network dashboard and make a new link. That stops the link above at once.', 'bettershield' )
+			__( 'If this wasn’t you, sign in to the network dashboard, make a new link and change your password. The new link stops the one above at once.', 'bettershield' )
 		);
 
 		update_network_option( null, self::NETWORK_MAILED_OPTION, $sent ? '1' : '0' );
+	}
+
+	/**
+	 * The network's link, made and mailed once when BetterShield is
+	 * activated for the whole network, so a super admin has a way back in
+	 * from the start: a site's link leaves their sign-in checks in place.
+	 * An existing link is never replaced.
+	 *
+	 * @return bool|null Whether the mail was accepted, or null when no link
+	 *                   was made: one exists, or it could not be stored.
+	 */
+	public static function ensure_network(): ?bool {
+		$url = self::make_first_network_link();
+
+		return null === $url ? null : self::mail_first_network_link( $url );
+	}
+
+	/**
+	 * The same for a network that updated: an update runs no activation, so
+	 * one that was already running BetterShield would never get its link. The
+	 * mail goes out after the response, so a slow mail server never holds up
+	 * the screen that happened to be opened first.
+	 */
+	public static function catch_up_network(): void {
+		if ( ! is_multisite() || self::network_link_exists() ) {
+			return;
+		}
+
+		if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		if ( ! is_plugin_active_for_network( plugin_basename( BETTERSHIELD_FILE ) ) ) {
+			return;
+		}
+
+		$url = self::make_first_network_link();
+
+		if ( null === $url ) {
+			return;
+		}
+
+		// Not delivered until a send says otherwise.
+		update_network_option( null, self::NETWORK_MAILED_OPTION, '0' );
+
+		add_action(
+			'shutdown',
+			static function () use ( $url ): void {
+				self::finish_response();
+				self::mail_first_network_link( $url );
+			},
+			1000
+		);
+	}
+
+	/**
+	 * The network's first link, or null when there is one already. Looked for
+	 * again once the claim is held: of two screens opened together only one
+	 * makes it, or the link mailed first would already be dead.
+	 */
+	private static function make_first_network_link(): ?string {
+		if ( ! is_multisite() || self::network_link_exists() ) {
+			return null;
+		}
+
+		$held = self::hold( self::NETWORK_SPEND_CLAIM, true );
+
+		if ( true !== $held ) {
+			return null;
+		}
+
+		try {
+			// Another request's write is not in this one's cache.
+			wp_cache_delete( get_current_network_id() . ':' . self::NETWORK_HASH_OPTION, 'site-options' );
+			wp_cache_delete( get_current_network_id() . ':notoptions', 'site-options' );
+
+			return self::network_link_exists() ? null : self::issue_network();
+		} finally {
+			self::let_go( self::NETWORK_SPEND_CLAIM, true );
+		}
+	}
+
+	/** Mails the network's first link to the network administrator, and records whether the mail was accepted. */
+	private static function mail_first_network_link( string $url ): bool {
+		$network = get_network();
+		$name    = $network ? wp_specialchars_decode( (string) $network->site_name, ENT_QUOTES ) : '';
+		$named   = '' !== $name ? $name : self::address( network_home_url() );
+
+		$sent = RecoveryMail::send(
+			(string) get_network_option( null, 'admin_email', '' ),
+			sprintf(
+				/* translators: 1: the network's name, or its address where it has none. */
+				__( '[%s] Important: your emergency sign-in link for the BetterShield network (keep this email)', 'bettershield' ),
+				$named
+			),
+			sprintf(
+				/* translators: %s: the network's name, or its address. */
+				__( 'Save this email. If you’re ever locked out of the %s network, this link lets you back in.', 'bettershield' ),
+				$named
+			),
+			sprintf(
+				/* translators: %s: the network's address without its scheme. */
+				__( 'BetterShield was activated for the network at %s. This is the link for network administrators; each site’s administrators get their own.', 'bettershield' ),
+				self::address( network_home_url() )
+			),
+			$url,
+			array(
+				__( 'Using it pauses BetterShield on every site for one hour and keeps every setting.', 'bettershield' ),
+				self::works_once_line(),
+				self::expiry_sentence( self::network_expires_at(), true ),
+			),
+			__( 'Didn’t activate BetterShield? Sign in to the network dashboard and make a new link. That stops this one at once.', 'bettershield' )
+		);
+
+		update_network_option( null, self::NETWORK_MAILED_OPTION, $sent ? '1' : '0' );
+
+		return $sent;
 	}
 
 	public static function record_failure(): void {
@@ -1143,6 +1362,17 @@ final class RecoveryLink {
 		}
 
 		/*
+		 * The token is in this page's address, so nothing this page links to
+		 * or loads is told where it came from. It loads nothing today; this is
+		 * what keeps a future image or link from carrying the token away.
+		 */
+		if ( ! headers_sent() ) {
+			header( 'Referrer-Policy: no-referrer' );
+		}
+
+		self::$expired = false;
+
+		/*
 		 * Following the link shows a page; a person pressing its button is
 		 * what spends the credential.
 		 *
@@ -1237,6 +1467,14 @@ final class RecoveryLink {
 			self::show_entered( $until, (string) $replacement, null, $network );
 		}
 
+		if ( self::$expired ) {
+			wp_die(
+				wp_kses_post( self::expired_page( self::network_matches( $token ) ) ),
+				esc_html__( 'Recovery link expired', 'bettershield' ),
+				array( 'response' => 410 )
+			);
+		}
+
 		/*
 		 * Refused for the pause on guessing rather than for the code: saying
 		 * "not valid" sent an owner holding a good code to throw it away
@@ -1298,6 +1536,42 @@ final class RecoveryLink {
 	}
 
 	/**
+	 * The page a real link past its life ends on: that it expired, and where
+	 * a new one comes from.
+	 *
+	 * @param bool $network Whether it was the network's link.
+	 */
+	private static function expired_page( bool $network ): string {
+		$days = (int) round( self::lifetime() / DAY_IN_SECONDS );
+
+		$where = $network
+			? __( 'Sign in to the network dashboard and make a new link, or run wp bettershield recover --network --new-link on the server.', 'bettershield' )
+			: __( 'Sign in and make a new link in BetterShield › Protection › Recovery, or run wp bettershield recover --new-link on the server.', 'bettershield' );
+
+		$ways = array(
+			'<li>' . esc_html__( 'Have recovery codes? Open the address in your codes file or printout, with an unused code.', 'bettershield' ) . '</li>',
+		);
+
+		$login = wp_login_url();
+
+		if ( ! \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) && 'wp-login.php' === basename( (string) wp_parse_url( $login, PHP_URL_PATH ) ) ) {
+			$ways[] = '<li><a href="' . esc_url( $login ) . '">' . esc_html__( 'Go to the sign-in page', 'bettershield' ) . '</a></li>';
+		}
+
+		return '<h1>' . esc_html__( 'This recovery link has expired', 'bettershield' ) . '</h1>'
+			. '<p>' . esc_html(
+				sprintf(
+					/* translators: %d: how many days a recovery link works. */
+					_n( 'Recovery links work for %d day after they are made. Nothing was paused.', 'Recovery links work for %d days after they are made. Nothing was paused.', $days, 'bettershield' ),
+					$days
+				)
+			) . '</p>'
+			. '<p>' . esc_html( $where ) . '</p>'
+			. '<p>' . esc_html__( 'What you can try next:', 'bettershield' ) . '</p>'
+			. '<ul>' . implode( '', $ways ) . '</ul>';
+	}
+
+	/**
 	 * The page an emailed link lands on, with the button that spends it.
 	 *
 	 * Nothing is read, changed or spent here: the token travels through the
@@ -1324,6 +1598,11 @@ final class RecoveryLink {
 			? sprintf( __( 'This pauses BetterShield protection on every site of this network for %s so you can sign in. No settings change.', 'bettershield' ), $length )
 			/* translators: %s: how long, e.g. "1 hour". */
 			: sprintf( __( 'This pauses BetterShield protection for %s so you can sign in. No settings change.', 'bettershield' ), $length );
+
+		// A site's link leaves a network administrator's checks in place.
+		if ( ! $network && ! OfflineCodes::shaped_like_code( $token ) && '' !== self::network_admins_line() ) {
+			$whose .= ' ' . self::network_admins_line();
+		}
 
 		$page = '<h1>' . esc_html__( 'Pause protection and get back in?', 'bettershield' ) . '</h1><p>' .
 			esc_html( $whose ) .
@@ -1391,6 +1670,10 @@ final class RecoveryLink {
 			: ( $network
 				? __( 'BetterShield protection is paused on every site of this network. Nothing was changed or deactivated.', 'bettershield' )
 				: __( 'BetterShield protection is paused. Nothing was changed or deactivated.', 'bettershield' ) );
+
+		if ( ! $network && '' !== self::network_admins_line() ) {
+			$paused .= ' ' . self::network_admins_line();
+		}
 
 		$page = '<h1>' . esc_html__( 'Protection is paused', 'bettershield' ) . '</h1><p>' . esc_html( $paused ) . '</p>';
 

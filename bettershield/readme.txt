@@ -4,7 +4,7 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.1.15
+Stable tag: 1.1.16
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -367,6 +367,16 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 
 == Changelog ==
 
+= 1.1.16 - 30/11/2026 =
+
+- Added: Recovery | A network gets its own recovery link on activation, the “was used” email says where from, and an expired link says so
+- Added: Login Protection | A Cloudflare switch on Login & Access, and the two-limits finding stays open while another plugin also limits sign-ins
+- Improved: Security Audit | Leftover database tools and installers are found under any file name, without ever being opened in a browser
+- Fixed: File Integrity | A backup plugin's own guard files and themes rewritten by a pre-release core update no longer raise Critical rows
+- Fixed: Agents | Connecting works on hosts that strip the address's query, and an AI route that couldn't be checked no longer counts as open
+- Fixed: Settings migration | The Overview no longer offers to move a job you just chose to keep in your other security plugin
+- Fixed: Screens | Ready for WordPress 7.2: checkboxes and fields keep their look, and its own sign-in address is named as WordPress's
+
 = 1.1.15 - 29/11/2026 =
 
 - Added: Backups | The backup check reads when your backup plugin last finished a backup, and says when the last one failed
@@ -711,6 +721,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 - Added: Multisite | Every site's score in one table and rules a network can set once
 
 == Upgrade Notice ==
+
+= 1.1.16 =
+
+Networks now get a recovery link of their own, and leftover database tools are found under any file name. Using BetterShield Ultra? Update it to 1.1.1 too. Recommended for all sites.
 
 = 1.1.15 =
 

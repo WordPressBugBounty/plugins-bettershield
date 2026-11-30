@@ -36,20 +36,36 @@
 	background: var(--bs-ds-color-surface-brand);
 }
 
+/* WordPress 7.2 darkens an unticked box's border on hover, at this weight and after it. */
+.bs-ds-app .bs-ds-check .components-checkbox-control__input[type="checkbox"]:hover:not(:disabled, :checked, :indeterminate) {
+	border-color: var(--bs-ds-color-icon-tertiary);
+}
+
 .bs-ds-app .bs-ds-check .components-checkbox-control__input[type="checkbox"]:focus-visible {
 	outline: 2px solid var(--bs-ds-color-border-brand);
 	outline-offset: 2px;
 	box-shadow: none;
 }
 
-.bs-ds-app .bs-ds-check svg.components-checkbox-control__checked,
-.bs-ds-app .bs-ds-check svg.components-checkbox-control__indeterminate {
+/* The ring is for the keyboard: WordPress 7.2 draws one on every focus, a click included. */
+.bs-ds-app .bs-ds-check .components-checkbox-control__input[type="checkbox"]:focus:not(:focus-visible) {
+	outline: none;
+}
+
+/*
+ * The tick or dash: a filled path up to WordPress 7.1, a stroke in the current
+ * color from 7.2, which core sets to white (gray when disabled). The class is
+ * named twice to stay ahead of the disabled rule.
+ */
+.bs-ds-app .bs-ds-check svg.components-checkbox-control__checked.components-checkbox-control__checked,
+.bs-ds-app .bs-ds-check svg.components-checkbox-control__indeterminate.components-checkbox-control__indeterminate {
 	top: 50%;
 	left: 50%;
 	width: 24px;
 	height: 24px;
 	margin: 0;
 	transform: translate(-50%, -50%);
+	color: var(--bs-ds-color-text-on-brand);
 	fill: var(--bs-ds-color-text-on-brand);
 	pointer-events: none;
 }

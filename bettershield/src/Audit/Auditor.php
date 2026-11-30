@@ -741,7 +741,7 @@ final class Auditor {
 
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the site predicate is integers assembled by Schema::site_where(); nothing from a request reaches the string.
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( "SELECT finding_key, severity, status FROM %i WHERE " . Schema::site_where( 'findings' ) . " AND status IN ('open', 'suppressed')", Schema::table( 'findings' ) )
+			$wpdb->prepare( "SELECT finding_key, severity, status FROM %i WHERE " . Schema::site_where( 'findings' ) . " AND status IN ('open', 'suppressed') ORDER BY id ASC", Schema::table( 'findings' ) )
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
@@ -971,6 +971,10 @@ final class Auditor {
 			// mailed — and only an outright false is worth telling the owner
 			// about.
 			'recovery_link_mailed' => self::recovery_mail_result(),
+			// When the link stops working, and which inbox it went to with the
+			// name hidden, so the Recovery tab can say both.
+			'recovery_link_expires_on' => \BetterShield\Recovery\RecoveryLink::expires_on(),
+			'recovery_link_mailed_to'  => true === self::recovery_mail_result() ? \BetterShield\Recovery\RecoveryLink::mailed_to_masked() : '',
 			// Whether the owner said the recovery email arrived ('confirmed',
 			// 'pending', or '' with no usable link), and whether any way back
 			// in is confirmed: what the "No way back in" finding reads.
@@ -1283,7 +1287,10 @@ final class Auditor {
 
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the site predicate is integers assembled by Schema::site_where(); nothing from a request reaches the string.
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT finding_key, severity, status, first_seen_at, last_seen_at, resolved_at, evidence FROM %i WHERE ' . Schema::site_where( 'findings' ), Schema::table( 'findings' ) )
+			// In the order the findings were first recorded, so two of one grade
+			// keep their places from one read to the next; unordered, the
+			// summary's key moved with them and asked again.
+			$wpdb->prepare( 'SELECT finding_key, severity, status, first_seen_at, last_seen_at, resolved_at, evidence FROM %i WHERE ' . Schema::site_where( 'findings' ) . ' ORDER BY id ASC', Schema::table( 'findings' ) )
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
