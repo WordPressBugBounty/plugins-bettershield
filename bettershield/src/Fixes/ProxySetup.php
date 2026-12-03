@@ -66,13 +66,27 @@ final class ProxySetup {
 	}
 
 	/**
-	 * What the panel shows. Never an address a request carried.
+	 * What the panel shows. Never an address a header named.
 	 *
-	 * @return array{observed: bool, current: bool, resolved: bool, reason: string, cloudflare_seen: bool, cloudflare: bool, trusted_proxies: string[]}
+	 * Beside the recorded state, how the request asking resolves right now:
+	 * the owner's own visit is a live test, so a proxy just listed can be
+	 * seen working at once rather than after the next recorded request
+	 * (#3037). Where this visit came through a public proxy nobody listed,
+	 * its connecting address is offered to be listed: the one address a
+	 * proxy can't make up, shown only to the person whose visit it is, and
+	 * never stored or filled in without them.
+	 *
+	 * @return array{observed: bool, current: bool, resolved: bool, reason: string, cloudflare_seen: bool, cloudflare: bool, trusted_proxies: string[], live: array{resolved: bool, seen_as: string}, suggest: string}
 	 */
 	public static function state(): array {
 		$observed = Observed::client_resolution();
 		$settings = Protection::instance()->settings();
+		$live     = Protection::instance()->resolution_report();
+		$shared   = $live['confident'] && $live['ignored_headers'] && '' !== $live['connecting'] && \BetterShield\Support\ClientIp::METHOD_DIRECT === $live['method'];
+		// Fixed means this visit came through a proxy the owner listed, or
+		// Cloudflare: a direct visit is told apart from everyone without any
+		// setting, so it proves nothing about the proxy.
+		$through = $live['confident'] && ! $live['ignored_headers'] && \BetterShield\Support\ClientIp::METHOD_DIRECT !== $live['method'];
 
 		return array(
 			'observed'        => null !== $observed,
@@ -83,6 +97,13 @@ final class ProxySetup {
 			'cloudflare_seen' => null !== $observed && $observed['cloudflare_seen'],
 			'cloudflare'      => (bool) $settings['cloudflare'],
 			'trusted_proxies' => array_values( (array) $settings['trusted_proxies'] ),
+			// This visit: whether it was told apart from everyone else, and as
+			// what, with the last part of the address hidden.
+			'live'            => array(
+				'resolved' => $through,
+				'seen_as'  => $through && '' !== $live['seen_as'] ? (string) \BetterShield\Support\Ip::address_label( \BetterShield\Support\Ip::truncated_binary( $live['seen_as'] ) ) : '',
+			),
+			'suggest'         => $shared && $live['offerable'] && ! in_array( $live['connecting'], (array) $settings['trusted_proxies'], true ) ? $live['connecting'] : '',
 		);
 	}
 }

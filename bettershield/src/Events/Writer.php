@@ -389,6 +389,7 @@ final class Writer {
 		// under load rather than becoming its own denial of service.
 		'login_protection_updated',
 		'login_lockout_started',
+		'login_account_slowed',
 		// A public form closing to a network is one decision about many
 		// requests, not one per request — so unlike the per-attempt refusals
 		// above it, it is worth keeping under load.
@@ -563,7 +564,10 @@ final class Writer {
 	public const ENTRIES = array( self::ENTRY_PHP, self::ENTRY_REST, self::ENTRY_WP_CLI, self::ENTRY_MCP );
 
 	private const MAX_BUFFER        = 200;
-	private const MAX_CONTEXT_BYTES = 4096;
+
+	/** The most one row's context may be, as JSON. Past it, only a marker is kept. */
+	public const MAX_CONTEXT_BYTES = 4096;
+
 
 	/**
 	 * A listener on the flushed action may record an event of its own — the

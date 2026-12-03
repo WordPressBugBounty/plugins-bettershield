@@ -38,7 +38,7 @@ import Stats from '../ui/Stats';
 import { Resource } from '../ui/States';
 import ListEditor from './AccessLists';
 import Attempts from './Attempts';
-import Door, { CONNECTION_CARD, runningCount } from './Door';
+import Door, { CONNECTION_CARD, runningCount, sharedProxy } from './Door';
 import HardeningCards from './HardeningCards';
 import SafeMode from './SafeMode';
 import ActiveSessions from './Sessions';
@@ -464,7 +464,23 @@ function AccessSummary( { data } ) {
 		</>
 	);
 
-	if ( resolution.confident ) {
+	// Through a proxy nobody listed, the lockout runs on its one address:
+	// "Lockouts work" said the opposite of what happens (#3037).
+	const shared = sharedProxy( resolution );
+	let connectionWord = resolution.confident ? __( 'Readable', 'bettershield' ) : __( 'Not visible', 'bettershield' );
+
+	if ( shared ) {
+		connectionWord = __( 'Shared', 'bettershield' );
+	}
+
+	if ( shared ) {
+		connected = (
+			<>
+				{ __( 'Behind a proxy you haven’t listed. Visitors share one lockout.', 'bettershield' ) }{ ' ' }
+				<a href={ `#${ CONNECTION_CARD }` }>{ __( 'Fix it', 'bettershield' ) }</a>
+			</>
+		);
+	} else if ( resolution.confident ) {
 		connected = 'direct' === resolution.method ? __( 'Lockouts work', 'bettershield' ) : __( 'Lockouts work (via your proxy)', 'bettershield' );
 	}
 
@@ -473,9 +489,9 @@ function AccessSummary( { data } ) {
 			key: 'connection',
 			icon: 'network',
 			label: labels.connection,
-			value: resolution.confident ? __( 'Readable', 'bettershield' ) : __( 'Not visible', 'bettershield' ),
+			value: connectionWord,
 			detail: connected,
-			tone: resolution.confident ? 'good' : 'caution',
+			tone: resolution.confident && ! shared ? 'good' : 'caution',
 		},
 		{
 			key: 'lockouts',
@@ -586,6 +602,17 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 	// The settings this bar's own cards have edited since the last save.
 	const [ edited, setEdited ] = useState( [] );
 	const [ proxiesText, setProxiesText ] = useState( ( saved.trusted_proxies || [] ).join( ', ' ) );
+	const savedProxies = ( saved.trusted_proxies || [] ).join( ', ' );
+	const editingProxies = edited.includes( 'trusted_proxies' );
+
+	// A proxy listed from the card above saves the list without this field,
+	// which went on showing the list from before (#3037). Not while the field
+	// holds an edit of its own.
+	useEffect( () => {
+		if ( ! editingProxies ) {
+			setProxiesText( savedProxies );
+		}
+	}, [ savedProxies, editingProxies ] );
 	const saving = isWorking( busy, 'login-protection' );
 	const value = draft || saved;
 	const fallback = defaults || {};
@@ -708,7 +735,9 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 					title={ __( 'Sign-in attempt limits', 'bettershield' ) }
 					help={
 						window.bettershield?.multisite
-							? __( 'After too many wrong passwords from one address, that address can’t sign in for a while. On a network each site counts and locks out on its own.', 'bettershield' )
+							? __( 'After too many wrong passwords from one address, that address can’t sign in for a while. On a network each site locks out an address on its own.', 'bettershield' ) +
+							  ' ' +
+							  __( 'Where BetterShield also runs on the main site, repeated wrong passwords for one account are slowed on every site that limits them.', 'bettershield' )
 							: __( 'After too many wrong passwords from one address, that address can’t sign in for a while.', 'bettershield' )
 					}
 					checked={ value.attempt_limit }

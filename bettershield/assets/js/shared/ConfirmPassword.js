@@ -20,7 +20,7 @@ import { useStore } from '../store';
  * two Tabs away, behind the close button.
  */
 export default function ConfirmPassword() {
-	const { confirming, submitConfirmPassword, cancelConfirmPassword } = useStore();
+	const { confirming, confirmAsked, submitConfirmPassword, submitConfirmPasskey, cancelConfirmPassword } = useStore();
 	const [ password, setPassword ] = useState( '' );
 	const [ error, setError ] = useState( null );
 	const [ checking, setChecking ] = useState( false );
@@ -28,6 +28,32 @@ export default function ConfirmPassword() {
 	if ( ! confirming ) {
 		return null;
 	}
+
+	// What the refusal said and which proofs the account can give. Creating a
+	// way back in asks even with the general confirmation off, and asks a
+	// passkey-only account for its passkey.
+	const asked = confirmAsked || {};
+	const withPassword = false !== asked.password;
+	const withPasskey = true === asked.passkey;
+
+	const usePasskey = () => {
+		if ( checking ) {
+			return;
+		}
+
+		setChecking( true );
+		setError( null );
+
+		submitConfirmPasskey()
+			.catch( ( failure ) => {
+				setError(
+					failure && 'string' === typeof failure.code && failure.message
+						? failure.message
+						: __( 'Your device didn’t confirm a passkey. Nothing was changed. Try again.', 'bettershield' )
+				);
+			} )
+			.finally( () => setChecking( false ) );
+	};
 
 	const submit = () => {
 		if ( checking || ! password ) {
@@ -54,32 +80,35 @@ export default function ConfirmPassword() {
 	return (
 		<Modal
 			className="bs-popover"
-			title={ __( 'Confirm your password', 'bettershield' ) }
+			title={ withPassword ? __( 'Confirm your password', 'bettershield' ) : __( 'Confirm it’s you', 'bettershield' ) }
 			onRequestClose={ cancel }
 			size="small"
 			focusOnMount="firstContentElement"
 		>
 			<p>
-				{ __(
-					'This removes a protection, so enter your password. You will not be asked again for a while.',
-					'bettershield'
-				) }
+				{ asked.message ||
+					__(
+						'This removes a protection, so enter your password. You will not be asked again for a while.',
+						'bettershield'
+					) }
 			</p>
-			<TextControl
-				__nextHasNoMarginBottom
-				__next40pxDefaultSize
-				type="password"
-				autoComplete="current-password"
-				label={ __( 'Your password', 'bettershield' ) }
-				value={ password }
-				onChange={ setPassword }
-				onKeyDown={ ( event ) => {
-					if ( 'Enter' === event.key ) {
-						event.preventDefault();
-						submit();
-					}
-				} }
-			/>
+			{ withPassword ? (
+				<TextControl
+					__nextHasNoMarginBottom
+					__next40pxDefaultSize
+					type="password"
+					autoComplete="current-password"
+					label={ __( 'Your password', 'bettershield' ) }
+					value={ password }
+					onChange={ setPassword }
+					onKeyDown={ ( event ) => {
+						if ( 'Enter' === event.key ) {
+							event.preventDefault();
+							submit();
+						}
+					} }
+				/>
+			) : null }
 			{ /* An alert, so a refusal is heard as it appears: a plain
 			     paragraph told a screen-reader user nothing, the guessing
 			     cap's message included. */ }
@@ -92,15 +121,28 @@ export default function ConfirmPassword() {
 				{ /* Held, not disabled: a disabled button drops the keyboard
 				     to the page body, out of reach of Escape, while the
 				     password is checked. */ }
-				<Button
-					variant="primary"
-					isBusy={ checking }
-					disabled={ checking || ! password }
-					accessibleWhenDisabled
-					onClick={ submit }
-				>
-					{ __( 'Confirm and Continue', 'bettershield' ) }
-				</Button>
+				{ withPassword ? (
+					<Button
+						variant="primary"
+						isBusy={ checking }
+						disabled={ checking || ! password }
+						accessibleWhenDisabled
+						onClick={ submit }
+					>
+						{ __( 'Confirm and Continue', 'bettershield' ) }
+					</Button>
+				) : null }
+				{ withPasskey ? (
+					<Button
+						variant={ withPassword ? 'secondary' : 'primary' }
+						isBusy={ checking && ! password }
+						disabled={ checking }
+						accessibleWhenDisabled
+						onClick={ usePasskey }
+					>
+						{ __( 'Use a Passkey', 'bettershield' ) }
+					</Button>
+				) : null }
 				<Button variant="tertiary" onClick={ cancel }>
 					{ __( 'Cancel', 'bettershield' ) }
 				</Button>

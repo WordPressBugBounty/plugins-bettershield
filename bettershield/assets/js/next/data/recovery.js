@@ -27,7 +27,7 @@ export function noCodesWord( issued ) {
  * first, and the overview's two flags only when there is no report.
  *
  * @param {Object} data The overview payload.
- * @return {string} available, missing, expired or refused.
+ * @return {string} available, missing, expired, refused or unsaved.
  */
 export function linkState( data ) {
 	const report = data.recovery_readiness;
@@ -40,7 +40,12 @@ export function linkState( data ) {
 		return 'missing';
 	}
 
-	return false === data.recovery_link_mailed ? 'refused' : 'available';
+	// A link held only from a screen counts once the owner says it was saved.
+	if ( data.recovery_link_saveable ) {
+		return false === data.recovery_link_mailed ? 'refused' : 'unsaved';
+	}
+
+	return false === data.recovery_link_mailed && ! data.recovery_link_saved ? 'refused' : 'available';
 }
 
 /*

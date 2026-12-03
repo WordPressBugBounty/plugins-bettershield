@@ -130,7 +130,7 @@ export default function Wizard() {
 						}
 
 						if ( needsPassword( failure ) ) {
-							setHeld( { key, attempt, resolve } );
+							setHeld( { key, attempt, resolve, asked: failure } );
 
 							return;
 						}

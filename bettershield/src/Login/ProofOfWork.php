@@ -195,7 +195,7 @@ final class ProofOfWork {
 	 * How hard this connection's puzzle is, or zero when there is none.
 	 */
 	public function bits_for_now(): int {
-		if ( ! $this->enabled() || ! self::available() || SafeMode::is_active() ) {
+		if ( ! $this->enabled() || ! self::available() || SafeMode::stands_aside_here() ) {
 			return 0;
 		}
 

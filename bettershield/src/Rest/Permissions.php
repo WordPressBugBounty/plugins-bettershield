@@ -87,6 +87,39 @@ final class Permissions {
 	}
 
 	/**
+	 * Creating a way back in on this site: a recovery link or recovery codes.
+	 * A person's own session, and a fresh password or passkey every time the
+	 * window has closed, whether or not the owner switched the general
+	 * confirmation on (Sudo::fresh()).
+	 *
+	 * @return bool|\WP_Error
+	 */
+	public static function interactive_manage_fresh() {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			return false;
+		}
+
+		$session = self::not_an_application_password();
+
+		return true !== $session ? $session : Sudo::fresh();
+	}
+
+	/**
+	 * The same for the network's own recovery link.
+	 *
+	 * @return bool|\WP_Error
+	 */
+	public static function network_manage_fresh() {
+		if ( ! is_multisite() || ! current_user_can( 'manage_network_options' ) ) {
+			return false;
+		}
+
+		$session = self::not_an_application_password();
+
+		return true !== $session ? $session : Sudo::fresh();
+	}
+
+	/**
 	 * A route that adds protection with one request and removes it with
 	 * another: a person's own session either way, and the password again only
 	 * for the request that removes it.

@@ -4,7 +4,7 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.1.16
+Stable tag: 1.1.17
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -263,7 +263,7 @@ Yes. Customers can set up two-factor, add passkeys and see where they are signed
 
 = Does it work on multisite? =
 
-Yes. Each site keeps its own findings, settings and fixes, and counts wrong passwords and lockouts on its own sign-in page, so a lockout on one site does not carry to the others. The network admin gets every site's score and open findings in one table, 200 sites at a time, two-factor and passkey rules set once as a floor under every site, and a recovery link for the network.
+Yes. Each site keeps its own findings, settings and fixes, and locks out an address on its own sign-in page, so one site can't lock a shared connection out of the whole network. Where BetterShield also runs on the main site, repeated wrong passwords for one account are slowed on every site that limits them, so moving to another site doesn't start the count again. The network admin gets every site's score and open findings in one table, 200 sites at a time, two-factor and passkey rules set once as a floor under every site, and a recovery link for the network.
 
 = Do I need BetterShield Hub? =
 
@@ -366,6 +366,18 @@ Everything BetterShield keeps about a person is stored on your own server, with 
 Everything that runs is readable in the plugin folder. The PHP in `src/` is not generated, compiled or minified. The admin interface is compiled into `assets/build/` from the sources in `assets/js/` and `assets/css/`, which ship next to it. To rebuild, run `npm install` and then `npm run build`, which uses @wordpress/scripts from the included `package.json`.
 
 == Changelog ==
+
+= 1.1.17 - 02/12/2026 =
+
+- Added: Activity | Site activity has a new layout with a severity column, filter chips and who made each entry, and shows whose access a role change moved
+- Added: Login Protection | On a network, repeated wrong passwords for one account are slowed on every site, and a shared proxy can be listed in one step
+- Improved: Hardening | Username privacy keeps the sign-in form private when another plugin is credited, and a host's XML-RPC block keeps its credit after an undo
+- Improved: File Integrity | Each file change records what it came with, so reports can tell routine updates from unexplained changes
+- Fixed: Recovery | Safe mode relaxes two-factor only for the browser that recovered, and sign-in limits stay in place while it runs
+- Fixed: Sign-in Address | The hidden sign-in page is never cached, and the address can't be turned on where your host won't open it
+- Fixed: Dashboard | Screens load on hosts where /wp-json/ doesn't reach WordPress, and security.txt says when visitors can't reach it
+- Fixed: Two-Factor | The setup QR code shows wherever the plugin's scripts are served from
+- Fixed: Settings migration | Other security plugins are named by their short name, and one that runs your backups is no longer suggested for removal
 
 = 1.1.16 - 30/11/2026 =
 
@@ -721,6 +733,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 - Added: Multisite | Every site's score in one table and rules a network can set once
 
 == Upgrade Notice ==
+
+= 1.1.17 =
+
+Site activity has a new layout, and on a network repeated wrong passwords for one account are slowed on every site. Using BetterShield Ultra? Update it to 1.1.2 too. Recommended for all sites.
 
 = 1.1.16 =
 

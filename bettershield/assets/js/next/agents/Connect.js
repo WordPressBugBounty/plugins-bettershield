@@ -798,7 +798,7 @@ function ConnectScreen( { surface } ) {
 
 		const seen = new Promise( ( resolve ) => window.setTimeout( resolve, 600 ) );
 
-		Promise.all( [ apiFetch( { path: MCP_CONNECTION } ), seen ] ).then(
+		Promise.all( [ apiFetch( { path: `${ MCP_CONNECTION }?recheck=1` } ), seen ] ).then(
 			( [ data ] ) => {
 				setConnection( data );
 				setState( 'ready' );

@@ -12,10 +12,14 @@
  * The retention boundary is stated as a plain fact at the end of the list. It
  * is never an upgrade prompt, and it is never dressed up as an error.
  *
- * The four facts, the previous values card for whoever manages the site, then
- * the log in one card: the categories as tabs with the search and the rest of
- * the filters at the row's end, a group row per day, a row per entry, and the
- * older entries with the seal note at its foot.
+ * The four facts, then two columns. The log in one card, in a tray whose note
+ * says how long entries are kept and what the seal shows: the search with the
+ * rest of the filters behind one button, what the log is narrowed to as chips,
+ * the categories as tabs with the rest under More, a group row per day, a row
+ * per entry (what happened, its severity, category and time), and a foot with
+ * the count and the older entries. Beside it, the previous values card for
+ * whoever manages the site, and who made entries, each a way to narrow the
+ * log to one of them.
  *
  * The network's log is the same screen in a mode of its own: the union of
  * every site's rows, read from the network's route. A second implementation
@@ -60,10 +64,10 @@ import { SEVERITY } from '../findings/Rows';
 import Alert from '../ui/Alert';
 import Badge from '../ui/Badge';
 import Button from '../ui/Button';
-import { Card, CardHead } from '../ui/Card';
+import { Card, CardHead, Tray } from '../ui/Card';
 import InfoTip from '../ui/InfoTip';
 import Field from '../ui/Field';
-import { useFocusAfter } from '../ui/focus';
+import { focusIfLost, useFocusAfter } from '../ui/focus';
 import Icon from '../ui/Icon';
 import Skeleton, { Bone, StatsBone } from '../ui/Skeleton';
 import Stats from '../ui/Stats';
@@ -71,6 +75,7 @@ import { ErrorState } from '../ui/States';
 import Table, { Cell, Row, WholeRow } from '../ui/Table';
 import { panelProps } from '../ui/tabKeys';
 import FitTabs from './FitTabs';
+import { SeverityMeter } from './FileCheck';
 import ObservedChanges, { ChangeReview, ObservedChangesBone } from './ObservedChanges';
 
 /**
@@ -91,12 +96,97 @@ const TABS_ID = 'bs-ds-log-tabs';
 /** Each fact's 14 icon in the strip. */
 const STAT_ICONS = { entries: 'list', who: 'users', seal: 'shield-check', kept: 'clock' };
 
-/** The log's columns: the entry, its category, and the time it happened. */
+/**
+ * The log's columns: the entry, how much it matters, its category, and the
+ * time it happened, newest first.
+ */
 const COLUMNS = () => [
 	{ key: 'event', label: __( 'Event', 'bettershield' ) },
-	{ key: 'area', label: __( 'Category', 'bettershield' ), width: '168px' },
-	{ key: 'when', label: __( 'When', 'bettershield' ), width: '88px', align: 'end' },
+	{ key: 'severity', label: __( 'Severity', 'bettershield' ), width: '96px' },
+	{ key: 'area', label: __( 'Category', 'bettershield' ), width: '120px' },
+	{
+		key: 'when',
+		label: __( 'When', 'bettershield' ),
+		width: '96px',
+		align: 'end',
+	},
 ];
+
+/** The lists an impact entry names accounts in, and how each is headed. */
+const IMPACT_LISTS = () => [
+	[ 'gained', __( 'Gained it', 'bettershield' ) ],
+	[ 'lost', __( 'Lost it', 'bettershield' ) ],
+	[ 'another_role', __( 'Unchanged: another role gives it', 'bettershield' ) ],
+	[ 'direct', __( 'Unchanged: granted on the account itself', 'bettershield' ) ],
+	[ 'denied', __( 'Unchanged: refused on the account itself', 'bettershield' ) ],
+	[ 'role_denied', __( 'Unchanged: another role refuses it', 'bettershield' ) ],
+	[ 'not_allowed', __( 'Unchanged: this site doesn’t allow it for them', 'bettershield' ) ],
+	[ 'super_admin', __( 'Unchanged: network administrator', 'bettershield' ) ],
+];
+
+/**
+ * A role change's impact with accounts named, or null where the server named
+ * none to this reader or there is nobody to name.
+ *
+ * @param {Object} event The entry.
+ * @return {?Array<Object>} The impact entries.
+ */
+function impactNamed( event ) {
+	const context = event.context || {};
+
+	if ( 'role_capabilities_changed' !== event.type || ! context.impact_named || ! Array.isArray( context.impact ) ) {
+		return null;
+	}
+
+	const named = context.impact.some( ( entry ) => IMPACT_LISTS().some( ( [ key ] ) => Array.isArray( entry[ key ] ) && entry[ key ].length ) );
+
+	return named ? context.impact : null;
+}
+
+/**
+ * Whose access a role change moved, as recorded when it happened: per
+ * permission, who gained it, who lost it, and who was unchanged and why.
+ *
+ * @param {Object}        props
+ * @param {string}        props.id     The panel's id, for the control that opens it.
+ * @param {Array<Object>} props.impact The impact entries, accounts named.
+ */
+function AccountImpact( { id, impact } ) {
+	return (
+		<div id={ id } className="bs-ds-impact">
+			{ impact.map( ( entry ) => (
+				<div key={ entry.cap } className="bs-ds-impact__permission">
+					<h4 className="bs-ds-impact__title">
+						{ sprintf(
+							/* translators: %s: what the permission lets an account do, e.g. "change site settings". */
+							__( 'Who can %s', 'bettershield' ),
+							entry.label || entry.cap
+						) }
+					</h4>
+					{ IMPACT_LISTS()
+						.filter( ( [ key ] ) => Array.isArray( entry[ key ] ) && entry[ key ].length )
+						.map( ( [ key, heading ] ) => {
+							const total = Number( ( entry.counts || {} )[ key ] ) || entry[ key ].length;
+
+							return (
+								<p key={ key } className="bs-ds-impact__list">
+									<strong>{ heading }:</strong> { entry[ key ].map( ( account ) => account.name ).join( ', ' ) }
+									{ total > entry[ key ].length
+										? ' ' +
+										  sprintf(
+												/* translators: %s: number of further accounts not listed. */
+												_n( 'and %s more', 'and %s more', total - entry[ key ].length, 'bettershield' ),
+												formatCount( total - entry[ key ].length )
+										  )
+										: null }
+								</p>
+							);
+						} ) }
+				</div>
+			) ) }
+		</div>
+	);
+}
 
 /**
  * One entry: what happened and how much it matters, who did it and what to,
@@ -134,14 +224,18 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 	// guidance for one recorded before capture was on.
 	const token = canManage && ! network ? reviewToken( event ) : null;
 	const open = null !== token && reviewing;
-	const severity = 'info' === event.severity ? null : SEVERITY[ event.severity ] || null;
+	const severity = 'info' === event.severity || ! SEVERITY[ event.severity ] ? null : event.severity;
 	const area = areaLabel( event );
 	const panel = `bs-ds-review-${ event.id }`;
 	// A row about an incident leads to its timeline: its subject was a bare
 	// number with nothing to follow (#2242). The network's log names a row
 	// of another site, whose incidents are on that site's own screen.
 	const incident = ! network && 'incident' === event.object_type && /^[1-9][0-9]*$/.test( String( event.object_id || '' ) ) ? Number( event.object_id ) : 0;
-	const actions = ( onNarrow && ( person || place ) ) || incident > 0 || null !== token || null !== more;
+	// Whose access a role change moved, by name, for a reader the server
+	// named them to (#3164).
+	const impact = impactNamed( event );
+	const [ impactOpen, setImpactOpen ] = useState( false );
+	const impactPanel = `bs-ds-impact-${ event.id }`;
 
 	return (
 		<>
@@ -152,58 +246,53 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 						<span className="bs-ds-event__text">
 							<span className="bs-ds-event__label" id={ `bs-ds-event-${ event.id }` } tabIndex={ -1 }>
 								{ event.label }
-								{ severity ? (
-									<Badge tone={ severity.tone } icon={ severity.icon }>
-										{ severity.label() }
-									</Badge>
-								) : null }
 							</span>
 
 							<span className="bs-ds-event__meta">
-								{ /* Which site the entry came from, on the network's log
-								     only. On one site's own log every row would carry the
-								     same name. */ }
-								{ network ? <span className="bs-ds-event__site">{ event.site_label }</span> : null }
-								<span>{ who }</span>
-								{ more ? (
-									<span className="bs-ds-event__detail is-words">
-										{ sprintf(
-											/* translators: %s: how many entries in a row. */
-											_n( '%s in a row', '%s in a row', more.count, 'bettershield' ),
-											formatCount( more.count )
-										) }
-									</span>
-								) : null }
-								{ details.map( ( detail, index ) => (
-									<span key={ index } className={ `bs-ds-event__detail${ detail.words ? ' is-words' : '' }` }>
-										{ detail.text }
-									</span>
-								) ) }
-								{ /* The door is worth naming only when it is not the usual
-								     one: the dashboard's own calls are the default and say
-								     nothing. */ }
-								{ event.entry_path === 'wp-cli' ? <span className="bs-ds-event__via">{ __( 'via WP-CLI', 'bettershield' ) }</span> : null }
-								{ /* The network, never the address: stored truncated, and
-								     the only honest answer to "where did this come from".
-								     Absent on rows recorded without a request behind them.
-								     Why it is a network is one press away, never on hover
-								     alone (#1940). */ }
-								{ from ? (
-									<span className="bs-ds-event__from">
-										{ networkWords( from ) }
-										<InfoTip label={ __( 'About the source network', 'bettershield' ) }>
-											{ __( 'The visitor’s network (the IP address with the last part removed). Full IP addresses are never stored.', 'bettershield' ) }
-										</InfoTip>
-									</span>
-								) : null }
-							</span>
-
-							{ /* What can be done from the row, on a line of its own under
-							     the facts: the pivots that narrow the log first, together,
-							     and Review change, which opens something rather than
-							     narrowing, set apart at the line's end. */ }
-							{ actions ? (
-								<span className="bs-ds-event__actions">
+								{ /* The facts, wrapping where they run long, so nothing
+								     is cut off. */ }
+								<span className="bs-ds-event__facts">
+									{ /* Which site the entry came from, on the network's log
+									     only. On one site's own log every row would carry the
+									     same name. */ }
+									{ network ? <span className="bs-ds-event__site">{ event.site_label }</span> : null }
+									<span>{ who }</span>
+									{ more ? (
+										<span className="bs-ds-event__detail is-words">
+											{ sprintf(
+												/* translators: %s: how many entries in a row. */
+												_n( '%s in a row', '%s in a row', more.count, 'bettershield' ),
+												formatCount( more.count )
+											) }
+										</span>
+									) : null }
+									{ details.map( ( detail, index ) => (
+										<span key={ index } className={ `bs-ds-event__detail${ detail.words ? ' is-words' : '' }` }>
+											{ detail.text }
+										</span>
+									) ) }
+									{ /* The door is worth naming only when it is not the usual
+									     one: the dashboard's own calls are the default and say
+									     nothing. */ }
+									{ event.entry_path === 'wp-cli' ? <span className="bs-ds-event__via">{ __( 'via WP-CLI', 'bettershield' ) }</span> : null }
+									{ /* The network, never the address: stored truncated, and
+									     the only honest answer to "where did this come from".
+									     Absent on rows recorded without a request behind them.
+									     Why it is a network is one press away, never on hover
+									     alone (#1940). */ }
+									{ from ? (
+										<span className="bs-ds-event__from">
+											{ networkWords( from ) }
+											<InfoTip label={ __( 'About the source network', 'bettershield' ) }>
+												{ __( 'The visitor’s network (the IP address with the last part removed). Full IP addresses are never stored.', 'bettershield' ) }
+											</InfoTip>
+										</span>
+									) : null }
+								</span>
+								{ /* What can be done from the row, at the end of its facts
+								     line: the pivots that narrow the log, the incident, a
+								     run's fold, and the reviews that open under the row. */ }
+								<span className="bs-ds-event__acts">
 									{ /* Everything from the person or the network on this row:
 									     the same log, narrowed to it, without retyping either.
 									     Named with whose and which, or every row's pivot is the
@@ -247,11 +336,9 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 									{ /* A run of the same entry, folded into its newest (#3122). */ }
 									{ more ? (
 										<Button
-											type="ghost"
+											type="linksub"
 											size="sm"
 											className="bs-ds-event__review"
-											trailing={ more.open ? 'chevron-up' : 'chevron-down' }
-											trailingTone="3"
 											aria-expanded={ more.open }
 											onClick={ more.onToggle }
 										>
@@ -264,14 +351,24 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 												  ) }
 										</Button>
 									) : null }
+									{ null !== impact ? (
+										<Button
+											type="linksub"
+											size="sm"
+											className="bs-ds-event__review"
+											aria-expanded={ impactOpen }
+											aria-controls={ impactOpen ? impactPanel : undefined }
+											onClick={ () => setImpactOpen( ! impactOpen ) }
+										>
+											{ __( 'Account Impact', 'bettershield' ) }
+										</Button>
+									) : null }
 									{ null !== token ? (
 										<Button
 											ref={ toggle }
-											type="ghost"
+											type="linksub"
 											size="sm"
 											className="bs-ds-event__review"
-											trailing={ open ? 'chevron-up' : 'chevron-down' }
-											trailingTone="3"
 											aria-expanded={ open }
 											aria-controls={ open ? panel : undefined }
 											onClick={ () => onReview( open ? null : event.id ) }
@@ -280,17 +377,37 @@ function Event( { event, canManage, onNarrow, narrowedTo = {}, reviewing = false
 										</Button>
 									) : null }
 								</span>
-							) : null }
+							</span>
 						</span>
 					</span>
 				</Cell>
 
-				<Cell className="bs-ds-event__area">{ area ? <Badge>{ area }</Badge> : null }</Cell>
+				<Cell className="bs-ds-event__sev">
+					{ severity ? (
+						<SeverityMeter severity={ severity } />
+					) : (
+						<>
+							<span className="bs-ds-event__nosev" aria-hidden="true">
+								—
+							</span>
+							<span className="screen-reader-text">{ SEVERITY.info.label() }</span>
+						</>
+					) }
+				</Cell>
+
+				<Cell className="bs-ds-event__area">{ area ? <span className="bs-ds-event__category">{ area }</span> : null }</Cell>
 
 				<Cell align="end" className="bs-ds-event__when">
 					{ clockTime( event.occurred_at ) }
 				</Cell>
 			</Row>
+			{ impactOpen && null !== impact ? (
+				<div className="bs-ds-event__under" role="row">
+					<div role="cell">
+						<AccountImpact id={ impactPanel } impact={ impact } />
+					</div>
+				</div>
+			) : null }
 			{ open ? (
 				<div className="bs-ds-event__under" role="row">
 					<div role="cell">
@@ -381,6 +498,7 @@ function Day( { group, seals, children } ) {
 	return (
 		<div className="bs-ds-log__day" role="rowgroup">
 			<WholeRow kind="group">
+				<Icon name="calendar" size={ 14 } tone="2" />
 				<span className="bs-ds-log__date">{ dayLabel( group.day ) }</span>
 				{ /*
 				   Today's day still open is the usual state, said on every
@@ -427,7 +545,8 @@ function PageBone( { rows = 3 } ) {
 						<Bone kind="title" w={ w } />
 						<Bone w={ who } />
 					</span>
-					<Bone w="5em" />
+					<Bone w="3.5em" />
+					<Bone w="6em" />
 					<Bone w="4.5em" />
 				</div>
 			) ) }
@@ -436,9 +555,9 @@ function PageBone( { rows = 3 } ) {
 }
 
 /**
- * The log before its first page has landed: the four facts, the previous
- * values card closed, then the log's card — its head and export, its intro,
- * the tab row, two days of entries and the foot.
+ * The log before its first page has landed: the four facts, then the log's
+ * card (its head and export, the search and Filters, the tab row, two days of
+ * entries and the foot) beside the rail's two cards.
  *
  * @param {Object}  props
  * @param {boolean} props.network The network's log, which has no seal, no export and no previous values.
@@ -450,40 +569,60 @@ export function SiteActivityBone( { network = false } ) {
 		<Skeleton label={ __( 'Loading the activity log…', 'bettershield' ) }>
 			<StatsBone labels={ network ? [ entries, who, kept ] : [ entries, who, seal, kept ] } />
 
-			{ /* The site's log opens the previous-values card under its facts
-			     for whoever manages the site, which is nearly everyone who can
-			     read it. Closed, it is one header, and it is kept a place. */ }
-			{ network ? null : <ObservedChangesBone /> }
+			<div className="bs-ds-log-grid">
+				<div className="bs-ds-log-grid__col">
+					<div className="bs-ds-card">
+						<div className="bs-ds-card__head">
+							<span className="bs-ds-bone bs-ds-bone--tile" />
+							<Bone kind="title" w="4.5em" />
+							<span className="bs-ds-spacer" />
+							{ network ? null : <Bone kind="control" w="108px" /> }
+						</div>
+						<div className="bs-ds-log__bonetabs">
+							<Bone kind="control" w="calc(100% - 92px)" />
+							<Bone kind="control" w="80px" />
+						</div>
+						<div className="bs-ds-log__bonetabs">
+							<Bone kind="title" w="4em" />
+							<Bone kind="title" w="9em" />
+							<Bone kind="title" w="8em" />
+							<span className="bs-ds-spacer" />
+							<Bone kind="control" w="66px" />
+						</div>
+						<div className="bs-ds-log__bonegroup">
+							<Bone w="3.5em" />
+						</div>
+						<PageBone rows={ 6 } />
+						<div className="bs-ds-log__bonegroup">
+							<Bone w="5em" />
+						</div>
+						<PageBone rows={ 3 } />
+						<div className="bs-ds-log__bonefoot">
+							<Bone w="9em" />
+							<span className="bs-ds-spacer" />
+							<Bone kind="control" w="120px" />
+						</div>
+					</div>
+				</div>
 
-			<div className="bs-ds-card">
-				<div className="bs-ds-card__head">
-					<span className="bs-ds-bone bs-ds-bone--tile" />
-					<Bone kind="title" w="4.5em" />
-					<span className="bs-ds-spacer" />
-					{ network ? null : <Bone kind="control" w="108px" /> }
-				</div>
-				<div className="bs-ds-log__boneintro">
-					<Bone w="30em" />
-				</div>
-				<div className="bs-ds-log__bonetabs">
-					<Bone kind="title" w="4em" />
-					<Bone kind="title" w="5em" />
-					<Bone kind="title" w="6em" />
-					<span className="bs-ds-spacer" />
-					<Bone kind="control" w="200px" />
-					<Bone kind="control" w="88px" />
-				</div>
-				<div className="bs-ds-log__bonegroup">
-					<Bone w="3.5em" />
-				</div>
-				<PageBone rows={ 6 } />
-				<div className="bs-ds-log__bonegroup">
-					<Bone w="5em" />
-				</div>
-				<PageBone rows={ 3 } />
-				<div className="bs-ds-log__bonefoot">
-					<Bone kind="control" w="140px" />
-					<Bone w="30em" />
+				<div className="bs-ds-log-grid__col">
+					{ /* The previous values card, for whoever manages the site, which
+					     is nearly everyone who can read the log. */ }
+					{ network ? null : <ObservedChangesBone /> }
+					<div className="bs-ds-card">
+						<div className="bs-ds-card__head">
+							<span className="bs-ds-bone bs-ds-bone--tile" />
+							<Bone kind="title" w="8em" />
+						</div>
+						<div className="bs-ds-log__bones">
+							{ [ '9em', '6em', '7em' ].map( ( w ) => (
+								<div key={ w } className="bs-ds-log__bonewho">
+									<Bone w={ w } />
+									<Bone w="4em" />
+								</div>
+							) ) }
+						</div>
+					</div>
 				</div>
 			</div>
 		</Skeleton>
@@ -531,6 +670,132 @@ function SamplingNotice( { sampling } ) {
  * @param {Object}  props
  * @param {boolean} props.network Read every site of the network rather than this one.
  */
+
+/**
+ * Who a token names, as the list of who made entries names them, or the
+ * account's number where the list doesn't reach it.
+ *
+ * @param {Array}  actors Who made entries.
+ * @param {string} token  `user:<id>` or `type:<kind>`.
+ * @return {string} The name.
+ */
+function actorName( actors, token ) {
+	const known = actors.find( ( actor ) => actor.token === token );
+	const account = /^user:(\d+)$/.exec( token );
+
+	if ( known ) {
+		return known.label;
+	}
+
+	/* translators: %d: an account's number. */
+	return account ? sprintf( __( 'Account #%d', 'bettershield' ), Number( account[ 1 ] ) ) : token;
+}
+
+/** Each kind of actor's 16 icon in the list of who made entries. */
+const ACTOR_ICONS = { 'type:system': 'server', 'type:agent': 'bot', 'type:anonymous': 'globe' };
+
+/**
+ * Who made the entries in the view, busiest first: pick one to narrow the
+ * log to them, as the Who filter does.
+ *
+ * @param {Object}   props
+ * @param {Array}    props.actors   Who made entries, with how many each.
+ * @param {?number}  props.total    How many made entries, where the list stops short.
+ * @param {string}   props.selected The one the log is narrowed to, if any.
+ * @param {Function} props.onPick   Narrows the log to one.
+ */
+function WhoMade( { actors, total = null, selected, onPick } ) {
+	return (
+		<Tray
+			icon="info"
+			wrap
+			note={
+				Number.isInteger( total ) && total > actors.length
+					? sprintf(
+							/* translators: 1: how many are listed, 2: how many there are, both already formatted. */
+							__( 'Showing %1$s of %2$s. Use Filters › Who for the rest.', 'bettershield' ),
+							formatCount( actors.length ),
+							formatCount( total )
+					  )
+					: __( 'Pick one to see only their entries.', 'bettershield' )
+			}
+		>
+			<Card className="bs-ds-who" aria-labelledby="bs-ds-who-title">
+				<CardHead icon="users" title={ __( 'Who made entries', 'bettershield' ) } id="bs-ds-who-title">
+					<Badge>{ formatCount( Number.isInteger( total ) ? Math.max( total, actors.length ) : actors.length ) }</Badge>
+				</CardHead>
+				<ul className="bs-ds-who__list">
+					{ actors.map( ( actor ) => (
+						<li key={ actor.token }>
+							<button
+								type="button"
+								className={ `bs-ds-who__row${ selected === actor.token ? ' is-selected' : '' }` }
+								aria-pressed={ selected === actor.token }
+								onClick={ () => onPick( selected === actor.token ? '' : actor.token ) }
+							>
+								<Icon name={ ACTOR_ICONS[ actor.token ] || 'user' } size={ 16 } tone="2" />
+								<span className="bs-ds-who__name">{ actor.label }</span>
+								<span className="bs-ds-who__count">
+									{ sprintf(
+										/* translators: %s: how many entries, already formatted. */
+										_n( '%s entry', '%s entries', actor.count, 'bettershield' ),
+										formatCount( actor.count )
+									) }
+								</span>
+								<Icon name="chevron-right" size={ 14 } tone="3" />
+							</button>
+						</li>
+					) ) }
+				</ul>
+			</Card>
+		</Tray>
+	);
+}
+
+/**
+ * What the log is narrowed to beyond its tab, as chips that each take one
+ * filter off, and Clear All beside them.
+ *
+ * @param {Object}   props
+ * @param {Array}    props.chips     Each filter's words and how to take it off.
+ * @param {Function} props.onClear   Takes every filter off.
+ * @param {Function} props.onRemoved Told which chip went (-1 for all), to keep focus.
+ */
+function AppliedFilters( { chips, onClear, onRemoved } ) {
+	return (
+		<div className="bs-ds-log__applied">
+			<span className="bs-ds-log__label">{ __( 'Matching activity', 'bettershield' ) }</span>
+			{ chips.map( ( chip, index ) => (
+				<span key={ chip.key } className="bs-ds-log__chip">
+					{ chip.text }
+					<button
+						type="button"
+						className="bs-ds-log__chipx"
+						/* translators: %s: a filter, e.g. "Who: admin". */
+						aria-label={ sprintf( __( 'Remove %s', 'bettershield' ), chip.text ) }
+						onClick={ () => {
+							onRemoved( index );
+							chip.onRemove();
+						} }
+					>
+						<Icon name="x" size={ 12 } tone="2" />
+					</button>
+				</span>
+			) ) }
+			<Button
+				type="link"
+				size="sm"
+				className="bs-ds-log__clearall"
+				onClick={ () => {
+					onRemoved( -1 );
+					onClear();
+				} }
+			>
+				{ __( 'Clear All', 'bettershield' ) }
+			</Button>
+		</div>
+	);
+}
 
 /**
  * What an arrival asks this tab to open, from the address's fragment.
@@ -611,6 +876,9 @@ export default function SiteActivity( { network = false } ) {
 	 * taken off the address so Back or a reload does not do it again.
 	 */
 	const searchField = useRef( null );
+	// Which chip was just taken off, so focus goes to the next one, or to the
+	// search once none is left, rather than to the page.
+	const chipGone = useRef( null );
 	const filtersToggle = useRef( null );
 	// #undo, from the Overview's "More undos on Activity" (#2918): the
 	// folded card that lists them is opened and focused.
@@ -1048,6 +1316,24 @@ export default function SiteActivity( { network = false } ) {
 	// How many of the panel's own filters are set, for the count on its button.
 	const narrowedPanel = [ filters.actor, filters.from, filters.to, filters.site ].filter( Boolean ).length;
 
+	/*
+	 * Once a chip is taken off, focus goes to the chip now in its place, or
+	 * the one before, or to the search once none is left, rather than to the
+	 * page with the button that held it.
+	 */
+	useEffect( () => {
+		if ( null === chipGone.current ) {
+			return;
+		}
+
+		const gone = chipGone.current;
+		chipGone.current = null;
+
+		const left = searchField.current ? [ ...searchField.current.ownerDocument.querySelectorAll( '.bs-ds-log__chipx' ) ] : [];
+
+		focusIfLost( gone >= 0 && left.length ? left[ Math.min( gone, left.length - 1 ) ] : searchField.current );
+	}, [ filters.actor, filters.site, filters.from, filters.to, filters.search, filters.area ] );
+
 	if ( status === 'loading' ) {
 		return <SiteActivityBone network={ network } />;
 	}
@@ -1063,331 +1349,389 @@ export default function SiteActivity( { network = false } ) {
 	const matching = Number( counts[ filters.area ] || 0 );
 	const notes = exportNote || refusal || filters.network || ( sampling && sampling.engaged && sampling.engaged.length );
 
+	/*
+	 * The panel's filters, the network and the dates as chips over the tabs,
+	 * each taking one filter off; the tab and the search say themselves.
+	 */
+	const chips = [
+		filters.actor
+			? {
+					key: 'actor',
+					/* translators: 1: a filter's name, 2: what it is set to. */
+					text: sprintf( __( '%1$s: %2$s', 'bettershield' ), __( 'Who', 'bettershield' ), actorName( actors, filters.actor ) ),
+					onRemove: () => set( { actor: '' } ),
+			  }
+			: null,
+		filters.site
+			? {
+					key: 'site',
+					/* translators: 1: a filter's name, 2: what it is set to. */
+					text: sprintf( __( '%1$s: %2$s', 'bettershield' ), __( 'Site', 'bettershield' ), ( siteOptions.find( ( option ) => option.value === filters.site ) || {} ).label || filters.site ),
+					onRemove: () => set( { site: '' } ),
+			  }
+			: null,
+		filters.from
+			? {
+					key: 'from',
+					/* translators: 1: a filter's name, 2: what it is set to. */
+					text: sprintf( __( '%1$s: %2$s', 'bettershield' ), __( 'From', 'bettershield' ), filters.from ),
+					onRemove: () => set( { from: '' } ),
+			  }
+			: null,
+		filters.to
+			? {
+					key: 'to',
+					/* translators: 1: a filter's name, 2: what it is set to. */
+					text: sprintf( __( '%1$s: %2$s', 'bettershield' ), __( 'To', 'bettershield' ), filters.to ),
+					onRemove: () => set( { to: '' } ),
+			  }
+			: null,
+	].filter( Boolean );
+
+	// Retention and what the seal shows, said under the log as its footnote.
+	const footnote = retention
+		? sprintf(
+				/* translators: %s: number of days of history kept, already formatted with its unit. */
+				__( 'Entries are deleted after %s.', 'bettershield' ),
+				sprintf(
+					/* translators: %d: number of days. */
+					_n( '%d day', '%d days', retention, 'bettershield' ),
+					retention
+				)
+		  ) +
+		  ' ' +
+		  /* Said plainly, because a seal that is taken for more than it is would
+		     be worse than no seal at all. It is a digest this site computes over
+		     its own rows; anybody who can rewrite the rows can rewrite it. */
+		  ( seals && seals.checked_at
+				? __( 'Each finished day is checked daily. This shows if past entries were changed. It does not stop changes.', 'bettershield' )
+				: __( 'Each finished day is checked once a day. Results appear after the first check.', 'bettershield' ) )
+		: '';
+
+	const log = (
+		<Card className="bs-ds-log" aria-labelledby="bs-ds-log-title">
+			{ /* The export is the one control about the whole log rather than
+			     about narrowing it, so it is the card's own. What the log is
+			     sits behind the ⓘ beside its title. */ }
+			<CardHead
+				icon="activity"
+				title={ __( 'Activity', 'bettershield' ) }
+				id="bs-ds-log-title"
+				tip={
+					network && sitesPending
+						? __( 'Who did what, and when, across the network. Sites that have not been updated yet are not listed.', 'bettershield' )
+						: network
+						? __( 'Who did what, and when, across the network.', 'bettershield' )
+						: __( 'Who did what, and when.', 'bettershield' )
+				}
+			>
+				{ routes.csv ? (
+					<Button type="secondary" size="sm" icon="download" iconTone="2" isBusy={ exporting } disabled={ exporting } onClick={ runExport }>
+						{ exporting ? __( 'Preparing…', 'bettershield' ) : __( 'Export CSV', 'bettershield' ) }
+					</Button>
+				) : null }
+			</CardHead>
+
+			{ /* Every instant alert links here, and the precision figure
+			     counts it: this is where it can be said not worth sending.
+			     Asked only on arriving from one, and of a reader who
+			     manages the site, as the route requires. */ }
+			{ canManage && ! network && cameFromAlert() ? (
+				<div className="bs-ds-log__alert">
+					<AlertFeedback recordedText={ __( 'Saved: this email was not worth sending. The log is unchanged.', 'bettershield' ) } />
+				</div>
+			) : null }
+
+			{ /* The search across the card, and the rest of the filters behind
+			     one button at its end: who and when are reached for during an
+			     investigation rather than on every visit. */ }
+			<div className="bs-ds-log__toolbar">
+				<label className="bs-ds-log__search">
+					<Icon name="search" size={ 16 } tone="3" />
+					<input
+						ref={ searchField }
+						type="search"
+						value={ typed }
+						placeholder={ __( 'Search by name or subject', 'bettershield' ) }
+						aria-label={ __( 'Search activity', 'bettershield' ) }
+						onChange={ ( event ) => setTyped( event.target.value ) }
+					/>
+				</label>
+
+				<Dropdown
+					className="bs-ds-log__filtersmenu"
+					/*
+					   Under the button, always: no flip to above it when
+					   the room below is short, and no resize that would
+					   squeeze the panel into a scrolling sliver. No shift
+					   either — the library's shifts on both axes, and
+					   kept the panel on screen by sliding it up over the
+					   button it belongs to. Aligned to the button's right
+					   edge, it already fits a narrow screen.
+					*/
+					popoverProps={ { placement: 'bottom-end', offset: 8, flip: false, resize: false, className: 'bs-ds-logpop' } }
+					renderToggle={ ( { isOpen, onToggle } ) => (
+						<Button
+							ref={ filtersToggle }
+							type="toolbar"
+							size="sm"
+							icon="list-filter"
+							iconTone="2"
+							trailing={ isOpen ? 'chevron-up' : 'chevron-down' }
+							trailingTone="3"
+							className="bs-ds-log__filterstoggle"
+							aria-expanded={ isOpen }
+							onClick={ onToggle }
+						>
+							{ __( 'Filters', 'bettershield' ) }
+							{ narrowedPanel ? <span className="bs-ds-tab__count bs-ds-log__filtercount">{ narrowedPanel }</span> : null }
+						</Button>
+					) }
+					renderContent={ ( { onClose } ) => (
+						<div className="bs-ds-logfilters" ref={ revealWhenPlaced }>
+							<div className="bs-ds-logfilters__head">
+								<h3 className="bs-ds-logfilters__title">{ __( 'Filter activity', 'bettershield' ) }</h3>
+								<Button type="ghost" size="sm" iconOnly label={ __( 'Close', 'bettershield' ) } onClick={ onClose }>
+									<Icon name="x" size={ 14 } tone="2" />
+								</Button>
+							</div>
+
+							{ network ? (
+								<Field kind="select" label={ __( 'Site', 'bettershield' ) } value={ filters.site } options={ siteOptions } onChange={ ( site ) => set( { site } ) } />
+							) : null }
+							{ network && sitesTotal > sites.length ? (
+								<p className="bs-ds-logfilters__note">
+									{ sprintf(
+										/* translators: 1: sites the filter lists, 2: sites on the network. */
+										__( 'This filter shows the first %1$d of %2$d sites. The list below covers every site.', 'bettershield' ),
+										sites.length,
+										sitesTotal
+									) }
+								</p>
+							) : null }
+
+							<Field kind="select" label={ __( 'Who', 'bettershield' ) } value={ filters.actor } options={ actorOptions } onChange={ ( actor ) => set( { actor } ) } />
+
+							<div className="bs-ds-logfilters__days">
+								<Field
+									type="date"
+									label={ __( 'From', 'bettershield' ) }
+									max={ filters.to || today() }
+									value={ days.from }
+									onChange={ ( value ) => pickDay( 'from', value ) }
+								/>
+								<Field
+									type="date"
+									label={ __( 'To', 'bettershield' ) }
+									min={ filters.from }
+									max={ today() }
+									value={ days.to }
+									onChange={ ( value ) => pickDay( 'to', value ) }
+								/>
+							</div>
+
+							{ daysBackwards ? (
+								<p className="bs-ds-logfilters__note" role="alert">
+									{ __( 'The start date is after the end date, so these dates are not applied yet.', 'bettershield' ) }
+								</p>
+							) : null }
+
+							<span>
+								<Button
+									type="link"
+									size="sm"
+									className="bs-ds-logfilters__clear"
+									disabled={ ! narrowedPanel }
+									onClick={ () => set( { actor: '', from: '', to: '', site: '' } ) }
+								>
+									{ __( 'Clear Filters', 'bettershield' ) }
+								</Button>
+							</span>
+						</div>
+					) }
+				/>
+			</div>
+
+			{ narrowed && ( chips.length || filters.search || 'all' !== filters.area ) ? (
+				<AppliedFilters
+					chips={ chips }
+					onRemoved={ ( index ) => {
+						chipGone.current = index;
+					} }
+					onClear={ () => {
+						setTyped( '' );
+						setRefusal( '' );
+						setFilters( NO_FILTERS );
+					} }
+				/>
+			) : null }
+
+			{ /* The categories as tabs with their counts; the ones that don't
+			     fit wait under More at the row's end. */ }
+			<FitTabs
+				id={ TABS_ID }
+				menu
+				label={ __( 'Category', 'bettershield' ) }
+				moreLabel={ __( 'Category', 'bettershield' ) }
+				tabs={ areaOptions.map( ( option ) => ( {
+					key: option.slug,
+					label: option.label,
+					count: Number( counts[ option.slug ] || 0 ).toLocaleString(),
+				} ) ) }
+				optionLabel={ ( tab ) =>
+					sprintf(
+						/* translators: 1: an activity category, 2: how many entries it holds. */
+						__( '%1$s (%2$s)', 'bettershield' ),
+						'all' === tab.key ? __( 'All activity', 'bettershield' ) : tab.label,
+						tab.count
+					)
+				}
+				selected={ filters.area }
+				onSelect={ ( area ) => {
+					// A tab chosen is a step Back undoes, as on every
+					// other tab strip; the filters still replace (#2183).
+					// The tab already shown is no step at all.
+					if ( area !== filters.area ) {
+						pushNext.current = true;
+					}
+
+					set( { area } );
+				} }
+			/>
+
+			<div { ...panelProps( TABS_ID, filters.area ) } className="bs-ds-log__panel">
+				{ notes ? (
+					<div className="bs-ds-log__notes">
+						{ exportNote ? <p className="bs-ds-log__note">{ exportNote }</p> : null }
+						{ refusal ? (
+							<div role="alert">
+								<Alert layout="banner" tone="warning" desc={ refusal } />
+							</div>
+						) : null }
+						{ /* One network is not a control of its own: it is reached
+						     from a row or a link, so it is said here with its way
+						     out. */ }
+						{ filters.network ? (
+							<p className="bs-ds-log__narrowed">
+								{ sprintf(
+									/* translators: %s: a network, e.g. 203.0.113.x. */
+									__( 'Only activity from the network %s.', 'bettershield' ),
+									networkWords( filters.network )
+								) }{ ' ' }
+								<Button
+									type="link"
+									size="sm"
+									onClick={ () => {
+										set( { network: '' } );
+										// This button goes with the line it sits in.
+										setRefocus( ( n ) => n + 1 );
+									} }
+								>
+									{ __( 'Show Every Network', 'bettershield' ) }
+								</Button>
+							</p>
+						) : null }
+						<SamplingNotice sampling={ sampling } />
+					</div>
+				) : null }
+
+				<div className={ `bs-ds-log__list${ settling ? ' is-settling' : '' }` } aria-busy={ settling || appending }>
+					<Table label={ __( 'Activity log', 'bettershield' ) } className="bs-ds-tbl--grouped" columns={ COLUMNS() }>
+						{ ! events.length && ! settling ? (
+							<WholeRow kind="empty">
+								<span className="bs-ds-log__emptytitle">
+									{ narrowed ? __( 'Nothing matches these filters.', 'bettershield' ) : __( 'Nothing has been recorded yet.', 'bettershield' ) }
+								</span>{ ' ' }
+								{ narrowed
+									? __( 'Widen one filter and try again.', 'bettershield' )
+									: __(
+											'Sign-ins, user and role changes, plugin and theme changes, and BetterShield’s own actions appear here.',
+											'bettershield'
+									  ) }
+							</WholeRow>
+						) : (
+							byDay( events ).map( ( group ) => (
+								<Day key={ group.key } group={ group } seals={ seals }>
+									{ group.events.map( ( event ) => (
+										<Entry
+											key={ event.id }
+											event={ event }
+											reviewingId={ reviewing }
+											canManage={ canManage }
+											narrowedTo={ filters }
+											network={ network }
+											reviewing={ reviewing === event.id }
+											onReview={ setReviewing }
+											onNarrow={ ( changes ) => {
+												pushNext.current = true;
+												set( changes );
+											} }
+										/>
+									) ) }
+								</Day>
+							) )
+						) }
+						{ /* An older page on its way, drawn where it will land. */ }
+						{ appending && ! settling ? <PageBone rows={ 3 } /> : null }
+					</Table>
+				</div>
+
+				{ /* How much of the log is shown, and the older entries. */ }
+				<div className="bs-ds-log__foot">
+					<span className="bs-ds-log__count" role="status" tabIndex={ -1 } ref={ results }>
+						{ sprintf(
+							/* translators: %s: number of entries, already formatted. */
+							_n( '%s result', '%s results', matching, 'bettershield' ),
+							matching.toLocaleString()
+						) }
+					</span>
+					<span className="bs-ds-spacer" />
+					{ cursor && ! settling ? (
+						<Button ref={ more } type="secondary" size="sm" isBusy={ appending } disabled={ appending } onClick={ () => load( filters, cursor ) }>
+							{ appending
+								? __( 'Loading…', 'bettershield' )
+								: appendFailed
+								? __( 'That Did Not Load — Try Again', 'bettershield' )
+								: __( 'Show Older Entries', 'bettershield' ) }
+						</Button>
+					) : null }
+				</div>
+			</div>
+		</Card>
+	);
+
 	return (
 		<>
 			<Stats label={ __( 'Activity at a glance', 'bettershield' ) } tiles={ tiles } />
 
-			{ canManage && ! network ? <ObservedChanges toggleRef={ undoToggle } /> : null }
-
-			<Card className="bs-ds-log" aria-labelledby="bs-ds-log-title">
-				{ /* The export is the one control about the whole log rather than
-				     about narrowing it, so it is the card's own. */ }
-				<CardHead icon="activity" title={ __( 'Activity', 'bettershield' ) } id="bs-ds-log-title">
-					{ routes.csv ? (
-						<Button type="secondary" size="sm" icon="download" iconTone="2" isBusy={ exporting } disabled={ exporting } onClick={ runExport }>
-							{ exporting ? __( 'Preparing…', 'bettershield' ) : __( 'Export CSV', 'bettershield' ) }
-						</Button>
-					) : null }
-				</CardHead>
-				<p className="bs-ds-log__intro">
-					{ network && sitesPending
-						? __(
-								'Who did what, and when, across the network. Sites that have not been updated yet are not listed.',
-								'bettershield'
-						  )
-						: network
-						? __( 'Who did what, and when, across the network.', 'bettershield' )
-						: __( 'Who did what, and when.', 'bettershield' ) }
-				</p>
-
-				{ /* Every instant alert links here, and the precision figure
-				     counts it: this is where it can be said not worth sending.
-				     Asked only on arriving from one, and of a reader who
-				     manages the site, as the route requires. */ }
-				{ canManage && ! network && cameFromAlert() ? (
-					<div className="bs-ds-log__alert">
-						<AlertFeedback recordedText={ __( 'Saved: this email was not worth sending. The log is unchanged.', 'bettershield' ) } />
-					</div>
-				) : null }
-
-				{ /*
-				   One row: the categories as tabs with their counts, and at its
-				   end the search and the rest of the filters behind one button.
-				   The narrower filters — who, and when — are reached for during
-				   an investigation rather than on every visit, so they wait in a
-				   panel instead of standing as a second row of chrome.
-				*/ }
-				<FitTabs
-					id={ TABS_ID }
-					label={ __( 'Category', 'bettershield' ) }
-					moreLabel={ __( 'Category', 'bettershield' ) }
-					tabs={ areaOptions.map( ( option ) => ( {
-						key: option.slug,
-						label: option.label,
-						count: Number( counts[ option.slug ] || 0 ).toLocaleString(),
-					} ) ) }
-					optionLabel={ ( tab ) =>
-						sprintf(
-							/* translators: 1: an activity category, 2: how many entries it holds. */
-							__( '%1$s (%2$s)', 'bettershield' ),
-							'all' === tab.key ? __( 'All activity', 'bettershield' ) : tab.label,
-							tab.count
-						)
-					}
-					selected={ filters.area }
-					onSelect={ ( area ) => {
-						// A tab chosen is a step Back undoes, as on every
-						// other tab strip; the filters still replace (#2183).
-						// The tab already shown is no step at all.
-						if ( area !== filters.area ) {
-							pushNext.current = true;
-						}
-
-						set( { area } );
-					} }
-					actions={
-						<>
-							<label className="bs-ds-log__search">
-								<Icon name="search" size={ 16 } tone="3" />
-								<input
-									ref={ searchField }
-									type="search"
-									value={ typed }
-									placeholder={ __( 'Search by name or subject', 'bettershield' ) }
-									aria-label={ __( 'Search activity', 'bettershield' ) }
-									onChange={ ( event ) => setTyped( event.target.value ) }
-								/>
-							</label>
-
-							<Dropdown
-								className="bs-ds-log__filtersmenu"
-								/*
-								   Under the button, always: no flip to above it when
-								   the room below is short, and no resize that would
-								   squeeze the panel into a scrolling sliver. No shift
-								   either — the library's shifts on both axes, and
-								   kept the panel on screen by sliding it up over the
-								   button it belongs to. Aligned to the button's right
-								   edge, it already fits a narrow screen.
-								*/
-								popoverProps={ { placement: 'bottom-end', offset: 8, flip: false, resize: false, className: 'bs-ds-logpop' } }
-								renderToggle={ ( { isOpen, onToggle } ) => (
-									<Button
-										ref={ filtersToggle }
-										type="toolbar"
-										size="sm"
-										icon="list-filter"
-										iconTone="2"
-										trailing={ isOpen ? 'chevron-up' : 'chevron-down' }
-										trailingTone="3"
-										className="bs-ds-log__filterstoggle"
-										aria-expanded={ isOpen }
-										onClick={ onToggle }
-									>
-										{ __( 'Filters', 'bettershield' ) }
-										{ narrowedPanel ? <span className="bs-ds-tab__count bs-ds-log__filtercount">{ narrowedPanel }</span> : null }
-									</Button>
-								) }
-								renderContent={ ( { onClose } ) => (
-									<div className="bs-ds-logfilters" ref={ revealWhenPlaced }>
-										<div className="bs-ds-logfilters__head">
-											<h3 className="bs-ds-logfilters__title">{ __( 'Filter activity', 'bettershield' ) }</h3>
-											<Button type="ghost" size="sm" iconOnly label={ __( 'Close', 'bettershield' ) } onClick={ onClose }>
-												<Icon name="x" size={ 14 } tone="2" />
-											</Button>
-										</div>
-
-										{ network ? (
-											<Field kind="select" label={ __( 'Site', 'bettershield' ) } value={ filters.site } options={ siteOptions } onChange={ ( site ) => set( { site } ) } />
-										) : null }
-										{ network && sitesTotal > sites.length ? (
-											<p className="bs-ds-logfilters__note">
-												{ sprintf(
-													/* translators: 1: sites the filter lists, 2: sites on the network. */
-													__( 'This filter shows the first %1$d of %2$d sites. The list below covers every site.', 'bettershield' ),
-													sites.length,
-													sitesTotal
-												) }
-											</p>
-										) : null }
-
-										<Field kind="select" label={ __( 'Who', 'bettershield' ) } value={ filters.actor } options={ actorOptions } onChange={ ( actor ) => set( { actor } ) } />
-
-										<div className="bs-ds-logfilters__days">
-											<Field
-												type="date"
-												label={ __( 'From', 'bettershield' ) }
-												max={ filters.to || today() }
-												value={ days.from }
-												onChange={ ( value ) => pickDay( 'from', value ) }
-											/>
-											<Field
-												type="date"
-												label={ __( 'To', 'bettershield' ) }
-												min={ filters.from }
-												max={ today() }
-												value={ days.to }
-												onChange={ ( value ) => pickDay( 'to', value ) }
-											/>
-										</div>
-
-										{ daysBackwards ? (
-											<p className="bs-ds-logfilters__note" role="alert">
-												{ __( 'The start date is after the end date, so these dates are not applied yet.', 'bettershield' ) }
-											</p>
-										) : null }
-
-										<span>
-											<Button
-												type="link"
-												size="sm"
-												className="bs-ds-logfilters__clear"
-												disabled={ ! narrowedPanel }
-												onClick={ () => set( { actor: '', from: '', to: '', site: '' } ) }
-											>
-												{ __( 'Clear Filters', 'bettershield' ) }
-											</Button>
-										</span>
-									</div>
-								) }
-							/>
-						</>
-					}
-				/>
-
-				<div { ...panelProps( TABS_ID, filters.area ) } className="bs-ds-log__panel">
-					{ notes ? (
-						<div className="bs-ds-log__notes">
-							{ exportNote ? <p className="bs-ds-log__note">{ exportNote }</p> : null }
-							{ refusal ? (
-								<div role="alert">
-									<Alert layout="banner" tone="warning" desc={ refusal } />
-								</div>
-							) : null }
-							{ /* One network is not a control of its own: it is reached
-							     from a row or a link, so it is said here with its way
-							     out. */ }
-							{ filters.network ? (
-								<p className="bs-ds-log__narrowed">
-									{ sprintf(
-										/* translators: %s: a network, e.g. 203.0.113.x. */
-										__( 'Only activity from the network %s.', 'bettershield' ),
-										networkWords( filters.network )
-									) }{ ' ' }
-									<Button
-										type="link"
-										size="sm"
-										onClick={ () => {
-											set( { network: '' } );
-											// This button goes with the line it sits in.
-											setRefocus( ( n ) => n + 1 );
-										} }
-									>
-										{ __( 'Show Every Network', 'bettershield' ) }
-									</Button>
-								</p>
-							) : null }
-							<SamplingNotice sampling={ sampling } />
-						</div>
-					) : null }
-
-					{ /* What the list below is, and how much of it there is. */ }
-					<div className="bs-ds-log__results">
-						<span className="bs-ds-log__label">{ narrowed ? __( 'Matching activity', 'bettershield' ) : __( 'Recent activity', 'bettershield' ) }</span>
-						<span className="bs-ds-spacer" />
-						<span className="bs-ds-log__count" role="status" tabIndex={ -1 } ref={ results }>
-							{ sprintf(
-								/* translators: %s: number of entries, already formatted. */
-								_n( '%s result', '%s results', matching, 'bettershield' ),
-								matching.toLocaleString()
-							) }
-						</span>
-						{ /* Everything back at once — the category, the search and
-						     the panel's filters — beside the count it resets. */ }
-						{ narrowed ? (
-							<Button
-								type="link"
-								size="sm"
-								className="bs-ds-log__clearall"
-								onClick={ () => {
-									setTyped( '' );
-									setRefusal( '' );
-									setFilters( NO_FILTERS );
-								} }
-							>
-								{ __( 'Clear All', 'bettershield' ) }
-							</Button>
-						) : null }
-					</div>
-
-					<div className={ `bs-ds-log__list${ settling ? ' is-settling' : '' }` } aria-busy={ settling || appending }>
-						<Table label={ __( 'Activity log', 'bettershield' ) } className="bs-ds-tbl--grouped" columns={ COLUMNS() }>
-							{ ! events.length && ! settling ? (
-								<WholeRow kind="empty">
-									<span className="bs-ds-log__emptytitle">
-										{ narrowed ? __( 'Nothing matches these filters.', 'bettershield' ) : __( 'Nothing has been recorded yet.', 'bettershield' ) }
-									</span>{ ' ' }
-									{ narrowed
-										? __( 'Widen one filter and try again.', 'bettershield' )
-										: __(
-												'Sign-ins, user and role changes, plugin and theme changes, and BetterShield’s own actions appear here.',
-												'bettershield'
-										  ) }
-								</WholeRow>
-							) : (
-								byDay( events ).map( ( group ) => (
-									<Day key={ group.key } group={ group } seals={ seals }>
-										{ group.events.map( ( event ) => (
-											<Entry
-												key={ event.id }
-												event={ event }
-												reviewingId={ reviewing }
-												canManage={ canManage }
-												narrowedTo={ filters }
-												network={ network }
-												reviewing={ reviewing === event.id }
-												onReview={ setReviewing }
-												onNarrow={ ( changes ) => {
-													pushNext.current = true;
-													set( changes );
-												} }
-											/>
-										) ) }
-									</Day>
-								) )
-							) }
-							{ /* An older page on its way, drawn where it will land. */ }
-							{ appending && ! settling ? <PageBone rows={ 3 } /> : null }
-							{ ( cursor && ! settling ) || retention ? (
-								<WholeRow kind="foot">
-									{ cursor && ! settling ? (
-										<Button ref={ more } type="secondary" size="sm" isBusy={ appending } disabled={ appending } onClick={ () => load( filters, cursor ) }>
-											{ appending
-												? __( 'Loading…', 'bettershield' )
-												: appendFailed
-												? __( 'That Did Not Load — Try Again', 'bettershield' )
-												: __( 'Show Older Entries', 'bettershield' ) }
-										</Button>
-									) : null }
-									{ retention ? (
-										<span className="bs-ds-log__footnote">
-											{ sprintf(
-												/* translators: %s: number of days of history kept, already formatted with its unit. */
-												__( 'Entries are deleted after %s.', 'bettershield' ),
-												sprintf(
-													/* translators: %d: number of days. */
-													_n( '%d day', '%d days', retention, 'bettershield' ),
-													retention
-												)
-											) }{ ' ' }
-											{ /* Said plainly, because a seal that is taken for more
-											     than it is would be worse than no seal at all. It is
-											     a digest this site computes over its own rows; anybody
-											     who can rewrite the rows can rewrite it. */ }
-											{ seals && seals.checked_at
-												? __( 'Each finished day is checked daily. This shows if past entries were changed. It does not stop changes.', 'bettershield' )
-												: __(
-														'Each finished day is checked once a day. Results appear after the first check.',
-														'bettershield'
-												  ) }
-										</span>
-									) : null }
-								</WholeRow>
-							) : null }
-						</Table>
-					</div>
+			<div className="bs-ds-log-grid">
+				<div className="bs-ds-log-grid__col">
+					{ footnote ? (
+						<Tray className="bs-ds-log-tray" icon="info" wrap note={ footnote }>
+							{ log }
+						</Tray>
+					) : (
+						log
+					) }
 				</div>
-			</Card>
+
+				{ ( canManage && ! network ) || actors.length ? (
+					<aside className="bs-ds-log-grid__col bs-ds-log-grid__rail">
+						{ canManage && ! network ? <ObservedChanges toggleRef={ undoToggle } /> : null }
+						{ actors.length ? (
+							<WhoMade
+								actors={ actors }
+								total={ network ? null : actorsTotal }
+								selected={ filters.actor }
+								onPick={ ( actor ) => {
+									pushNext.current = true;
+									set( { actor } );
+								} }
+							/>
+						) : null }
+					</aside>
+				) : null }
+			</div>
 		</>
 	);
 }

@@ -21,6 +21,7 @@ import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import Button from '../ui/Button';
 import Field from '../ui/Field';
+import { confirmWithPasskey } from '../../ui/passkey-confirm';
 import { ROUTES } from './api';
 
 /**
@@ -55,11 +56,14 @@ export default function ConfirmPassword( { held, onDone, onFailure } ) {
 		onDone( null );
 	};
 
-	const submit = () => {
-		if ( checking || ! password ) {
-			return;
-		}
+	// What the refusal said and which proofs the account can give: creating a
+	// way back in asks even with the general confirmation off, and asks a
+	// passkey-only account for its passkey.
+	const refusal = held.asked || {};
+	const withPassword = false !== refusal.data?.password;
+	const withPasskey = true === refusal.data?.passkey;
 
+	const prove = ( proof ) => {
 		const asked = held;
 		latest.current += 1;
 		const ticket = latest.current;
@@ -68,7 +72,7 @@ export default function ConfirmPassword( { held, onDone, onFailure } ) {
 		setChecking( true );
 		setProblem( '' );
 
-		apiFetch( { path: ROUTES.confirmPassword, method: 'POST', data: { password } } )
+		proof()
 			.then(
 				() => {
 					if ( pending.current !== asked ) {
@@ -87,7 +91,7 @@ export default function ConfirmPassword( { held, onDone, onFailure } ) {
 				},
 				( failure ) => {
 					if ( pending.current === asked ) {
-						setProblem( failure && failure.message ? failure.message : __( 'That did not work. Please try again.', 'bettershield' ) );
+						setProblem( failure && 'string' === typeof failure.code && failure.message ? failure.message : __( 'That did not work. Please try again.', 'bettershield' ) );
 					}
 				}
 			)
@@ -98,36 +102,53 @@ export default function ConfirmPassword( { held, onDone, onFailure } ) {
 			} );
 	};
 
+	const submit = () => {
+		if ( checking || ! password ) {
+			return;
+		}
+
+		prove( () => apiFetch( { path: ROUTES.confirmPassword, method: 'POST', data: { password } } ) );
+	};
+
+	const usePasskey = () => {
+		if ( ! checking ) {
+			prove( confirmWithPasskey );
+		}
+	};
+
 	// Opened on the field rather than on the dialog's own frame, which left
 	// the field two Tabs away, behind the close button.
 	return (
 		<Modal
 			className="bs-ds-setup-dialog"
-			title={ __( 'Confirm your password', 'bettershield' ) }
+			title={ withPassword ? __( 'Confirm your password', 'bettershield' ) : __( 'Confirm it’s you', 'bettershield' ) }
 			onRequestClose={ cancel }
 			size="small"
 			focusOnMount="firstContentElement"
 		>
 			<div className="bs-ds-app bs-ds-setup-dialog__body">
 				<p className="bs-ds-setup-dialog__text">
-					{ __(
-						'Changing a protection needs your password. You will not be asked again for a while.',
-						'bettershield'
-					) }
+					{ refusal.message ||
+						__(
+							'Changing a protection needs your password. You will not be asked again for a while.',
+							'bettershield'
+						) }
 				</p>
-				<Field
-					type="password"
-					autoComplete="current-password"
-					label={ __( 'Your password', 'bettershield' ) }
-					value={ password }
-					onChange={ setPassword }
-					onKeyDown={ ( event ) => {
-						if ( 'Enter' === event.key ) {
-							event.preventDefault();
-							submit();
-						}
-					} }
-				/>
+				{ withPassword ? (
+					<Field
+						type="password"
+						autoComplete="current-password"
+						label={ __( 'Your password', 'bettershield' ) }
+						value={ password }
+						onChange={ setPassword }
+						onKeyDown={ ( event ) => {
+							if ( 'Enter' === event.key ) {
+								event.preventDefault();
+								submit();
+							}
+						} }
+					/>
+				) : null }
 				{ problem ? (
 					<p className="bs-ds-setup__problem" role="alert">
 						{ problem }
@@ -137,16 +158,30 @@ export default function ConfirmPassword( { held, onDone, onFailure } ) {
 					{ /* Held, not disabled: a disabled button drops the keyboard
 					     to the page body, out of reach of Escape, while the
 					     password is checked. */ }
-					<Button
-						type="primary"
-						size="md"
-						isBusy={ checking }
-						disabled={ checking || ! password }
-						accessibleWhenDisabled
-						onClick={ submit }
-					>
-						{ __( 'Confirm and Continue', 'bettershield' ) }
-					</Button>
+					{ withPassword ? (
+						<Button
+							type="primary"
+							size="md"
+							isBusy={ checking }
+							disabled={ checking || ! password }
+							accessibleWhenDisabled
+							onClick={ submit }
+						>
+							{ __( 'Confirm and Continue', 'bettershield' ) }
+						</Button>
+					) : null }
+					{ withPasskey ? (
+						<Button
+							type={ withPassword ? 'secondary' : 'primary' }
+							size="md"
+							isBusy={ checking && ! password }
+							disabled={ checking }
+							accessibleWhenDisabled
+							onClick={ usePasskey }
+						>
+							{ __( 'Use a Passkey', 'bettershield' ) }
+						</Button>
+					) : null }
 					<Button type="ghost" size="md" onClick={ cancel }>
 						{ __( 'Cancel', 'bettershield' ) }
 					</Button>

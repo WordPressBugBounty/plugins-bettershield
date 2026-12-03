@@ -35,6 +35,20 @@ export function alsoStops( jobs ) {
 }
 
 /**
+ * Whether the plugin runs the site's backups while nothing of its came
+ * over: then it stays, and only its own sign-in protection goes.
+ * Deactivating it was the one step offered, for a plugin whose backups
+ * BetterShield doesn't replace (#3174). A security plugin with only a
+ * firewall besides is still offered the move.
+ *
+ * @param {Object} plugin One entry of onboarding.switch_off.
+ * @return {boolean} Whether to keep it.
+ */
+export function keepsIt( plugin ) {
+	return false === plugin.brought && ! plugin.moves_accounts && ( plugin.also || [] ).includes( 'backups' );
+}
+
+/**
  * The description for one plugin.
  *
  * @param {Object} plugin One entry of onboarding.switch_off.
@@ -95,14 +109,15 @@ export function switchOffText( plugin ) {
 				plugin.name
 			)
 		);
-	} else {
-		parts.push(
-			sprintf(
-				/* translators: %s: a plugin's name. */
-				__( 'Nothing came over from %s. Deactivate it so only BetterShield does this.', 'bettershield' ),
-				plugin.name
-			)
+	} else if ( keepsIt( plugin ) ) {
+		// Named once, in the title: here it is "it" (#3174).
+		return sprintf(
+			/* translators: %s: what else it does, e.g. "its firewall and its backups". */
+			__( 'Nothing came over. Keep it for %s, and turn off its own sign-in protection in its settings so only BetterShield does this.', 'bettershield' ),
+			listOf( alsoStops( plugin.also ) )
 		);
+	} else {
+		parts.push( __( 'Nothing came over. Deactivate it so only BetterShield does this.', 'bettershield' ) );
 	}
 
 	if ( plugin.two_factor && false !== plugin.moves_accounts ) {
@@ -119,9 +134,8 @@ export function switchOffText( plugin ) {
 	if ( also.length ) {
 		parts.push(
 			sprintf(
-				/* translators: 1: a plugin's name, 2: what else it does, e.g. "its firewall". */
-				__( 'Deactivating %1$s also switches off %2$s.', 'bettershield' ),
-				plugin.name,
+				/* translators: %s: what else it does, e.g. "its firewall". */
+				__( 'Deactivating it also switches off %s.', 'bettershield' ),
 				listOf( also )
 			)
 		);
@@ -211,7 +225,7 @@ export default function SwitchOffNotice() {
 							<Button type="secondary" size="sm" href={ plugin.recovery_url }>
 								{ __( 'Set Up Recovery', 'bettershield' ) }
 							</Button>
-						) : plugin.deactivate_url ? (
+						) : plugin.deactivate_url && ! keepsIt( plugin ) ? (
 							<Button type="secondary" size="sm" href={ plugin.deactivate_url }>
 								{ __( 'Deactivate', 'bettershield' ) }
 							</Button>

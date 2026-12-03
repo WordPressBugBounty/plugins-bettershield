@@ -9,6 +9,36 @@ import './Menu.css';
 import { Dropdown } from '@wordpress/components';
 
 /**
+ * The arrow keys a menu answers, as a menu's role promises: Up and Down move
+ * between its choices, wrapping round, and Home and End go to the first and
+ * last. Escape is the popover's own.
+ *
+ * @param {KeyboardEvent} event The key pressed inside the menu.
+ */
+function moveWithKeys( event ) {
+	const items = [ ...event.currentTarget.querySelectorAll( '[role="menuitem"]' ) ];
+
+	if ( ! items.length ) {
+		return;
+	}
+
+	const at = items.indexOf( event.currentTarget.ownerDocument.activeElement );
+	const next = {
+		ArrowDown: ( at + 1 ) % items.length,
+		ArrowUp: at <= 0 ? items.length - 1 : at - 1,
+		Home: 0,
+		End: items.length - 1,
+	}[ event.key ];
+
+	if ( undefined === next ) {
+		return;
+	}
+
+	event.preventDefault();
+	items[ next ].focus();
+}
+
+/**
  * @param {Object}   props
  * @param {Function} props.renderToggle The control, given { isOpen, onToggle }.
  * @param {string}   props.head         A heading over the choices.
@@ -22,7 +52,7 @@ export default function Menu( { renderToggle, head, items, placement = 'bottom-s
 			popoverProps={ { placement, offset: 6, className: 'bs-ds-popover' } }
 			renderToggle={ renderToggle }
 			renderContent={ ( { onClose } ) => (
-				<div className="bs-ds-menu" role="menu">
+				<div className="bs-ds-menu" role="menu" onKeyDown={ moveWithKeys }>
 					{ head ? <div className="bs-ds-menu__head">{ head }</div> : null }
 					{ items.map( ( item ) =>
 						item.head ? (

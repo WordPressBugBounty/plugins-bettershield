@@ -273,8 +273,12 @@ final class Coexistence {
 	 * after it: "WP 2FA - Two-factor authentication for WordPress" is read
 	 * in every sentence it is named in, and the owner knows it by the part
 	 * the Plugins screen shows first. What follows the dash is a tagline only
-	 * when it is a phrase: one or two words there are the brand itself, as in
-	 * "WordPress Backup & Security Plugin - BlogVault", and the name stays whole.
+	 * when it is a phrase. One or two words there are the brand itself, and
+	 * where what comes before them is a description ("WordPress Backup &
+	 * Security Plugin - BlogVault"), the brand is the name the owner knows:
+	 * the whole header, named three times in one notice, was cut off where
+	 * it was listed (#3174). Beside a short name ("Solid Security - Pro"),
+	 * the name stays whole.
 	 */
 	public static function short_name( string $name ): string {
 		$name  = trim( $name );
@@ -285,9 +289,25 @@ final class Coexistence {
 		}
 
 		$first = trim( (string) $parts[0] );
-		$rest  = preg_split( '/\s+/u', trim( (string) $parts[1] ) );
 
-		return mb_strlen( $first ) >= 2 && is_array( $rest ) && count( $rest ) >= 3 ? $first : $name;
+		// An edition is not a name: "Two Factor Authentication for WP - Pro"
+		// stays whole rather than becoming "Pro".
+		if ( 1 === preg_match( '/^(pro|premium|free|lite|basic|plus|business|agency)( edition| version)?$/iu', trim( (string) $parts[1] ) ) ) {
+			return $name;
+		}
+
+		$rest = preg_split( '/\s+/u', trim( (string) $parts[1] ) );
+		$words = preg_split( '/\s+/u', $first );
+
+		if ( ! is_array( $rest ) || ! is_array( $words ) ) {
+			return $name;
+		}
+
+		if ( count( $rest ) >= 3 ) {
+			return mb_strlen( $first ) >= 2 ? $first : $name;
+		}
+
+		return count( $words ) >= 4 ? trim( (string) $parts[1] ) : $name;
 	}
 
 	/**
@@ -1078,8 +1098,17 @@ final class Coexistence {
 		$moved  = self::moved_sign_in_by_file( $active );
 		$rows   = array();
 
+		$reaches = null;
+
 		foreach ( array_merge( self::CHOICE_JOBS, self::INFO_JOBS ) as $job ) {
 			$names = self::names_for( $job, $active );
+
+			// Asked once, and only where a sign-in address is on the card:
+			// the owner is on this step, waiting for the true answer.
+			if ( 'login_url' === $job && array() !== $names && null === $reaches ) {
+				\BetterShield\Support\Routing::fresh();
+				$reaches = \BetterShield\Hardening\Item\LoginUrl::host_routes_addresses();
+			}
 
 			if ( array() === $names ) {
 				continue;
@@ -1100,7 +1129,10 @@ final class Coexistence {
 				// On at the very address that plugin answers at, as an import leaves it: both work there.
 				'ours_shared' => 'login_url' === $job && \BetterShield\Hardening\Item\LoginUrl::shares_its_address(),
 				// Whether choosing BetterShield keeps the address people use, for the card to say so.
-				'address_carried' => 'login_url' === $job && ( self::address_comes_over() || array() !== self::address_held() ),
+				'address_carried' => 'login_url' === $job && $reaches && ( self::address_comes_over() || array() !== self::address_held() ),
+				// The host answers pretty addresses itself, so BetterShield's
+				// would never open: not recommended, and said why (#3177).
+				'address_unreachable' => 'login_url' === $job && ! $reaches,
 				// Carried only once the way back in is set up, later in the setup.
 				'address_waits'   => 'login_url' === $job && ! self::address_comes_over() && array() !== self::address_held(),
 			);
@@ -2248,6 +2280,31 @@ final class Coexistence {
 		global $wp_list_table;
 
 		$columns = is_object( $wp_list_table ) && method_exists( $wp_list_table, 'get_column_count' ) ? (int) $wp_list_table->get_column_count() : 4;
+
+		/*
+		 * BetterShield's address is on where the host never hands it to
+		 * WordPress: this plugin's may be the only way to sign in, and
+		 * deactivating it shut everyone out with no word (#3177).
+		 */
+		if ( in_array( 'login_url', (array) ( $active[ $file ]['jobs'] ?? array() ), true )
+			&& \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' )
+			&& ! \BetterShield\Hardening\Item\LoginUrl::host_routes_addresses() ) {
+			printf(
+				'<tr class="plugin-update-tr active bettershield-held-address"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-error notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
+				(int) $columns,
+				esc_html(
+					sprintf(
+						/* translators: %s: a plugin's name. */
+						__( 'BetterShield’s sign-in address doesn’t reach WordPress on this host. Deactivating %s could leave nobody able to sign in.', 'bettershield' ),
+						(string) $active[ $file ]['name']
+					)
+				),
+				esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=login' ) ),
+				esc_html__( 'Turn BetterShield’s address off first', 'bettershield' )
+			);
+
+			return;
+		}
 
 		/*
 		 * Its address cannot come over at all: only the held address had a

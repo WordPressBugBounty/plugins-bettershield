@@ -1,7 +1,8 @@
 /**
  * A list's tab row when its tabs can outnumber the room: as many tabs as fit
- * beside the row's controls, and the rest in a select at the row's end, so
- * no tab is ever out of sight behind a scroll.
+ * beside the row's controls, and the rest in a select at the row's end (or,
+ * where the screen asks, under a More button's menu), so no tab is ever out
+ * of sight behind a scroll.
  *
  * What fits is measured from a copy of every tab that is laid out and never
  * shown, the way the classic filter chips measured theirs: measuring the
@@ -22,7 +23,9 @@ import './FitTabs.css';
 import { useCallback, useLayoutEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { itemsThatFit } from '../../ui/fit';
+import Button from '../ui/Button';
 import Field from '../ui/Field';
+import Menu from '../ui/Menu';
 import Tabs from '../ui/Tabs';
 
 /**
@@ -35,8 +38,9 @@ import Tabs from '../ui/Tabs';
  * @param {*}        props.actions     Controls at the row's end.
  * @param {string}   props.moreLabel   The select's accessible name.
  * @param {Function} props.optionLabel A tab as the select lists it, given the tab.
+ * @param {boolean}  props.menu        The tabs that don't fit wait under a More button's menu, each with its count, rather than in a select.
  */
-export default function FitTabs( { id, label, tabs, selected, onSelect, actions = null, moreLabel, optionLabel } ) {
+export default function FitTabs( { id, label, tabs, selected, onSelect, actions = null, moreLabel, optionLabel, menu = false } ) {
 	const root = useRef( null );
 	const copies = useRef( null );
 	const [ fits, setFits ] = useState( tabs.length );
@@ -106,7 +110,37 @@ export default function FitTabs( { id, label, tabs, selected, onSelect, actions 
 		overflow = tabs.filter( ( tab ) => tab === chosen || ! visible.includes( tab ) );
 	}
 
-	const more = overflow.length ? (
+	const asMenu =
+		menu && overflow.length ? (
+			<Menu
+				placement="bottom-end"
+				renderToggle={ ( { isOpen, onToggle } ) => (
+					<Button
+						type="ghost"
+						size="sm"
+						className="bs-ds-fittabs__morebutton"
+						trailing={ isOpen ? 'chevron-up' : 'chevron-down' }
+						trailingTone="3"
+						aria-expanded={ isOpen }
+						onClick={ onToggle }
+					>
+						{ __( 'More', 'bettershield' ) }
+					</Button>
+				) }
+				items={ overflow.map( ( tab ) => ( {
+					key: tab.key,
+					label: (
+						<span className="bs-ds-fittabs__item">
+							<span className="bs-ds-fittabs__itemlabel">{ tab.label }</span>
+							<span className="bs-ds-fittabs__itemcount">{ tab.count }</span>
+						</span>
+					),
+					onClick: () => onSelect( tab.key ),
+				} ) ) }
+			/>
+		) : null;
+
+	const more = asMenu || ( overflow.length ? (
 		<Field
 			kind="select"
 			width="sm"
@@ -124,7 +158,7 @@ export default function FitTabs( { id, label, tabs, selected, onSelect, actions 
 				}
 			} }
 		/>
-	) : null;
+	) : null );
 
 	return (
 		<div className="bs-ds-fittabs" ref={ root }>

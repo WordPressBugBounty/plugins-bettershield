@@ -55,3 +55,23 @@
 		display: contents;
 	}
 }
+
+/* The tabs that don't fit, under More: each with its count at the end. */
+.bs-ds-fittabs__item {
+	display: flex;
+	align-items: center;
+	gap: var(--bs-ds-space-md);
+	width: 100%;
+}
+
+.bs-ds-fittabs__itemlabel {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.bs-ds-fittabs__itemcount {
+	flex: none;
+	font-size: var(--bs-ds-size-xsmall);
+	font-variant-numeric: tabular-nums;
+	color: var(--bs-ds-color-text-secondary);
+}

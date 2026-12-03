@@ -107,10 +107,12 @@ final class Pairing {
 	 * The pretty endpoint is a rewrite rule, and a site on plain permalinks
 	 * has no rewrite rules: every unknown path is answered by the front page,
 	 * with a 200 and a page. On such a site the REST address is the only one
-	 * that reaches this plugin.
+	 * that reaches this plugin. A setting is not enough either: a host can
+	 * answer every pretty address with its own 404 before WordPress runs, so
+	 * what the site found when it asked counts too.
 	 */
 	public static function pretty_routed(): bool {
-		return '' !== (string) get_option( 'permalink_structure', '' );
+		return '' !== (string) get_option( 'permalink_structure', '' ) && false !== \BetterShield\Support\Routing::pretty_works();
 	}
 
 	/**

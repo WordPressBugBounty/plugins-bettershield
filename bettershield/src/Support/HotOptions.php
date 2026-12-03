@@ -178,6 +178,10 @@ final class HotOptions {
 			// Read on every request, to decide whether the site is locked
 			// down. Absent on every site that has never used it.
 			'bettershield_lockdown'         => array(),
+			// Read wherever a REST address is built, which a theme does in
+			// every page's head, to decide whether pretty ones reach
+			// WordPress. Absent until the first check: the costly state.
+			'bettershield_rest_routing'     => array(),
 			// Read on every front-end page view, to decide whether the URL is
 			// the decoy. Absent until the feature is configured — and written
 			// autoloaded once it is, so the cost does not come back with it.

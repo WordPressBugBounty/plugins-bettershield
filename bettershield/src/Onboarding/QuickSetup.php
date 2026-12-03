@@ -944,6 +944,11 @@ final class QuickSetup {
 			return true;
 		}
 
+		// Saying the link shown on screen was saved is the same confirmation.
+		if ( RecoveryLink::saved() && RecoveryLink::usable() ) {
+			return true;
+		}
+
 		$received = self::state()['recovery_received'];
 
 		return $received > 0 && RecoveryLink::usable() && RecoveryLink::issued_at() === $received;

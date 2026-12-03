@@ -53,6 +53,7 @@ final class Labels {
 			'bettershield_artifact_probe'            => __( 'Leftover files check', 'bettershield' ),
 			'bettershield_cross_origin_probe'        => __( 'Cross-site access check', 'bettershield' ),
 			'bettershield_xmlrpc_probe'              => __( 'XML-RPC check', 'bettershield' ),
+			'bettershield_rest_routing_check'        => __( 'Site address routing check', 'bettershield' ),
 			'bettershield_folder_listing_probe'      => __( 'Folder listing check', 'bettershield' ),
 			'bettershield_csp_reach'                 => __( 'Browser security policy check', 'bettershield' ),
 			'bettershield_sign_in_cache_probe'       => __( 'Sign-in page caching check', 'bettershield' ),

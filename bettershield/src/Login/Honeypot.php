@@ -139,7 +139,7 @@ final class Honeypot {
 	}
 
 	private function enabled(): bool {
-		return Protection::instance()->settings()['honeypot'] && ! SafeMode::is_active();
+		return Protection::instance()->settings()['honeypot'] && ! SafeMode::stands_aside_here();
 	}
 
 	/**

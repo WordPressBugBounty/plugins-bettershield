@@ -194,6 +194,9 @@ final class QuickSetupPage {
 					'brand'     => \BetterShield\Support\Branding::name(),
 					'helpLinks' => ! \BetterShield\Support\Branding::hides_help_links(),
 					'version'   => BETTERSHIELD_VERSION,
+					// Where /wp-json/ answers with the host's page, the setup
+					// falls back to this, as the dashboard does.
+					'restQueryRoot' => add_query_arg( 'rest_route', '/', trailingslashit( get_home_url() ) ),
 				),
 				$flags
 			) . ';' .

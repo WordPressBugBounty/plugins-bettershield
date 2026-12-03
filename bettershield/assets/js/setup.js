@@ -15,9 +15,17 @@ import './next/base.css';
 
 import { Popover, SlotFillProvider } from '@wordpress/components';
 import { createRoot } from '@wordpress/element';
+import apiFetch from '@wordpress/api-fetch';
+import { queryRootFallback } from './rest';
 import Wizard from './next/setup/Wizard';
 import { BRAND_SEEDS } from './shared/seeds';
 import { backgroundSeed, SchemeContext, schemeAttribute, useSchemePreference } from './ui/scheme';
+
+// Where /wp-json/ answers with the host's page, reads fall back to the root
+// every host routes, as the dashboard's do.
+if ( 'string' === typeof window.bettershield?.restQueryRoot && window.bettershield.restQueryRoot ) {
+	apiFetch.use( queryRootFallback( window.bettershield.restQueryRoot ) );
+}
 
 function Root() {
 	const ThemeProvider = window.wp?.theme?.ThemeProvider;

@@ -107,6 +107,56 @@ final class Sudo {
 	}
 
 	/**
+	 * Whether this request may create a way back in: a recovery link or a
+	 * set of recovery codes.
+	 *
+	 * Asked whatever the owner's switch says. Either one opens the site past
+	 * its sign-in protections long after the session that made it has ended,
+	 * so a session alone — one left open, or copied — is not proof enough.
+	 * The password or one of the account's own passkeys is, inside the same
+	 * window every other confirmation opens. An account with neither has
+	 * nothing to confirm with here and is pointed at the server.
+	 *
+	 * The refusal says which proofs the account can give, so the screen
+	 * offers the ones it has.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function fresh() {
+		$user = wp_get_current_user();
+
+		if ( ! $user->exists() ) {
+			return new \WP_Error( 'bettershield_not_signed_in', __( 'Sign in first.', 'bettershield' ), array( 'status' => 401 ) );
+		}
+
+		$password = '' !== (string) $user->user_pass && ! \BetterShield\Passkeys\Policy::instance()->refuses_password( $user );
+		$passkey  = \BetterShield\Passkeys\Store::count_usable_for_user( (int) $user->ID ) > 0;
+
+		// A password this account may not sign in with doesn't prove it here either.
+		if ( ( $password && self::password_confirmed_recently( (int) $user->ID ) ) || self::passkey_confirmed_recently( (int) $user->ID ) ) {
+			return true;
+		}
+
+		if ( $password ) {
+			$message = __( 'Creating a way back in needs your password, even with password confirmation off. You will not be asked again for a while.', 'bettershield' );
+		} elseif ( $passkey ) {
+			$message = __( 'Creating a way back in needs one of your passkeys first. You will not be asked again for a while.', 'bettershield' );
+		} else {
+			$message = __( 'This account has no password or passkey to confirm with, so it can’t create a way back in here. On the server, run: wp bettershield recover --new-link', 'bettershield' );
+		}
+
+		return new \WP_Error(
+			'bettershield_confirm_password',
+			$message,
+			array(
+				'status'   => 403,
+				'password' => $password,
+				'passkey'  => $passkey,
+			)
+		);
+	}
+
+	/**
 	 * Whether this account actually typed its password inside the window.
 	 *
 	 * A narrower question than `confirmed()`, and the only one worth asking

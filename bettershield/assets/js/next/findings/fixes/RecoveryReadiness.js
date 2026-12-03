@@ -28,6 +28,7 @@ const SAID = {
 		missing: () => __( 'There is no recovery link.', 'bettershield' ),
 		expired: () => __( 'The recovery link has expired.', 'bettershield' ),
 		refused: () => __( 'The recovery link’s email could not be delivered.', 'bettershield' ),
+		unsaved: () => __( 'The recovery link was shown once, and you haven’t confirmed you saved it.', 'bettershield' ),
 	},
 	mail: {
 		refused: () => __( 'The weekly email check was refused by the mail server.', 'bettershield' ),
@@ -100,7 +101,7 @@ export default function RecoveryReadiness() {
 		steps.push(
 			<li key="link" className="bs-ds-fix__record">
 				{ ! linkWorks ? <p className="bs-ds-fix__text">{ ( SAID.link[ report.link ] || SAID.link.missing )() }</p> : null }
-				{ manage ? <RecoveryLink exists={ 'missing' !== report.link } mailed={ 'refused' === report.link ? false : null } /> : null }
+				{ manage ? <RecoveryLink exists={ 'missing' !== report.link } mailed={ 'refused' === report.link ? false : null } linkId={ report.link_id || '' } saveable={ Boolean( report.link_saveable ) } /> : null }
 			</li>
 		);
 	}

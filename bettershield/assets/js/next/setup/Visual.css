@@ -66,14 +66,14 @@
 	min-width: 0;
 }
 
+/* The whole name, wrapping where it runs long: cut off with an ellipsis,
+   "WordPress Backup & Security Pl…" named no plugin anybody knows (#3174). */
 .bs-ds-setup-visual__name {
-	overflow: hidden;
 	font-size: var(--bs-ds-size-small);
 	font-weight: 500;
-	line-height: 1;
+	line-height: 1.2;
 	letter-spacing: -0.02em;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
 	color: var(--bs-ds-color-text-primary);
 }
 

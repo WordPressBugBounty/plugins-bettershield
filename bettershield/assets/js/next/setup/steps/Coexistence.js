@@ -54,6 +54,26 @@ const ICONS = {
 };
 
 /**
+ * The note under "Use BetterShield" for the sign-in address: never
+ * Recommended where the host won't open the address (#3177), and only where
+ * the address people use comes over with it.
+ *
+ * @param {Object} row  The row from the server.
+ * @param {string} home WordPress's own sign-in address, e.g. /wp-login.php.
+ * @return {string} The note.
+ */
+function optionNote( row, home ) {
+	if ( row.address_unreachable ) {
+		return __( 'Its address won’t open on this host', 'bettershield' );
+	}
+
+	return row.address_carried
+		? __( 'Recommended', 'bettershield' )
+		: /* translators: %s: WordPress's own sign-in address, e.g. /wp-login.php. */
+		  sprintf( __( 'Your sign-in page goes back to %s', 'bettershield' ), home );
+}
+
+/**
  * What the owner reads for one job.
  *
  * @param {Object}  row                 The row from the server.
@@ -111,11 +131,7 @@ function words( row, vulnerabilityChecks = false, home = '/wp-login.php' ) {
 					{
 						value: 'bettershield',
 						label: sprintf( /* translators: %s: the plugin's name. */ __( 'Use %s', 'bettershield' ), brand() ),
-						// Recommended only where the address people use comes over with it.
-						note: row.address_carried
-							? __( 'Recommended', 'bettershield' )
-							: /* translators: %s: WordPress's own sign-in address, e.g. /wp-login.php. */
-							  sprintf( __( 'Your sign-in page goes back to %s', 'bettershield' ), home ),
+						note: optionNote( row, home ),
 					},
 					/* translators: %s: one or more plugin names. */
 					{ value: 'keep', label: sprintf( __( 'Keep %s', 'bettershield' ), names ), short: __( 'Keep theirs', 'bettershield' ), note: sprintf( /* translators: %s: the plugin's name. */ __( '%s won’t change your sign-in address', 'bettershield' ), brand() ) },

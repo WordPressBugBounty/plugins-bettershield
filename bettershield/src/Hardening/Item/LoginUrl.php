@@ -276,6 +276,15 @@ final class LoginUrl {
 	public static function validate( array $options ) {
 		$slug = isset( $options['slug'] ) ? strtolower( trim( (string) $options['slug'] ) ) : '';
 
+		/*
+		 * Where the host answers pretty addresses itself, the new address
+		 * would be its 404 and the old one this plugin's: nobody signed out
+		 * could sign in (#3177). Refused before anything else is judged.
+		 */
+		if ( ! self::host_routes_addresses() ) {
+			return new \WP_Error( 'bettershield_slug_unreachable', self::unreachable_note(), array( 'status' => 409 ) );
+		}
+
 		if ( 1 !== preg_match( '/' . self::SLUG_PATTERN . '/', $slug ) ) {
 			return new \WP_Error( 'bettershield_bad_slug', self::slug_rule() );
 		}
@@ -513,6 +522,10 @@ final class LoginUrl {
 	 * @return array{tokens: string[], notes: string[]}
 	 */
 	public static function apply( array $options ): array {
+		// A page cache may hold the sign-in page as it was: the form, now
+		// moved, or the hidden page, which turning this off must not leave.
+		self::purge_sign_in_page();
+
 		return array(
 			'tokens' => array(),
 			'notes'  => array(
@@ -569,7 +582,48 @@ final class LoginUrl {
 	 * @return true
 	 */
 	public static function revert( array $state ) {
+		unset( $state );
+
+		// A copy of the hidden page kept by a page cache would go on telling
+		// everyone there is no sign-in here (#3179).
+		self::purge_sign_in_page();
+
 		return true;
+	}
+
+	/**
+	 * Keep the hidden page out of every page cache, whether or not the
+	 * sign-in page cache protection is on. Core's no-cache headers alone are
+	 * not enough: LiteSpeed Cache keeps a 404 for an hour by its own rule
+	 * unless told through its own action, and others read DONOTCACHEPAGE.
+	 * Kept, the page answered the recovery path's "Go to sign-in" and
+	 * outlived this item being turned off (#3179).
+	 */
+	public static function keep_out_of_caches(): void {
+		nocache_headers();
+		SignInNoCache::send();
+		do_action( 'litespeed_control_set_nocache', 'bettershield hidden sign-in' );
+	}
+
+	/**
+	 * Drop any copy of /wp-login.php the page caches that say how hold:
+	 * LiteSpeed Cache, WP Rocket and W3 Total Cache. Asked when the address
+	 * moves either way and when protection is paused. The address is built
+	 * from the stored site address, since site_url() is rewritten while
+	 * this item is on.
+	 */
+	public static function purge_sign_in_page(): void {
+		$url = untrailingslashit( (string) get_option( 'siteurl' ) ) . '/wp-login.php';
+
+		do_action( 'litespeed_purge_url', $url );
+
+		if ( function_exists( 'rocket_clean_files' ) ) {
+			rocket_clean_files( array( $url ) );
+		}
+
+		if ( function_exists( 'w3tc_flush_url' ) ) {
+			w3tc_flush_url( $url );
+		}
 	}
 
 	/**
@@ -687,6 +741,16 @@ final class LoginUrl {
 	 * @return array{available: bool, note: ?string, reason?: string}
 	 */
 	public static function availability(): array {
+		// Not offered where the address could never open (#3177). Already
+		// on, the card still lets it be turned off.
+		if ( ! self::host_routes_addresses() && ! Manager::instance()->is_active( 'login_url' ) ) {
+			return array(
+				'available' => false,
+				'reason'    => 'unreachable',
+				'note'      => self::unreachable_note(),
+			);
+		}
+
 		$competing = self::competing_plugin();
 
 		/*
@@ -729,6 +793,34 @@ final class LoginUrl {
 		);
 	}
 
+	/**
+	 * Whether an address this item would answer at reaches WordPress here.
+	 * On plain permalinks it is a query (`?slug`), which every host routes;
+	 * otherwise it is a pretty path, and some hosts answer those with their
+	 * own 404 before WordPress runs: what the site found when it asked
+	 * (Support\Routing) decides, asked first where it never was. Unknown
+	 * after that counts as yes, as it always did.
+	 */
+	public static function host_routes_addresses(): bool {
+		if ( '' === (string) get_option( 'permalink_structure', '' ) ) {
+			return true;
+		}
+
+		// Never asked, as right after activation or a switch away from plain
+		// permalinks: asked now, since turning the address on where it
+		// can't open locks everyone out.
+		if ( ! is_array( get_option( \BetterShield\Support\Routing::OPTION ) ) ) {
+			\BetterShield\Support\Routing::check();
+		}
+
+		return false !== \BetterShield\Support\Routing::pretty_works();
+	}
+
+	/** Why the address can't be used on this host, in one place. */
+	public static function unreachable_note(): string {
+		return __( 'Addresses like this don’t reach WordPress on your host, so moving the sign-in page would lock everyone out. Ask your host to send every address to WordPress first.', 'bettershield' );
+	}
+
 	public static function conflict(): ?string {
 		/*
 		 * Every note that applies, in one answer, the competing plugin's
@@ -766,7 +858,7 @@ final class LoginUrl {
 			if ( defined( $constant ) ) {
 				$notes[] = sprintf(
 					/* translators: %s: caching plugin name. */
-					__( 'In %s, exclude the new sign-in address from caching, or the sign-in form may stop working.', 'bettershield' ),
+					__( 'In %s, exclude the new sign-in address from caching, or the sign-in form may stop working. The page shown at the old address is never cached.', 'bettershield' ),
 					$name
 				);
 				break;
@@ -1267,7 +1359,7 @@ final class LoginUrl {
 		self::query_as_a_missing_page();
 
 		status_header( 404 );
-		nocache_headers();
+		self::keep_out_of_caches();
 
 		require_once ABSPATH . WPINC . '/template-loader.php';
 		exit;
@@ -1348,7 +1440,7 @@ final class LoginUrl {
 		}
 
 		status_header( 404 );
-		nocache_headers();
+		self::keep_out_of_caches();
 
 		wp_die(
 			esc_html__( 'This page is not available.', 'bettershield' ),

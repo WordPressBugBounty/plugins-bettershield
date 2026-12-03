@@ -10,6 +10,8 @@
  * form.
  */
 
+// First, so the QR code encoder is fetched from the plugin's own folder.
+import './public-path';
 import apiFetch from '@wordpress/api-fetch';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
@@ -477,9 +479,13 @@ function scan( { secret, uri } ) {
 
 	const qr = el( 'div', 'bs-profile-2fa__qr' );
 	holder.append( qr );
+	// A code that can't be drawn says so and points to the key, rather than
+	// leaving an empty box (#3166).
 	qrSvg( uri ).then( ( svg ) => {
 		qr.innerHTML = svg;
-	} ).catch( () => {} );
+	} ).catch( () => {
+		qr.textContent = __( 'The QR code couldn’t be loaded. Type the key below into your app instead.', 'bettershield' );
+	} );
 
 	/*
 	 * At phone width the key shared a line with Copy key and broke wherever it

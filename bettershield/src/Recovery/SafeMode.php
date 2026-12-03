@@ -24,6 +24,7 @@ namespace BetterShield\Recovery;
 
 use BetterShield\Events\Writer;
 use BetterShield\Hardening\Manager;
+use BetterShield\Support\Claim;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -44,6 +45,36 @@ final class SafeMode {
 	 * mode never asks.
 	 */
 	public const NETWORK_OPTION = 'bettershield_network_safe_mode_until';
+
+	/**
+	 * The browser that used the recovery link or a printed code.
+	 *
+	 * A pause stands the sign-in protections aside for the person who was
+	 * locked out, not for everyone who reaches the sign-in page in that hour:
+	 * a bot guessing passwords through the pause met no limit at all, and
+	 * every other account skipped its second factor. The door hands the
+	 * browser that used it a random mark, and only a request carrying that
+	 * mark is spared. Only the mark's hash is kept, beside the pause it
+	 * belongs to, and both go when the pause ends.
+	 *
+	 * A pause started from WP-CLI marks nobody: whoever runs it is at the
+	 * server, where the lockouts, the blocklist and an account's second
+	 * factor each have a command of their own.
+	 */
+	private const MARK_COOKIE         = 'bettershield_recovering';
+	private const NETWORK_MARK_COOKIE = 'bettershield_network_recovering';
+	private const MARK_OPTION         = 'bettershield_safe_mode_marks';
+	public const NETWORK_MARK_OPTION  = 'bettershield_network_safe_mode_marks';
+
+	/** Browsers one pause can have marked: the link, then codes, used again. */
+	private const MAX_MARKS = 5;
+
+	/**
+	 * Wrong tries the marked browser has before the usual limits apply to it
+	 * too. Enough for a person to mistype a password they half remember, and
+	 * nowhere near enough to guess one.
+	 */
+	public const ALLOWANCE = 5;
 
 	public static function is_active(): bool {
 		if ( (int) get_option( self::OPTION, 0 ) > time() ) {
@@ -66,23 +97,183 @@ final class SafeMode {
 	 * Whether the pause stands an account's own sign-in protections aside:
 	 * its second factor, its passkey-only rule.
 	 *
-	 * The network's pause does, for every account. A site's own pause does
-	 * for every account but a super admin: a site's recovery credential is in
+	 * Only in the browser that used the recovery credential (holds_mark()).
+	 * There, the network's pause does for every account, and a site's own
+	 * pause does for every account but a super admin: a site's recovery credential is in
 	 * the hands of that site's administrators, and a super admin's session
 	 * opens Network Admin and every site, so standing their protections down
 	 * is the network's to decide. A super admin locked out uses the network's
 	 * recovery link. On a single site there is no one above the site.
 	 */
 	public static function stands_aside_for( \WP_User $user ): bool {
-		if ( ! self::is_active() ) {
-			return false;
-		}
-
-		if ( ! is_multisite() || self::is_network_active() ) {
+		/*
+		 * Only for the browser that used the recovery link or a code. Every
+		 * other browser keeps the second factor through the pause: the pause
+		 * is for the person who was locked out, and another account signing
+		 * in with a password alone during it kept that access afterwards.
+		 */
+		if ( self::marked( true ) ) {
 			return true;
 		}
 
-		return ! is_super_admin( (int) $user->ID );
+		if ( ! self::marked( false ) ) {
+			return false;
+		}
+
+		return ! is_multisite() || ! is_super_admin( (int) $user->ID );
+	}
+
+	/**
+	 * Whether this request comes from the browser that used the recovery
+	 * link or a printed code for the pause now running: this site's own, or
+	 * the network's.
+	 *
+	 * @param bool|null $network The network's pause only, this site's only, or either.
+	 */
+	public static function holds_mark( ?bool $network = null ): bool {
+		return null === $network ? self::marked( false ) || self::marked( true ) : self::marked( $network );
+	}
+
+	/**
+	 * Whether the sign-in limits stand aside for this request: the lockouts,
+	 * the blocklist, the attempt counts and the bot checks.
+	 *
+	 * Only for the marked browser, and only while its own small allowance of
+	 * wrong tries lasts. Everyone else keeps the usual limits through the
+	 * pause, and so does the marked browser once its allowance is used up.
+	 */
+	public static function stands_aside_here(): bool {
+		$key = self::allowance_key();
+
+		return '' !== $key && Claim::count( $key ) < self::ALLOWANCE;
+	}
+
+	/**
+	 * Count one wrong try against the marked browser's allowance. Called
+	 * where a failure would otherwise have been counted against its address.
+	 */
+	public static function spend_allowance(): void {
+		$key   = self::allowance_key();
+		$until = self::until();
+
+		if ( '' !== $key && null !== $until ) {
+			Claim::bump( $key, max( 1, $until - time() ) );
+		}
+	}
+
+	/**
+	 * The allowance's counter for this request's mark, or '' when the request
+	 * carries no mark for the pause now running.
+	 */
+	private static function allowance_key(): string {
+		if ( ! self::holds_mark() ) {
+			return '';
+		}
+
+		return 'safe_mode_allowance_' . substr( self::digest( self::presented_mark( self::marked( true ) ) ), 0, 40 );
+	}
+
+	/**
+	 * Give this browser the mark for the pause just started, and keep its
+	 * hash beside that pause. A browser marked earlier in the same
+	 * pause keeps its mark, up to a handful.
+	 */
+	private static function mark_browser( bool $network ): void {
+		$token = bin2hex( random_bytes( 32 ) );
+		$until = (int) ( $network ? self::network_until() : get_option( self::OPTION, 0 ) );
+		$marks = self::marks( $network );
+
+		$marks[] = self::digest( $token );
+		$marks   = array_slice( $marks, -self::MAX_MARKS );
+
+		if ( $network ) {
+			update_network_option( null, self::NETWORK_MARK_OPTION, $marks );
+		} else {
+			update_option( self::MARK_OPTION, $marks, false );
+		}
+
+		// Each pause has its own: a site's link used after the network's
+		// must not take the network's mark away from this browser.
+		$cookie = $network ? self::NETWORK_MARK_COOKIE : self::MARK_COOKIE;
+
+		$_COOKIE[ $cookie ] = $token;
+
+		if ( ! headers_sent() ) {
+			setcookie(
+				$cookie,
+				$token,
+				array(
+					'expires'  => $until,
+					'path'     => '/',
+					'domain'   => defined( 'COOKIE_DOMAIN' ) && COOKIE_DOMAIN ? (string) COOKIE_DOMAIN : '',
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
+		}
+	}
+
+	/**
+	 * Whether this request carries a mark kept for the pause of that kind
+	 * now running.
+	 */
+	private static function marked( bool $network ): bool {
+		if ( $network ? ! self::is_network_active() : ! self::is_site_active() ) {
+			return false;
+		}
+
+		$token = self::presented_mark( $network );
+
+		if ( '' === $token ) {
+			return false;
+		}
+
+		$digest = self::digest( $token );
+
+		foreach ( self::marks( $network ) as $mark ) {
+			if ( hash_equals( $mark, $digest ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * The mark this request presents, or '' when it presents none that could
+	 * be one.
+	 */
+	private static function presented_mark( bool $network ): string {
+		$cookie = $network ? self::NETWORK_MARK_COOKIE : self::MARK_COOKIE;
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared as a hash only, never stored or output.
+		$token = isset( $_COOKIE[ $cookie ] ) && is_string( $_COOKIE[ $cookie ] ) ? (string) $_COOKIE[ $cookie ] : '';
+
+		return 1 === preg_match( '/^[a-f0-9]{64}$/', $token ) ? $token : '';
+	}
+
+	/**
+	 * The marks kept for one kind of pause.
+	 *
+	 * @return string[]
+	 */
+	private static function marks( bool $network ): array {
+		$marks = $network
+			? ( is_multisite() ? get_network_option( null, self::NETWORK_MARK_OPTION, array() ) : array() )
+			: get_option( self::MARK_OPTION, array() );
+
+		return is_array( $marks ) ? array_values( array_filter( $marks, 'is_string' ) ) : array();
+	}
+
+	/**
+	 * The stored form of a mark: a plain SHA-256, as the recovery link's own
+	 * token is kept. The mark is 256 random bits, so there is nothing to
+	 * guess from its hash, and a per-site key would give every site of a
+	 * network a different answer for the network's mark.
+	 */
+	private static function digest( string $token ): string {
+		return hash( 'sha256', 'safe-mode-mark|' . $token );
 	}
 
 	/**
@@ -126,10 +317,26 @@ final class SafeMode {
 	 * @param array<string, mixed> $context What the door adds to the record.
 	 */
 	public static function enter( int $duration_seconds, string $via, array $context = array() ): void {
+		// A new pause starts with no marked browser; one already running
+		// keeps the browsers it marked.
+		if ( ! self::is_site_active() ) {
+			delete_option( self::MARK_OPTION );
+		}
+
 		update_option( self::OPTION, time() + $duration_seconds, true );
+
+		// The browser that used the link or a code is the one the sign-in
+		// protections stand aside for. WP-CLI marks nobody.
+		if ( in_array( $via, array( 'recovery_link', 'recovery_code' ), true ) ) {
+			self::mark_browser( false );
+		}
 
 		// Take effect in this request too, not only the next one.
 		Manager::instance()->unenforce_all();
+
+		// The sign-in form answers at /wp-login.php again while paused, so a
+		// page cache's copy of the hidden page there must not (#3179).
+		\BetterShield\Hardening\Item\LoginUrl::purge_sign_in_page();
 
 		// Locked out may mean the HTTPS address is why: a switch still
 		// waiting, or one reached over plain HTTP, goes back (#1289).
@@ -153,12 +360,22 @@ final class SafeMode {
 		);
 	}
 
+	/**
+	 * The sign-in address with a value of its own, for a link the owner
+	 * follows to get back in: no page cache holds a copy of that address,
+	 * so a stale one can't answer it (#3179).
+	 */
+	public static function fresh_sign_in_url(): string {
+		return add_query_arg( 'bettershield_after', (string) time(), wp_login_url() );
+	}
+
 	public static function end( string $reason ): void {
 		if ( 0 === (int) get_option( self::OPTION, 0 ) ) {
 			return;
 		}
 
 		delete_option( self::OPTION );
+		delete_option( self::MARK_OPTION );
 
 		// Re-arm active enforcement immediately.
 		Manager::instance()->enforce();
@@ -187,7 +404,15 @@ final class SafeMode {
 	 * that is not happening.
 	 */
 	public static function enter_network( int $duration_seconds, string $via ): void {
+		if ( ! self::is_network_active() ) {
+			delete_network_option( null, self::NETWORK_MARK_OPTION );
+		}
+
 		update_network_option( null, self::NETWORK_OPTION, time() + $duration_seconds );
+
+		if ( 'recovery_link' === $via ) {
+			self::mark_browser( true );
+		}
 
 		Manager::instance()->unenforce_all();
 
@@ -240,6 +465,7 @@ final class SafeMode {
 		}
 
 		delete_network_option( null, self::NETWORK_OPTION );
+		delete_network_option( null, self::NETWORK_MARK_OPTION );
 
 		// Only where this site is not standing itself down as well; re-arming
 		// under the site's own mode would undo what its own link just did.
@@ -271,6 +497,7 @@ final class SafeMode {
 
 		if ( $until > 0 && $until <= time() ) {
 			delete_option( self::OPTION );
+			delete_option( self::MARK_OPTION );
 
 			Writer::instance()->record(
 				'safe_mode_exited',
@@ -286,6 +513,7 @@ final class SafeMode {
 
 		if ( $network > 0 && $network <= time() ) {
 			delete_network_option( null, self::NETWORK_OPTION );
+			delete_network_option( null, self::NETWORK_MARK_OPTION );
 
 			self::record_for_network(
 				'network_safe_mode_exited',

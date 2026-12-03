@@ -85,6 +85,14 @@ final class Listeners {
 	 */
 	private array $activating = array();
 
+	/**
+	 * Accounts whose password was set directly in this request, recorded as
+	 * it ends unless a reset or a profile change records it first.
+	 *
+	 * @var array<int, true>
+	 */
+	private array $password_sets = array();
+
 	public static function instance(): Listeners {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -166,6 +174,9 @@ final class Listeners {
 		add_action( 'granted_super_admin', array( $this, 'on_super_admin_granted' ), 10, 1 );
 		add_action( 'revoked_super_admin', array( $this, 'on_super_admin_revoked' ), 10, 1 );
 		add_action( 'after_password_reset', array( $this, 'on_password_reset' ), 10, 1 );
+		add_action( 'wp_set_password', array( $this, 'on_password_set' ), 10, 3 );
+		// Settled before the buffered rows are written at 100.
+		add_action( 'shutdown', array( $this, 'settle_password_sets' ), 50 );
 		add_action( 'profile_update', array( $this, 'on_profile_update' ), 10, 3 );
 
 		// The credential agents and connected tools actually authenticate
@@ -755,6 +766,46 @@ final class Listeners {
 	}
 
 	/**
+	 * A password set straight through wp_set_password(), which fires neither
+	 * hook above: another plugin's own password screen, say. Core announces
+	 * the same action when it creates an account, when wp_update_user()
+	 * changes one (recorded as a profile change) and when it re-hashes a
+	 * password at sign-in, so it is only noted here, and recorded as the
+	 * request ends if nothing else recorded it by then. A password that still
+	 * matches the hash it replaced (a re-hash, a new account) changed nothing.
+	 *
+	 * @param mixed $password      The new password, compared and never kept.
+	 * @param mixed $user_id       The account.
+	 * @param mixed $old_user_data The account before it.
+	 */
+	public function on_password_set( $password = null, $user_id = 0, $old_user_data = null ): void {
+		$user_id = (int) $user_id;
+
+		if ( $user_id <= 0 || ! is_string( $password ) || ! $old_user_data instanceof \WP_User ) {
+			return;
+		}
+
+		if ( wp_check_password( $password, (string) $old_user_data->user_pass, $user_id ) ) {
+			return;
+		}
+
+		$this->password_sets[ $user_id ] = true;
+	}
+
+	/**
+	 * Record the passwords set directly in this request that no reset or
+	 * profile change has already recorded.
+	 */
+	public function settle_password_sets(): void {
+		$owed                = array_keys( $this->password_sets );
+		$this->password_sets = array();
+
+		foreach ( $owed as $user_id ) {
+			$this->record_password_change( (int) $user_id, 'set' );
+		}
+	}
+
+	/**
 	 * @param mixed $old_user_data WP_User as it was before the update.
 	 * @param mixed $userdata      The submitted field values.
 	 */
@@ -1201,6 +1252,9 @@ final class Listeners {
 		if ( $user_id <= 0 ) {
 			return;
 		}
+
+		// Recorded here, so not again as a password set directly.
+		unset( $this->password_sets[ $user_id ] );
 
 		Writer::instance()->record(
 			'password_changed',
@@ -2052,6 +2106,15 @@ final class Listeners {
 				if ( null === $context ) {
 					continue;
 				}
+
+				// Whose access it changed, as it stood at the moment of the
+				// change (#3164). Always set, so a row without it is one
+				// recorded before this was kept.
+				$context['impact'] = RoleImpact::of( $change );
+
+				// Short of the row's limit, leaving room for the way back
+				// added below.
+				$context = RoleImpact::fit( $context, Writer::MAX_CONTEXT_BYTES - 256 );
 
 				// Changed by the end of the request: the next screen audits.
 				\BetterShield\Plugin::owe_audit_for_change();

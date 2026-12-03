@@ -1390,6 +1390,9 @@ final class Command {
 	 * Runs without --user on purpose: this is for the moment the site's
 	 * administrator cannot get in. Nothing is deactivated and no setting is
 	 * lost; the standard sign-in page answers again for the duration.
+	 * Two-factor and the sign-in limits stay on, because they stand aside
+	 * only for the browser that used a recovery link or code. To sign in
+	 * past them, add --new-link and open the link it prints.
 	 *
 	 * ## OPTIONS
 	 *
@@ -1495,7 +1498,7 @@ final class Command {
 
 			\WP_CLI::line( sprintf( 'Safe mode is already on until %s, and was left as it is.', $when ) );
 		} else {
-			$this->enter_safe_mode( $hours );
+			$this->enter_safe_mode( $hours, isset( $assoc_args['new-link'] ) );
 		}
 
 		if ( isset( $assoc_args['new-link'] ) ) {
@@ -1522,6 +1525,8 @@ final class Command {
 			if ( $sent ) {
 				\WP_CLI::line( sprintf( 'Emailed to %s as the link to keep.', $to ) );
 			} else {
+				// Nobody holds it but whoever reads this terminal.
+				RecoveryLink::mark_shown();
 				\WP_CLI::warning( sprintf( 'The email to %s was not accepted for sending, so the owner still holds the old link, which no longer works. Give them this one.', $to ) );
 			}
 		}
@@ -1529,13 +1534,15 @@ final class Command {
 
 	/**
 	 * Start safe mode for a number of hours, and say what that does.
+	 *
+	 * @param bool $link_follows Whether a new recovery link is printed next.
 	 */
-	private function enter_safe_mode( int $hours ): void {
+	private function enter_safe_mode( int $hours, bool $link_follows ): void {
 		SafeMode::enter( $hours * HOUR_IN_SECONDS, 'wp-cli' );
 
 		\WP_CLI::success(
 			sprintf(
-				'Safe mode is on for %s: every protection is paused and every setting is kept. %s End it early with `wp bettershield recover --end`.',
+				'Safe mode is on for %s: protections are paused and every setting is kept. %s End it early with `wp bettershield recover --end`.',
 				self::counted( $hours, '%d hour', '%d hours' ),
 				self::sign_in_answers()
 			)
@@ -1546,6 +1553,18 @@ final class Command {
 
 		foreach ( $limiters as $file => $plugin ) {
 			\WP_CLI::warning( sprintf( '%1$s also limits sign-ins, and safe mode does not pause it, so a lockout from %1$s still applies. Wait for it to end, clear it in that plugin, or switch it off with `wp plugin deactivate %2$s`.', $plugin['name'], dirname( (string) $file ) ) );
+		}
+
+		// A pause from here marks no browser, so the checks that stand aside
+		// only for the browser that used a recovery link or code stay on.
+		// The link is named first: it needs no --user, and the reset refuses the
+		// account it runs as, so a site's only administrator can't use it.
+		\WP_CLI::log( 'Two-factor, passkey-only sign-in, the blocklist and the sign-in limits stay on in a pause started here: they stand aside only for the browser that uses a recovery link or code.' );
+		\WP_CLI::log( $link_follows ? 'To sign in past them, open the link below in the browser you will sign in from, and press its button.' : 'To sign in past them, run `wp bettershield recover --new-link`, open the link it prints in the browser you will sign in from, and press its button.' );
+		\WP_CLI::log( 'To clear one thing instead: `wp bettershield lockouts release`, or `wp bettershield account two-factor reset <account> --yes --user=<another administrator>`.' );
+
+		if ( '' !== RecoveryLink::network_admins_line() ) {
+			\WP_CLI::log( RecoveryLink::network_admins_line() );
 		}
 
 		// Safe mode stands a lockdown down only while it lasts. Saying every

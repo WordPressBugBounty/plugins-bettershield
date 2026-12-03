@@ -284,6 +284,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 			'bettershield_passkey_policy',
 			'bettershield_csp_observing_since',
 			'bettershield_lockdown',
+			'bettershield_rest_routing',
 			'bettershield_activated_at',
 			'bettershield_upload_types_answered',
 			'bettershield_claims_failed',
@@ -401,6 +402,8 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 			'bettershield_password_policy',
 			'bettershield_recovery_mailed',
 			'bettershield_recovery_mailed_to',
+			'bettershield_recovery_shown',
+			'bettershield_recovery_saved',
 			'bettershield_recovery_test_mail',
 			'bettershield_recovery_test_result',
 			'bettershield_recovery_checked_at',
@@ -418,6 +421,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 			'bettershield_password_holds',
 			'bettershield_store_endpoint',
 			'bettershield_safe_mode_until',
+			'bettershield_safe_mode_marks',
 			'bettershield_schema_readiness',
 			'bettershield_schema_version',
 			'bettershield_task_requested',
@@ -455,6 +459,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 		delete_transient( 'bettershield_https_redirect_probe' );
 		delete_transient( 'bettershield_intelligence_retry' );
 		delete_transient( 'bettershield_first_run_redirect' );
+		delete_option( 'bettershield_first_run_redirect' );
 		delete_transient( 'bettershield_guards_complete' );
 		delete_transient( 'bettershield_server_headers_rechecked' );
 		delete_transient( 'bettershield_mcp_route_answers' );
@@ -807,6 +812,7 @@ if ( is_multisite() ) {
 	 * kept: with nothing installed to end it on time, it goes either way.
 	 */
 	delete_site_option( 'bettershield_network_safe_mode_until' );
+	delete_site_option( 'bettershield_network_safe_mode_marks' );
 
 	/*
 	 * And the published manifests, which a network holds once in sitemeta

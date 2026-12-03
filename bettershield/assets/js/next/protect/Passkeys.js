@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useStore } from '../../store';
 import { PROMPT_HINT_AFTER_MS, PROMPT_TIMEOUT_MS, promptClosedWords, promptHint, promptStoppedWords, promptWait } from '../../ui/passkey-prompt';
+import { confirmWithPasskey, fromBase64Url, toBase64Url } from '../../ui/passkey-confirm';
 import { signalAccepted } from '../../ui/passkey-signal';
 import Alert from '../ui/Alert';
 import Armed from '../ui/Armed';
@@ -34,18 +35,6 @@ import Skeleton, { CardBone } from '../ui/Skeleton';
 import { ErrorState } from '../ui/States';
 import Table, { Cell, Row, TitleMeta } from '../ui/Table';
 import Topics from '../ui/Topics';
-
-/** Base64url is what WebAuthn speaks; ArrayBuffers are what it hands back. */
-function fromBase64Url( value ) {
-	const raw = window.atob( value.replace( /-/g, '+' ).replace( /_/g, '/' ) );
-	const bytes = new Uint8Array( raw.length );
-
-	for ( let i = 0; i < raw.length; i++ ) {
-		bytes[ i ] = raw.charCodeAt( i );
-	}
-
-	return bytes;
-}
 
 /**
  * What the browser's refusal means in words. WebAuthn errors carry a name
@@ -89,54 +78,6 @@ function discoverableOf( credential ) {
 	}
 
 	return rk ? '1' : '0';
-}
-
-function toBase64Url( buffer ) {
-	const bytes = new Uint8Array( buffer );
-	let binary = '';
-
-	for ( let i = 0; i < bytes.length; i++ ) {
-		binary += String.fromCharCode( bytes[ i ] );
-	}
-
-	return window.btoa( binary ).replace( /\+/g, '-' ).replace( /\//g, '_' ).replace( /=+$/, '' );
-}
-
-/**
- * Prove, with one of this account's own passkeys, that the person at this
- * session holds it: what an account gives before its passkeys change when it
- * has no password the site accepts and no second factor.
- */
-function confirmWithPasskey() {
-	return apiFetch( { path: '/bettershield/v1/passkeys/confirm-options', method: 'POST' } ).then( ( options ) =>
-		navigator.credentials
-			.get( {
-				publicKey: {
-					challenge: fromBase64Url( options.challenge ),
-					rpId: options.rpId,
-					// This account's own and no other: the proof is that its
-					// holder is here, not that somebody with a passkey is.
-					allowCredentials: ( options.allow || [] ).map( ( id ) => ( { type: 'public-key', id: fromBase64Url( id ) } ) ),
-					// It stands in for a password, so the person is asked for
-					// and not only a touch.
-					userVerification: 'required',
-					timeout: 120000,
-				},
-			} )
-			.then( ( credential ) =>
-				apiFetch( {
-					path: '/bettershield/v1/passkeys/confirm',
-					method: 'POST',
-					data: {
-						handle: options.handle,
-						id: credential.id,
-						clientDataJSON: toBase64Url( credential.response.clientDataJSON ),
-						authenticatorData: toBase64Url( credential.response.authenticatorData ),
-						signature: toBase64Url( credential.response.signature ),
-					},
-				} )
-			)
-	);
 }
 
 /**

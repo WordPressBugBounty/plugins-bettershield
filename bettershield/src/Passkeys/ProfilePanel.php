@@ -156,6 +156,7 @@ final class ProfilePanel {
 			true
 		);
 		wp_set_script_translations( 'bettershield-profile', 'bettershield', BETTERSHIELD_PATH . '/languages' );
+		self::print_build_url();
 
 		wp_enqueue_style(
 			'bettershield-profile',
@@ -164,6 +165,23 @@ final class ProfilePanel {
 			(string) $asset['version']
 		);
 		wp_style_add_data( 'bettershield-profile', 'rtl', 'replace' );
+	}
+
+	/**
+	 * The plugin's own build folder, printed before the profile script.
+	 *
+	 * The script fetches its QR code encoder when a code is drawn, from the
+	 * folder it was itself loaded from. A site that serves the script from a
+	 * cache folder (minified or combined) sent that fetch to a folder with no
+	 * encoder, and the QR code box stayed empty (#3166). Read by
+	 * `assets/js/public-path.js`; nothing about other plugins is changed.
+	 */
+	public static function print_build_url(): void {
+		wp_add_inline_script(
+			'bettershield-profile',
+			'window.bettershieldBuildUrl = ' . wp_json_encode( plugins_url( 'assets/build/', BETTERSHIELD_FILE ) ) . ';',
+			'before'
+		);
 	}
 
 	/** Somebody else's profile, with passkeys the signed-in account may remove. */

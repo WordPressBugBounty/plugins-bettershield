@@ -374,9 +374,13 @@ final class QuickSetupController {
 					// the owner had, so the new one comes back to be shown
 					// once. One that was accepted is in their inbox, and stays
 					// off the screen.
+					if ( ! $sent ) {
+						RecoveryLink::mark_shown();
+					}
+
 					return self::state( false, $sent ? array( 'sent' => true ) : array( 'sent' => false, 'url' => (string) $url ) );
 				},
-				'permission_callback' => $weakens,
+				'permission_callback' => array( Permissions::class, 'interactive_manage_fresh' ),
 			)
 		);
 
@@ -414,7 +418,7 @@ final class QuickSetupController {
 					// which draws the summary and would lose it otherwise.
 					return self::state( true, array( 'codes' => $codes ) );
 				},
-				'permission_callback' => $weakens,
+				'permission_callback' => array( Permissions::class, 'interactive_manage_fresh' ),
 			)
 		);
 

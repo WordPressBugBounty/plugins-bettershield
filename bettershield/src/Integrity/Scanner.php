@@ -1794,6 +1794,11 @@ final class Scanner {
 		// Held on the row, because a screen grades it long after the run that
 		// knew, and the screen and the alert have to give one answer (#1831).
 		$unconfirmed = ! empty( $target['unconfirmed_update'] ) && ! self::is_hidden_executable( $relative );
+		// An update is the cause only here; the line below also folds in a
+		// known plugin's marker file, which no update wrote. A file that can
+		// run, added beside the update, is never put down to it: an update
+		// nobody verified says nothing about a file planted with it.
+		$by_update   = $unconfirmed && ! ( 'added' === $change_type && self::can_execute( $relative ) );
 		$known       = KnownWrites::standing( $target, $relative, $change_type );
 		$explained   = KnownWrites::EXPLAINED === $known;
 		$unconfirmed = $unconfirmed || 1 === $known;
@@ -1994,9 +1999,27 @@ final class Scanner {
 					// file would become the thing worth stealing.
 					'before'  => $before,
 					'after'   => $after,
-				),
+				) + self::cause_of( $by_update, $explained && KnownWrites::matched( $target, $relative, $change_type ) ),
 			)
 		);
+	}
+
+	/**
+	 * What a change happened alongside, as far as it is known: a known
+	 * plugin wrote exactly these bytes itself (its shipped copy or its guard
+	 * file), or an update moved this code to a release with no verified copy
+	 * yet, which says the change came around an update and nothing about who
+	 * made it. Otherwise "none", so a report can tell a change with no known
+	 * cause from a row recorded before causes were.
+	 *
+	 * @return array{cause: string}
+	 */
+	private static function cause_of( bool $by_update, bool $matched ): array {
+		if ( $matched ) {
+			return array( 'cause' => 'known_plugin' );
+		}
+
+		return array( 'cause' => $by_update ? 'update_unverified' : 'none' );
 	}
 
 	/** The largest added file read for the named signs of compromise. */

@@ -765,6 +765,9 @@ export function SecurityContact() {
 						   deciding.
 						*/ }
 						{ value.root_note ? <p className="bs-ds-gen__note">{ value.root_note }</p> : null }
+						{ /* Said after a save that published the file, where the
+						     site asked for it and the host answered instead. */ }
+						{ value.reach_note ? <p className="bs-ds-gen__note">{ value.reach_note }</p> : null }
 					</SettingRow>
 				);
 			} }

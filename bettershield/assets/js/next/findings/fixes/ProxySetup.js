@@ -5,14 +5,16 @@
  * setting that case asks about: the trusted proxies, typed by the owner
  * from their provider's documentation, or Cloudflare where a connection
  * from Cloudflare's own ranges was seen. Nothing here is filled in from a
- * forwarded header or a connecting address. The save is login protection's
- * own, which asks for the password where it gives something away, and
- * Check again says fixed only once a request made since resolved a visitor.
+ * forwarded header. The address this visit came through is offered to be
+ * listed with a button the owner presses, never filled in for them. The
+ * save is login protection's own, which asks for the password where it
+ * gives something away, and Check Again says fixed once this visit, or a
+ * request made since, resolved a visitor.
  */
 
 import apiFetch from '@wordpress/api-fetch';
 import { useEffect, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Button from '../../ui/Button';
@@ -92,9 +94,11 @@ export default function ProxySetup() {
 
 	const saved = () => {
 		setText( null );
-		read().then( setState );
-		say( __( 'Saved. Open any other dashboard page, wait a minute, then come back and press Check Again.', 'bettershield' ) );
+		checkAgain();
 	};
+
+	// The proxy this visit came through, listed in one step and checked at once.
+	const suggest = state.suggest && ! list.includes( state.suggest ) ? state.suggest : '';
 
 	const checkAgain = () => {
 		setChecking( true );
@@ -102,7 +106,18 @@ export default function ProxySetup() {
 			.then( ( answer ) => {
 				setState( answer );
 
-				if ( ! answer.current ) {
+				// This check is itself a visit, so a proxy just listed is seen
+				// working at once (#3037).
+				if ( answer.live && answer.live.resolved && answer.live.seen_as ) {
+					say(
+						sprintf(
+							/* translators: %s: the visitor's address with its last part hidden, e.g. 203.0.113.x. */
+							__( 'Fixed. This visit was told apart from everyone else: you appear as %s. BetterShield can now block repeated wrong passwords one visitor at a time.', 'bettershield' ),
+							answer.live.seen_as
+						)
+					);
+					runAudit();
+				} else if ( ! answer.current ) {
 					say( __( 'Not tested yet. Open another dashboard page, wait a minute, then press Check Again.', 'bettershield' ) );
 				} else if ( answer.resolved ) {
 					say( __( 'Fixed. BetterShield can now block repeated wrong passwords.', 'bettershield' ) );
@@ -141,6 +156,27 @@ export default function ProxySetup() {
 					<div className="bs-ds-fix__actions">
 						<Button type="primary" size="sm" isBusy={ saving } disabled={ saving } onClick={ () => saveLoginProtection( { cloudflare: true }, saved ) }>
 							{ __( 'This Site Is Behind Cloudflare', 'bettershield' ) }
+						</Button>
+					</div>
+				</div>
+			) : null }
+			{ asks && suggest ? (
+				<div className="bs-ds-fix__record">
+					<p className="bs-ds-fix__text">
+						{ sprintf(
+							/* translators: %s: the address this visit came through. */
+							__( 'This visit came through %s. If that is your CDN or your host’s proxy, add it.', 'bettershield' ),
+							suggest
+						) }{ ' ' }
+						{ __( 'Add it only if you know it is: an address you add is trusted to name visitors.', 'bettershield' ) }
+					</p>
+					<div className="bs-ds-fix__actions">
+						<Button type="primary" size="sm" isBusy={ saving } disabled={ saving } onClick={ () => saveLoginProtection( { trusted_proxies: [ ...state.trusted_proxies, suggest ] }, saved ) }>
+							{ sprintf(
+								/* translators: %s: the proxy's address. */
+								__( 'Add %s as My Proxy', 'bettershield' ),
+								suggest
+							) }
 						</Button>
 					</div>
 				</div>

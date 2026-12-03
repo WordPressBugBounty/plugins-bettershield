@@ -93,7 +93,7 @@ final class Requests {
 	private function armed( string $surface ): bool {
 		$settings = Protection::instance()->settings();
 
-		if ( ! $settings['enabled'] || SafeMode::is_active() ) {
+		if ( ! $settings['enabled'] || SafeMode::stands_aside_here() ) {
 			return false;
 		}
 

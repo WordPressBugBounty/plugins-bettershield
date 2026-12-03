@@ -13,6 +13,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { whenPhrase } from './ui/when';
 import { atLeast, SCAN_HOLD, SEND_HOLD } from './ui/hold';
+import { confirmWithPasskey } from './ui/passkey-confirm';
 import { releaseUnsaved } from './next/ui/useUnsaved';
 
 /*
@@ -114,6 +115,8 @@ export function StoreProvider( { children } ) {
 	// is what the dialog renders on.
 	const heldAction = useRef( null );
 	const [ confirming, setConfirming ] = useState( false );
+	// What the held refusal said, and which proofs the account can give.
+	const [ confirmAsked, setConfirmAsked ] = useState( null );
 
 	/*
 	 * Where the keyboard goes once the dialog has closed. The control that
@@ -297,6 +300,14 @@ export function StoreProvider( { children } ) {
 					// the password, and the dialog re-runs it on success.
 					if ( error && 'bettershield_confirm_password' === error.code ) {
 						heldAction.current = { path, key, then, refused, data, method, hold, origin, refuseWhenBusy };
+						// What the refusal said, and which proofs this account
+						// can give: creating a way back in asks a passkey-only
+						// account for its passkey.
+						setConfirmAsked( {
+							message: error.message || '',
+							password: false !== error.data?.password,
+							passkey: true === error.data?.passkey,
+						} );
 						setConfirming( true );
 
 						return null;
@@ -354,6 +365,21 @@ export function StoreProvider( { children } ) {
 	);
 
 	const value = useMemo( () => {
+		// Once the person proved it is them, by password or passkey: close the
+		// dialog and run what the gate held back.
+		const runHeld = () => {
+			const held = heldAction.current;
+
+			heldAction.current = null;
+			setConfirming( false );
+
+			if ( held ) {
+				setRefocus( { to: held.origin } );
+			}
+
+			return held ? act( held ) : null;
+		};
+
 		/*
 		 * What follows a change to what agents may do, or to who is connected.
 		 * The agent surface is one document, read by four tabs and the
@@ -979,6 +1005,25 @@ export function StoreProvider( { children } ) {
 			// The owner's word that the recovery email arrived: the one thing
 			// that confirms the emailed link as a way back in. The answer is
 			// the setup's state, so the overview and findings are read again.
+			// The owner kept the link shown on screen, so it counts as their way
+			// back in (its email, where one failed, stays said as not delivered).
+			confirmRecoverySaved: ( link, then ) =>
+				act( {
+					path: '/bettershield/v1/recovery/saved',
+					key: 'recovery-saved',
+					// Which link: one made since elsewhere isn't the one kept.
+					data: { link },
+					then: ( result ) => {
+						if ( 'idle' !== resources.findings.status ) {
+							load( 'findings', { force: true } );
+						}
+
+						if ( then ) {
+							then( result );
+						}
+					},
+				} ),
+
 			confirmRecoveryReceived: ( then ) =>
 				act( {
 					path: '/bettershield/v1/quick-setup/recovery/received',
@@ -1632,23 +1677,16 @@ export function StoreProvider( { children } ) {
 				} ),
 
 			confirming,
+			confirmAsked,
 
 			// The dialog's submit: prove the password, then re-run what the
 			// gate held back. Rejections carry the route's own message —
 			// wrong password, or the guessing cap — for the dialog to show.
 			submitConfirmPassword: ( password ) =>
-				apiFetch( { path: '/bettershield/v1/confirm-password', method: 'POST', data: { password } } ).then( () => {
-					const held = heldAction.current;
+				apiFetch( { path: '/bettershield/v1/confirm-password', method: 'POST', data: { password } } ).then( () => runHeld() ),
 
-					heldAction.current = null;
-					setConfirming( false );
-
-					if ( held ) {
-						setRefocus( { to: held.origin } );
-					}
-
-					return held ? act( held ) : null;
-				} ),
+			// The same, proved with one of the account's own passkeys.
+			submitConfirmPasskey: () => confirmWithPasskey().then( () => runHeld() ),
 
 			cancelConfirmPassword: () => {
 				const held = heldAction.current;
@@ -1787,7 +1825,7 @@ export function StoreProvider( { children } ) {
 			revertNetworkChange: ( token, then ) =>
 				act( { then, path: '/bettershield/v1/network/undo/revert', key: `network-undo-${ token }`, data: { token } } ),
 		};
-	}, [ resources, load, notice, saved, busy, act, put, putOverview, confirming, preflight, refreshMissing ] );
+	}, [ resources, load, notice, saved, busy, act, put, putOverview, confirming, confirmAsked, preflight, refreshMissing ] );
 
 	/*
 	 * After the screens' own effects, which run first: a screen that moved

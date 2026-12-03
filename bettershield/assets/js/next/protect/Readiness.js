@@ -48,7 +48,10 @@ function ReadinessCard( { report, onCheck, onEmailChange, working = false, check
 		available: __( 'You have a working recovery link. Keep your copy somewhere outside this site.', 'bettershield' ),
 		missing: __( 'No recovery link yet. Generate one above.', 'bettershield' ),
 		expired: __( 'The saved link has expired. Generate a replacement above.', 'bettershield' ),
-		refused: __( 'The link email could not be sent. Generate a new link above and save the one shown.', 'bettershield' ),
+		refused: ! report.link_saveable
+			? __( 'The link email could not be sent. Generate a new link above and save the one shown.', 'bettershield' )
+			: __( 'The link email could not be sent. If you saved the link shown, confirm it above. If not, generate a new one.', 'bettershield' ),
+		unsaved: __( 'The link was shown once. Confirm above that you saved it, so it counts.', 'bettershield' ),
 	};
 	const mail = {
 		off: __( 'Weekly email checks are off, so mail delivery is not tested here.', 'bettershield' ),

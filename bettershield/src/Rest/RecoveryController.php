@@ -35,6 +35,12 @@ final class RecoveryController {
 			return Permissions::interactive_manage();
 		};
 
+		// Minting a link or a set of codes asks for the password or a passkey
+		// every time, whatever the general confirmation says.
+		$fresh = static function () {
+			return Permissions::interactive_manage_fresh();
+		};
+
 		register_rest_route( 'bettershield/v1', '/recovery/readiness', array(
 			'methods' => \WP_REST_Server::CREATABLE,
 			// Turning the weekly email check off is the one direction that
@@ -90,6 +96,14 @@ final class RecoveryController {
 						);
 					}
 
+					// Handed over on screen only: it counts once the owner says
+					// they saved it.
+					RecoveryLink::mark_shown();
+
+					// The owner hears that a link was made, and from where,
+					// so one made from a session that wasn't theirs is seen.
+					RecoveryLink::notify_created_after_response();
+
 					// The overview travels back with it because generating
 					// moves recovery_link_exists. A screen left saying no
 					// link exists would invite the owner to generate a
@@ -98,11 +112,40 @@ final class RecoveryController {
 					return rest_ensure_response(
 						array(
 							'url'      => $url,
+							'link_id'  => RecoveryLink::fingerprint(),
 							'overview' => OverviewController::screen_payload(),
 						)
 					);
 				},
-				'permission_callback' => $interactive_manage,
+				'permission_callback' => $fresh,
+			)
+		);
+
+		register_rest_route(
+			'bettershield/v1',
+			'/recovery/saved',
+			array(
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'args'                => array(
+					// Which link: the one this screen showed may not be the
+					// one on record by now.
+					'link' => array(
+						'type'              => 'string',
+						'required'          => true,
+						'validate_callback' => 'rest_validate_request_arg',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+				'callback'            => static function ( \WP_REST_Request $request ) {
+					$saved = RecoveryLink::mark_saved( (string) $request->get_param( 'link' ) );
+
+					return is_wp_error( $saved ) ? $saved : rest_ensure_response( array( 'overview' => OverviewController::screen_payload() ) );
+				},
+				// Saying a link was kept adds a way back in and takes nothing
+				// away, so the password is not asked.
+				'permission_callback' => static function () {
+					return Permissions::interactive_manage_if( false );
+				},
 			)
 		);
 
@@ -136,7 +179,7 @@ final class RecoveryController {
 						)
 					);
 				},
-				'permission_callback' => $interactive_manage,
+				'permission_callback' => $fresh,
 			)
 		);
 

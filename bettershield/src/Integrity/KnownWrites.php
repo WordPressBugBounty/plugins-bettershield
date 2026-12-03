@@ -181,6 +181,25 @@ final class KnownWrites {
 	}
 
 	/**
+	 * Whether a change standing() explains is, byte for byte, what a known
+	 * plugin writes: its shipped copy of a drop-in, or its guard file. A
+	 * configuration file whose only changed lines are a known plugin's is
+	 * explained without this, since its other bytes are the owner's, so it is
+	 * never credited to that plugin by content.
+	 *
+	 * @param array<string, mixed> $target
+	 */
+	public static function matched( array $target, string $relative, string $change_type ): bool {
+		$context = (string) ( $target['context'] ?? '' );
+
+		if ( Unpublished::CONTEXT_CONFIG === $context || ! in_array( $change_type, array( 'added', 'modified' ), true ) ) {
+			return false;
+		}
+
+		return self::EXPLAINED === self::standing( $target, $relative, $change_type );
+	}
+
+	/**
 	 * Hold what a watched configuration file comes to without what known
 	 * plugins write in it, at the end of a pass, unless a change to it is
 	 * still open that nothing explains.

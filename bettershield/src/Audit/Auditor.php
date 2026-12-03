@@ -975,6 +975,11 @@ final class Auditor {
 			// name hidden, so the Recovery tab can say both.
 			'recovery_link_expires_on' => \BetterShield\Recovery\RecoveryLink::expires_on(),
 			'recovery_link_mailed_to'  => true === self::recovery_mail_result() ? \BetterShield\Recovery\RecoveryLink::mailed_to_masked() : '',
+			// A link the owner holds only from a screen counts once they say
+			// they saved it: whether that is still to ask, and whether it was.
+			'recovery_link_id'         => \BetterShield\Recovery\RecoveryLink::fingerprint(),
+			'recovery_link_saveable'   => \BetterShield\Recovery\RecoveryLink::saveable(),
+			'recovery_link_saved'      => \BetterShield\Recovery\RecoveryLink::saved(),
 			// Whether the owner said the recovery email arrived ('confirmed',
 			// 'pending', or '' with no usable link), and whether any way back
 			// in is confirmed: what the "No way back in" finding reads.
@@ -998,10 +1003,10 @@ final class Auditor {
 	 *
 	 * `Recovery\RecoveryLink::usable()` is the third reader, and it is the
 	 * reason the three states must stay three. Only a recorded failure means
-	 * nobody received a link; null means no send was ever attempted, which is
-	 * a link read on screen and the strongest way back there is. Collapse null
-	 * into false and the setting that takes a password away starts refusing
-	 * the sites best placed to arm it.
+	 * nobody received a link by email; null means no send was ever attempted,
+	 * and whether the owner kept a link read on screen is asked of them
+	 * separately ("I Saved It"). Collapse null into false and every link
+	 * issued before that question existed would stop counting.
 	 */
 	public static function recovery_mail_result(): ?bool {
 		$recorded = get_option( 'bettershield_recovery_mailed', null );

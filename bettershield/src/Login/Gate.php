@@ -469,7 +469,8 @@ final class Gate {
 	 *
 	 * Every guard that spares a person rather than the site is here rather
 	 * than in the callers, because a caller that forgets one is a caller that
-	 * locks out an office: safe mode stands the gate down, an address nothing
+	 * locks out an office: safe mode stands the gate down for the recovering
+	 * browser, an address nothing
 	 * vouched for is recorded and never locked, and an allowlisted address is
 	 * not even recorded.
 	 *
@@ -477,7 +478,14 @@ final class Gate {
 	 * @param array{threshold: int, window_minutes: int, lockout_minutes: int, action: string} $policy
 	 */
 	public static function note_failure( string $surface, array $resolved, array $policy, string $subject = '' ): ?int {
-		if ( SafeMode::is_active() || '' === $resolved['ip'] ) {
+		// The browser recovering in a pause spends its own allowance instead.
+		if ( SafeMode::stands_aside_here() ) {
+			SafeMode::spend_allowance();
+
+			return null;
+		}
+
+		if ( '' === $resolved['ip'] ) {
 			return null;
 		}
 
@@ -562,14 +570,15 @@ final class Gate {
 	/**
 	 * Whether this source is currently shut out of this surface.
 	 *
-	 * Safe mode answers no for every surface, unconditionally. Somebody
-	 * recovering a site reaches for these same forms, and a recovery that runs
-	 * into a lockout the recovery itself cannot clear is not a recovery.
+	 * Safe mode answers no for the browser that used the recovery link or a
+	 * code, while its allowance lasts. Somebody recovering a site reaches for
+	 * these same forms, and a recovery that runs into a lockout the recovery
+	 * itself cannot clear is not a recovery. Everyone else keeps the limits.
 	 *
 	 * @param array{ip: string, method: string, confident: bool} $resolved
 	 */
 	public static function closed( string $surface, array $resolved ): bool {
-		if ( SafeMode::is_active() || '' === $resolved['ip'] ) {
+		if ( SafeMode::stands_aside_here() || '' === $resolved['ip'] ) {
 			return false;
 		}
 

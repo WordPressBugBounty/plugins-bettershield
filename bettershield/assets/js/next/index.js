@@ -25,13 +25,19 @@ import { createRoot } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import { StoreProvider } from '../store';
 import { isNetwork, restRoot } from '../nav';
-import { rootURLMiddleware } from '../rest';
+import { queryRootFallback, rootURLMiddleware } from '../rest';
 import { backgroundSeed, SchemeContext, schemeAttribute, useSchemePreference } from '../ui/scheme';
 import { BRAND_SEEDS } from '../shared/seeds';
 import Shell from './shell/Shell';
 
 if ( isNetwork && restRoot ) {
 	apiFetch.use( rootURLMiddleware( restRoot ) );
+}
+
+// Added last, so it runs first: it decides where a request goes before the
+// root above builds its address.
+if ( 'string' === typeof window.bettershield?.restQueryRoot && window.bettershield.restQueryRoot ) {
+	apiFetch.use( queryRootFallback( window.bettershield.restQueryRoot ) );
 }
 
 export function Root() {

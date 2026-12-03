@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import { useResource } from '../../store';
 import { useAuditRun } from '../../shared/AuditAction';
 import Hero from './Hero';
+import AddonNote from './AddonNote';
 import StatusAlert from './StatusAlert';
 import ThisWeek from './ThisWeek';
 import FindingsCard from './FindingsCard';
@@ -107,6 +108,8 @@ export default function Overview() {
 				note={ storageNote }
 				setNote={ setStorageNote }
 			/>
+			{ /* An add-on's first task, such as its license key, where it has one. */ }
+			<AddonNote note={ ( window.bettershield || {} ).overviewNote } />
 			<Hero overview={ overview } running={ running } onUnknown={ showUnknown } heroRef={ hero } progress={ progress } />
 			<StatusAlert overview={ overview } onClosed={ () => hero.current && hero.current.focus() } />
 			<div className="bs-ds-ov-grid">

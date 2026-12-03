@@ -97,6 +97,20 @@ function methodPhrase( method ) {
 }
 
 /**
+ * Whether this visit came through a public proxy nobody has listed: it sent
+ * visitors' addresses, which are ignored until the proxy is named, so the
+ * lockout counts everyone behind it as its one address.
+ *
+ * @param {Object} resolution The request's resolution.
+ * @return {boolean} Whether it did.
+ */
+export function sharedProxy( resolution ) {
+	// Not where the host already restored each visitor's own address: there
+	// the connecting address is the visitor's, not a shared proxy's.
+	return Boolean( resolution.confident && resolution.ignored_headers && resolution.connecting && 'direct' === resolution.method && ! resolution.restored );
+}
+
+/**
  * The connection, in one line: where it came from, and what the edge or the
  * proxy in front of it said about it.
  *
@@ -144,6 +158,14 @@ function connectionLine( resolution ) {
 		);
 	}
 
+	if ( sharedProxy( resolution ) ) {
+		return sprintf(
+			/* translators: %s: the address the connection came from. */
+			__( 'Connecting through %s, a proxy that passes on visitor addresses this site doesn’t trust yet.', 'bettershield' ),
+			resolution.connecting
+		);
+	}
+
 	if ( resolution.connecting && 'direct' === resolution.method ) {
 		return sprintf(
 			/* translators: %s: the address the connection came from. */
@@ -173,6 +195,18 @@ function confidenceLine( resolution ) {
 	// The line above already says how the address arrives; only the outcome is left.
 	if ( throughCloudflareByHost( resolution ) ) {
 		return __( 'Lockouts are on. Each visitor is counted by their own address.', 'bettershield' );
+	}
+
+	/*
+	 * Through a public proxy nobody listed: the lockout runs, on the proxy's
+	 * one address. "Sees each visitor's real address" said the opposite of
+	 * what happens (#3037).
+	 */
+	if ( sharedProxy( resolution ) ) {
+		return __(
+			'Lockouts are on, but everyone who comes through this proxy shares its address, so one visitor’s wrong passwords lock all of them out, you included.',
+			'bettershield'
+		);
 	}
 
 	if ( resolution.confident ) {
@@ -283,6 +317,18 @@ function SeenAs( { resolution, settings, onRecheck } ) {
 		setCheck( { busy: true, before } );
 		Promise.resolve( onRecheck() ).finally( () => setCheck( { busy: false, before } ) );
 	};
+
+	/*
+	 * The proxy this visit came through, offered to be listed in one step,
+	 * then checked at once: the next request is itself the proof (#3037).
+	 * Only the connecting address, which the proxy can't make up; never one a
+	 * header named.
+	 */
+	const listed = Array.isArray( settings.trusted_proxies ) ? settings.trusted_proxies : [];
+	// Never the owner's own address, a Cloudflare one or shared address
+	// space: the server says which it may be.
+	const offerProxy = sharedProxy( resolution ) && resolution.offerable && ! listed.includes( resolution.connecting );
+	const addProxy = () => saveLoginProtection( { trusted_proxies: [ ...listed, resolution.connecting ] }, recheck );
 	let checkNote = '';
 
 	if ( check && ! check.busy ) {
@@ -334,6 +380,27 @@ function SeenAs( { resolution, settings, onRecheck } ) {
 				<p className="bs-ds-seenas__said" role="status">
 					{ checkNote }
 				</p>
+			) : null }
+
+			{ offerProxy ? (
+				<Alert
+					layout="default"
+					tone="info"
+					desc={ sprintf(
+						/* translators: %s: the address this visit came through. */
+						__( 'If %s is your CDN or your host’s proxy, add it so each visitor is counted by their own address.', 'bettershield' ),
+						resolution.connecting
+					) + ' ' + __( 'Add it only if you know it is: an address you add is trusted to name visitors.', 'bettershield' ) }
+					actions={
+						<Button type="primary" size="sm" isBusy={ saving } disabled={ saving } onClick={ addProxy }>
+							{ sprintf(
+								/* translators: %s: the proxy's address. */
+								__( 'Add %s as My Proxy', 'bettershield' ),
+								resolution.connecting
+							) }
+						</Button>
+					}
+				/>
 			) : null }
 
 			{ unconfirmed ? (

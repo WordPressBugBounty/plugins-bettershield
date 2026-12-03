@@ -17,15 +17,14 @@ import { useStore } from '../../store';
 import { capabilityDiff, describeValue, entryLine, manualGuidance, phaseNote, reviewLabel } from '../data/observed';
 import Alert from '../ui/Alert';
 import Button from '../ui/Button';
-import { Card, CardHead } from '../ui/Card';
-import Field from '../ui/Field';
+import Badge from '../ui/Badge';
+import { Card, CardHead, Tray } from '../ui/Card';
 import FixUndos from './FixUndos';
-import { useFocusAfter } from '../ui/focus';
-import Icon from '../ui/Icon';
+import { focusIfLost, useFocusAfter } from '../ui/focus';
 import { Saved } from '../ui/Setting';
 import Skeleton, { Bone } from '../ui/Skeleton';
 import Table, { Cell, Row } from '../ui/Table';
-import { linkedSetting } from '../ui/useFocusTarget';
+import ToggleRow from '../ui/ToggleRow';
 
 const TITLE_ID = 'bs-ds-observed-title';
 const BODY_ID = 'bs-ds-observed-body';
@@ -377,12 +376,23 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 	const lastChange = useRef( null );
 
 	useFocusAfter( moreBusy, more, lastChange );
+
+	// Save goes once what it saved matches the switch, and the keyboard with
+	// it: it is handed to the switch instead of the page.
+	const capture = useRef( null );
+	const savedFocus = useRef( false );
+
+	useEffect( () => {
+		// Once the save has let go of the switch, which it holds while it runs.
+		if ( savedFocus.current && ! busy && data && data.enabled === enabled ) {
+			savedFocus.current = false;
+			focusIfLost( capture.current && capture.current.querySelector( 'input' ) );
+		}
+	}, [ data, enabled, busy ] );
 	// An older page that could not be read, said beside the button that asks
 	// for it again. On the first read's line, its Try again re-read the first
 	// page instead and dropped the pages already loaded.
 	const [ moreError, setMoreError ] = useState( '' );
-	// Open already when a link asked for it, so what it points at is shown.
-	const [ open, setOpen ] = useState( () => FIX_UNDOS === linkedSetting() );
 	const loadMore = () => {
 		setMoreBusy( true );
 		setMoreError( '' );
@@ -456,6 +466,8 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 			enabled,
 			() => {
 				// Saved now, so there is nothing left to save while the card reads again.
+				// Save leaves with that, so the keyboard goes back to the switch.
+				savedFocus.current = true;
 				setData( ( current ) => ( { ...current, enabled } ) );
 				retry( ( n ) => n + 1 );
 			},
@@ -471,29 +483,17 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 	};
 
 	return (
-		<Card className="bs-ds-observed" aria-labelledby={ TITLE_ID } data-bs-focus={ FIX_UNDOS }>
-			<CardHead icon="history" title={ __( 'Undo important setting changes', 'bettershield' ) } id={ TITLE_ID } auto>
-				<Button
-					ref={ toggleRef }
-					type="ghost"
-					size="sm"
-					iconOnly
-					// Its own name, the card's title as what it opens (#2471):
-					// named by the title alone, it read as a second heading.
-					aria-label={ __( 'Show details', 'bettershield' ) }
-					aria-describedby={ TITLE_ID }
-					aria-expanded={ open }
-					aria-controls={ open ? BODY_ID : undefined }
-					onClick={ () => setOpen( ( was ) => ! was ) }
-				>
-					<Icon name={ open ? 'chevron-up' : 'chevron-down' } size={ 14 } tone="3" />
-				</Button>
-			</CardHead>
-			{ open ? (
+		<Tray className="bs-ds-observed-tray" icon="info" wrap note={ __( 'Saved values can include admin email addresses and are kept after the log entry ends.', 'bettershield' ) }>
+			<Card className="bs-ds-observed" aria-labelledby={ TITLE_ID } data-bs-focus={ FIX_UNDOS }>
+				{ /* Always open, beside the log: whether old values are being
+				     saved is said in the head, and the title takes the keyboard
+				     when a link asks for this card. */ }
+				<CardHead icon="history" title={ __( 'Undo important setting changes', 'bettershield' ) } id={ TITLE_ID } headingRef={ toggleRef }>
+					{ data ? <Badge tone={ data.enabled ? 'brand' : 'neutral' }>{ data.enabled ? __( 'On', 'bettershield' ) : __( 'Off', 'bettershield' ) }</Badge> : null }
+				</CardHead>
 				<div className="bs-ds-observed__body" id={ BODY_ID }>
 					<p className="bs-ds-observed__intro">
-						{ __( 'Saves the old value when key settings, roles, plugins or admin accounts change, so you can put them back. Nothing changes automatically.', 'bettershield' ) }{ ' ' }
-						{ __( 'Saved values can include admin email addresses and are kept after the log entry ends.', 'bettershield' ) }
+						{ __( 'Saves the old value when key settings, roles, plugins or admin accounts change, so you can put them back. Nothing changes automatically.', 'bettershield' ) }
 					</p>
 					{ error ? (
 						<div className="bs-ds-observed__part" role="alert">
@@ -516,13 +516,12 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 					) : null }
 					{ data ? (
 						<>
-							<div className="bs-ds-observed__part bs-ds-observed__capture">
-								<Field
-									kind="check"
+							<div className="bs-ds-observed__part bs-ds-observed__capture" ref={ capture }>
+								<ToggleRow
 									label={ __( 'Save old values so I can undo changes', 'bettershield' ) }
 									checked={ enabled }
 									disabled={ !! busy || ! data.available || ( ! enabled && data.used >= 1000 ) }
-									onChange={ setEnabled }
+									onChange={ () => setEnabled( ( was ) => ! was ) }
 								/>
 								{ ! data.available ? <p>{ __( 'Available once BetterShield finishes updating its database. Reload this page in a minute.', 'bettershield' ) }</p> : null }
 								<p className="bs-ds-observed__meta">
@@ -536,15 +535,13 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 										( 1000 ).toLocaleString()
 									) }
 								</p>
+								{ /* Save is offered once the switch has moved. */ }
 								<div className="bs-ds-observed__save">
-									<Button
-										type="secondary"
-										size="sm"
-										disabled={ !! busy || ! data.available || enabled === data.enabled }
-										onClick={ saveCapture }
-									>
-										{ __( 'Save', 'bettershield' ) }
-									</Button>
+									{ enabled !== data.enabled ? (
+										<Button type="secondary" size="sm" disabled={ !! busy || ! data.available } onClick={ saveCapture }>
+											{ __( 'Save', 'bettershield' ) }
+										</Button>
+									) : null }
 									<Saved forKey="observed-capture" />
 								</div>
 								{ captureError ? <Alert layout="default" tone="error" live="alert" desc={ captureError } /> : null }
@@ -631,18 +628,25 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 						</>
 					) : null }
 				</div>
-			) : null }
-		</Card>
+			</Card>
+		</Tray>
 	);
 }
 
-/** The card's shape while the log it sits over is read: closed, one header. */
+/** The card's shape while the log is read: its head and two lines. */
 export function ObservedChangesBone() {
 	return (
 		<div className="bs-ds-card">
 			<div className="bs-ds-card__head">
 				<span className="bs-ds-bone bs-ds-bone--tile" />
-				<Bone kind="title" w="19em" />
+				<Bone kind="title" w="12em" />
+			</div>
+			<div className="bs-ds-observed__body">
+				<div className="bs-ds-observed__part bs-ds-observed__capture">
+					<Bone w="95%" />
+					<Bone w="70%" />
+					<Bone w="85%" />
+				</div>
 			</div>
 		</div>
 	);

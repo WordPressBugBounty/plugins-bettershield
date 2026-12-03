@@ -89,7 +89,7 @@ final class Probes {
 	public static function armed(): bool {
 		$settings = Protection::instance()->settings();
 
-		if ( ! $settings['enabled'] || SafeMode::is_active() || ! Gate::surfaced() ) {
+		if ( ! $settings['enabled'] || SafeMode::stands_aside_here() || ! Gate::surfaced() ) {
 			return false;
 		}
 

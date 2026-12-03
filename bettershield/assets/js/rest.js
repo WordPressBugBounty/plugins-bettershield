@@ -53,6 +53,46 @@ export function rootURLMiddleware( root ) {
 }
 
 /**
+ * A fallback for a host that answers `/wp-json/` with its own page before
+ * WordPress runs: a request that comes back as something other than JSON is
+ * asked again at the root every host routes (`…/?rest_route=/`), and every
+ * request after it goes there first. Every screen otherwise said only that
+ * it could not be loaded (#3175).
+ *
+ * @param {string} queryRoot The `?rest_route=` root, from the server.
+ * @return {Function} An apiFetch middleware.
+ */
+export function queryRootFallback( queryRoot ) {
+	const viaQuery = rootURLMiddleware( queryRoot );
+	// Already sent the way every host routes: nothing to fall back to.
+	let routed = 'undefined' !== typeof window && 'string' === typeof window.wpApiSettings?.root && window.wpApiSettings.root.includes( 'rest_route=' );
+
+	return ( options, next ) => {
+		// A read only: a write that answered with a notice may already have
+		// run, and must not be sent twice.
+		const method = String( options.method || 'GET' ).toUpperCase();
+
+		if ( 'string' !== typeof options.path || options.url || 'GET' !== method ) {
+			return next( options );
+		}
+
+		if ( routed ) {
+			return viaQuery( options, next );
+		}
+
+		return next( options ).catch( ( error ) => {
+			if ( ! error || 'invalid_json' !== error.code ) {
+				throw error;
+			}
+
+			routed = true;
+
+			return viaQuery( options, next );
+		} );
+	};
+}
+
+/**
  * The activity filters as the routes take them. The unfiltered value of each
  * is absent, so an untouched screen asks for a bare listing.
  *

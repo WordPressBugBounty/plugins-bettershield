@@ -65,10 +65,12 @@ final class NetworkRecoveryController {
 					 * Issuing one silently retires the link somebody may be
 					 * holding, and the link it hands back pauses every
 					 * protection on every site of the network for an hour. A
-					 * stored credential must not be able to mint that.
+					 * stored credential must not be able to mint that, and
+					 * neither may a session alone: the password or a passkey
+					 * is asked every time (Sudo::fresh()).
 					 */
 					'permission_callback' => static function () {
-						return Permissions::network_manage();
+						return Permissions::network_manage_fresh();
 					},
 				),
 			)
@@ -152,6 +154,8 @@ final class NetworkRecoveryController {
 				array( 'status' => 503 )
 			);
 		}
+
+		RecoveryLink::notify_created_after_response( true );
 
 		return rest_ensure_response(
 			array(

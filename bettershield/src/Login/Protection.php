@@ -167,6 +167,22 @@ final class Protection {
 	private bool $refused = false;
 
 	/**
+	 * Whether this try's account was already asked about its network pace,
+	 * before its password was checked, so the late pass doesn't ask again.
+	 */
+	private bool $paced = false;
+
+	/**
+	 * Whether a wrong application password was already counted in this
+	 * request. Recording one can ask who the current user is, which runs the
+	 * same failed check again.
+	 */
+	private string $app_failure_counted = '';
+
+	/** Whether a wrong application password is being recorded right now. */
+	private bool $recording_app_failure = false;
+
+	/**
 	 * Requested links waiting for this request's answer to go out first.
 	 *
 	 * @var array<int, array{0: \WP_User, 1: string, 2: int}>
@@ -1187,6 +1203,7 @@ final class Protection {
 		// password uncounted, so the attempt limit never fired (#3009).
 		add_action( 'wp_login_failed', array( $this, 'record_failure' ), PHP_INT_MIN, 2 );
 		add_action( 'wp_login', array( $this, 'record_success' ), 10, 2 );
+		AccountPace::register();
 
 		// A place reserved before the password check is given back when the
 		// outcome is known: a failure once it is recorded, a sign-in once the
@@ -1259,7 +1276,9 @@ final class Protection {
 
 		$settings = $this->settings();
 
-		if ( ! $settings['enabled'] || SafeMode::is_active() ) {
+		// A pause spares only the browser that used the recovery link or a
+		// code, while its allowance lasts; everyone else meets the limits.
+		if ( ! $settings['enabled'] || SafeMode::stands_aside_here() ) {
 			return $user;
 		}
 
@@ -1366,7 +1385,55 @@ final class Protection {
 			);
 		}
 
+		/*
+		 * On a network, an account that has drawn too many wrong passwords
+		 * across every site gets one try a minute, whichever site and address
+		 * it is tried from, unless the try comes from where its owner signs
+		 * in. The refusal counts toward this address's own lockout, like the
+		 * wrong password it stands in for.
+		 */
+		if ( $settings['attempt_limit'] && AccountPace::applies() && $this->pace_refuses( $user, $username, $password, $resolved ) ) {
+			return new \WP_Error(
+				'bettershield_account_slowed',
+				__( 'Too many wrong passwords for this account across this network. Wait a minute and try again.', 'bettershield' )
+			);
+		}
+
 		return $user;
+	}
+
+	/**
+	 * Whether a slowed account turns this try away. Asked once a try: where
+	 * core found the account, before the password is hashed, so a refused
+	 * try costs no password check; and for a name nobody holds, on the late
+	 * pass, so the answer is the same and names no account. A try with no
+	 * password guesses nothing and takes no place, and a sign-in another
+	 * path has already accepted (an application password, a passkey) was
+	 * never a password guess.
+	 *
+	 * @param mixed                              $user     The chain's answer so far.
+	 * @param mixed                              $username What was typed.
+	 * @param mixed                              $password What was typed.
+	 * @param array{ip: string, confident: bool} $resolved The request's address.
+	 */
+	private function pace_refuses( $user, $username, $password, array $resolved ): bool {
+		if ( 'wp_authenticate_user' === current_filter() ) {
+			if ( ! $user instanceof \WP_User ) {
+				return false;
+			}
+
+			$this->paced = true;
+
+			return ! AccountPace::known( $user, $resolved ) && AccountPace::slowed( $user->user_login );
+		}
+
+		if ( 'authenticate' !== current_filter() || $this->paced || $user instanceof \WP_User || '' === (string) $password ) {
+			return false;
+		}
+
+		$typed = '' !== (string) $username ? (string) $username : $this->typed_login;
+
+		return '' !== $typed && AccountPace::slowed( $typed );
 	}
 
 	/**
@@ -1468,6 +1535,10 @@ final class Protection {
 	public function give_back_on_success( $user ) {
 		if ( $user instanceof \WP_User ) {
 			$this->give_back_reservation();
+
+			if ( AccountPace::applies() ) {
+				AccountPace::give_back( $user );
+			}
 		}
 
 		return $user;
@@ -1510,7 +1581,7 @@ final class Protection {
 	public function is_refused_source(): bool {
 		$settings = $this->settings();
 
-		if ( ! $settings['enabled'] || SafeMode::is_active() ) {
+		if ( ! $settings['enabled'] || SafeMode::stands_aside_here() ) {
 			return false;
 		}
 
@@ -1544,7 +1615,7 @@ final class Protection {
 	public function blocks_name( \WP_User $user, bool $everywhere = false ): bool {
 		$settings = $this->settings();
 
-		if ( ! $settings['enabled'] || SafeMode::is_active() || ( is_multisite() && is_super_admin( $user->ID ) ) ) {
+		if ( ! $settings['enabled'] || SafeMode::stands_aside_here() || ( is_multisite() && is_super_admin( $user->ID ) ) ) {
 			return false;
 		}
 
@@ -1686,8 +1757,37 @@ final class Protection {
 			return;
 		}
 
-		$login = $user instanceof \WP_User ? $user->user_login : '';
-		$this->record_failure( $login, new \WP_Error( 'application_password_failed' ) );
+		/*
+		 * One credential, one count. Recording the failure can ask who the
+		 * current user is, which runs core's check and announces this same
+		 * miss again, during the recording or later in the request. So a
+		 * miss announced while one is being recorded is skipped, and so is
+		 * the same Basic credential announced again in this request. A
+		 * different credential is a different try, and counts.
+		 */
+		if ( $this->recording_app_failure ) {
+			return;
+		}
+
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput -- hashed to compare within this request, never stored.
+		$credential = isset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] ) && '' !== (string) $_SERVER['PHP_AUTH_PW']
+			? hash( 'sha256', (string) $_SERVER['PHP_AUTH_USER'] . "\0" . (string) $_SERVER['PHP_AUTH_PW'] )
+			: '';
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput
+
+		if ( '' !== $credential && $credential === $this->app_failure_counted ) {
+			return;
+		}
+
+		$this->app_failure_counted   = $credential;
+		$this->recording_app_failure = true;
+
+		try {
+			$login = $user instanceof \WP_User ? $user->user_login : '';
+			$this->record_failure( $login, new \WP_Error( 'application_password_failed' ) );
+		} finally {
+			$this->recording_app_failure = false;
+		}
 	}
 
 	/**
@@ -1704,7 +1804,11 @@ final class Protection {
 	 * Test seam: a new request, as far as the refusal memory is concerned.
 	 */
 	public function reset_request_state(): void {
-		$this->refused      = false;
+		$this->refused             = false;
+		$this->paced               = false;
+		$this->app_failure_counted = '';
+		$this->recording_app_failure = false;
+		AccountPace::reset_request_state();
 		$this->typed_login  = '';
 		$this->reserved     = '';
 		$this->queued_links = array();
@@ -1720,6 +1824,8 @@ final class Protection {
 	 */
 	public function note_typed_login( $user, $username = '' ) {
 		$this->typed_login = is_string( $username ) ? $username : '';
+		// A new try: its pace is asked afresh.
+		$this->paced = false;
 
 		return $user;
 	}
@@ -1798,8 +1904,8 @@ final class Protection {
 
 		// The puzzle decides from this same count, so it is kept while either
 		// is on: with the limit off and the puzzle on, nothing was counted and
-		// the puzzle never appeared. Only the pause waits for the limit.
-		if ( ! $settings['enabled'] || ( ! $settings['attempt_limit'] && ! $settings['proof_of_work'] ) || SafeMode::is_active() ) {
+		// the puzzle never appeared.
+		if ( ! $settings['enabled'] || ( ! $settings['attempt_limit'] && ! $settings['proof_of_work'] ) ) {
 			return;
 		}
 
@@ -1818,6 +1924,14 @@ final class Protection {
 			return;
 		}
 
+		// The browser recovering in a pause spends its own small allowance
+		// rather than its address's count.
+		if ( SafeMode::stands_aside_here() ) {
+			SafeMode::spend_allowance();
+
+			return;
+		}
+
 		$resolved = ClientIp::resolve( $settings['trusted_proxies'], $settings['cloudflare'] );
 
 		if ( '' === $resolved['ip'] || $this->allowlisted( $resolved['ip'], $settings ) ) {
@@ -1825,6 +1939,16 @@ final class Protection {
 		}
 
 		$hmac = ClientIp::lockout_hmac( $resolved );
+
+		// Counted against the account across a network as well, whatever the
+		// address: changing site or connection doesn't start it again. A try
+		// the account's pace turned away is counted against the address only:
+		// its password was never checked.
+		$slowed = $error instanceof \WP_Error && 'bettershield_account_slowed' === $error->get_error_code();
+
+		if ( $settings['attempt_limit'] && ! $slowed && AccountPace::applies() ) {
+			AccountPace::note_failure( '' !== $username ? $username : self::credential_login( $error ) );
+		}
 
 		Gate::record( self::SURFACE, $resolved, self::loggable_identifier( $username ) );
 
@@ -2195,7 +2319,7 @@ final class Protection {
 	public function offer_unlock_link( $message ) {
 		$settings = $this->settings();
 
-		if ( ! $settings['enabled'] || ! $settings['attempt_limit'] || SafeMode::is_active() ) {
+		if ( ! $settings['enabled'] || ! $settings['attempt_limit'] || SafeMode::stands_aside_here() ) {
 			return $message;
 		}
 
@@ -2573,7 +2697,7 @@ final class Protection {
 		wp_die(
 			'<h1>' . esc_html__( 'Unlocked', 'bettershield' ) . '</h1><p>' .
 			esc_html__( 'The lockout is cleared. You can sign in now.', 'bettershield' ) .
-			'</p><p><a href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Go to sign-in', 'bettershield' ) . '</a></p>',
+			'</p><p><a href="' . esc_url( \BetterShield\Recovery\SafeMode::fresh_sign_in_url() ) . '">' . esc_html__( 'Go to sign-in', 'bettershield' ) . '</a></p>',
 			esc_html__( 'Unlocked', 'bettershield' ),
 			array( 'response' => 200 )
 		);
@@ -3161,7 +3285,7 @@ final class Protection {
 	 * request and written nowhere — nothing here records an address, and
 	 * nothing here may start to.
 	 *
-	 * @return array{method: string, confident: bool, ignored_headers: bool, named_proxy: bool, named_proxy_no_visitor: bool, connecting: string, claimed: ?string, restored: bool, seen_as: string}
+	 * @return array{method: string, confident: bool, ignored_headers: bool, named_proxy: bool, named_proxy_no_visitor: bool, connecting: string, claimed: ?string, restored: bool, offerable: bool, seen_as: string}
 	 */
 	public function resolution_report(): array {
 		$settings = $this->settings();
@@ -3199,6 +3323,9 @@ final class Protection {
 			'connecting'      => $connecting,
 			'claimed'         => $claimed,
 			'restored'        => $restored,
+			// Whether the connecting address may be offered as the owner's
+			// proxy: never their own, a Cloudflare one or shared space.
+			'offerable'       => '' !== $connecting && ClientIp::offerable_proxy( $connecting, (string) $claimed, $forwarded ),
 			// The address lockouts and the lists act on. Behind a named proxy
 			// it is not the connecting one, and the card printed the proxy's
 			// as though the visitor came directly. Shown to the person it

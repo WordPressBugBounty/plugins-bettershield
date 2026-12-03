@@ -1218,6 +1218,12 @@ final class Query {
 		$severities = array( 'info', 'low', 'medium', 'high', 'critical' );
 		$context    = null !== $row->context ? json_decode( (string) $row->context, true ) : null;
 
+		// Whose access a role change moved, named only for a reader who may
+		// list users (#3164).
+		if ( 'role_capabilities_changed' === (string) $row->event_type && is_array( $context ) ) {
+			$context = RoleImpact::for_reader( $context );
+		}
+
 		$shaped = array(
 			'id'          => (int) $row->id,
 			// Stored UTC without a zone marker; say so explicitly rather

@@ -181,6 +181,48 @@ final class Manager {
 				$this->enforce_item( $item );
 			}
 		}
+
+		// Credited to another plugin, username privacy still answers on the
+		// sign-in and lost-password forms, which that plugin's switch leaves
+		// alone. Asked on wp-login.php, and when any form signs someone in
+		// (a shop's account page among them), never on other requests (#3178).
+		if ( ! $this->is_active( 'user_enumeration' ) ) {
+			add_action( 'login_init', array( $this, 'arm_sign_in_privacy_if_credited' ), 0 );
+			add_action( 'wp_authenticate', array( $this, 'arm_sign_in_privacy_if_credited' ), 0, 0 );
+		}
+	}
+
+	/**
+	 * Where another plugin is credited with username privacy, keep the part
+	 * of it that plugin doesn't do: the sign-in form and the lost-password
+	 * form give one answer whether or not an account exists. Patchstack's
+	 * switch, for one, stops author archives, the users sitemap and the REST
+	 * users list, while the sign-in form went on naming which usernames are
+	 * real under a card that said username privacy was on (#3178).
+	 */
+	public function arm_sign_in_privacy_if_credited(): void {
+		if ( $this->is_active( 'user_enumeration' ) || \BetterShield\Recovery\SafeMode::is_active() || '' === \BetterShield\Onboarding\Coexistence::applied_elsewhere( 'user_enumeration' ) ) {
+			return;
+		}
+
+		foreach ( self::sign_in_privacy_routes() as $route ) {
+			add_filter( $route[0], array( $this, $route[1] ), $route[2], $route[3] );
+		}
+	}
+
+	/**
+	 * The routes of username privacy that answer on the sign-in and
+	 * lost-password forms.
+	 *
+	 * @return array<int, array{0: string, 1: string, 2: int, 3: int}>
+	 */
+	private static function sign_in_privacy_routes(): array {
+		return array_values(
+			array_filter(
+				self::enforcement_routes()['user_enumeration'],
+				static fn( array $route ): bool => in_array( $route[0], array( 'authenticate', 'shake_error_codes', 'lostpassword_errors', 'lost_password' ), true )
+			)
+		);
 	}
 
 	/**
@@ -192,6 +234,11 @@ final class Manager {
 			if ( $this->is_active( $item ) ) {
 				$this->unenforce_item( $item );
 			}
+		}
+
+		// And the sign-in part of username privacy kept for a plugin credited with it.
+		foreach ( self::sign_in_privacy_routes() as $route ) {
+			remove_filter( $route[0], array( $this, $route[1] ), $route[2] );
 		}
 	}
 
@@ -1045,12 +1092,18 @@ final class Manager {
 		\BetterShield\Onboarding\SafeFixes::switched_off( $item );
 
 		// Nor is what the XML-RPC probe saw while this plugin was the one
-		// refusing it. The probe asks again now, in the background, rather
-		// than at its daily run: a host that refuses xmlrpc.php itself still
-		// does, and until it is asked the site reads as serving it. Its own
-		// argument, so core does not take it for the recurring event.
+		// refusing it. A host's own refusal stands, though: this plugin's
+		// refusal carries its header and is never recorded as the host's, so
+		// one recorded is the host's and still holds. Dropped, the credit was
+		// lost for good on a site whose cached pages never start WP-Cron
+		// (#3173). Nothing is asked in this request, which makes no outbound
+		// call; the background run asks again, with its own argument so core
+		// does not take it for the recurring event.
 		if ( 'xmlrpc' === $item ) {
-			delete_option( \BetterShield\Audit\XmlRpc::OPTION );
+			if ( ! \BetterShield\Audit\XmlRpc::blocked() ) {
+				delete_option( \BetterShield\Audit\XmlRpc::OPTION );
+			}
+
 			wp_schedule_single_event( time(), \BetterShield\Audit\XmlRpc::TASK, array( time() ) );
 		}
 

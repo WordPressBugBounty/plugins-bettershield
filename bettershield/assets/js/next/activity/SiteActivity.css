@@ -1,8 +1,55 @@
 /**
- * Activity › Site activity: the log's card (its intro, the tab row's search
- * and Filters, the notes and the results line over the table), a row per
- * entry under a held day row, the foot, the filter panel and the stand-ins.
+ * Activity › Site activity: the four facts, then the log's card in its tray
+ * (the search and Filters, the applied filters, the category tabs, the notes,
+ * the table under held day rows, and its foot) with a 336 rail beside it for
+ * the previous values and who made entries, where the content is wide enough
+ * for both, and under it where not; the filter panel and the stand-ins.
  */
+
+/* ---- the grid: the log, and the rail beside it ---- */
+
+.bs-ds-log-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 336px;
+	align-items: start;
+	gap: var(--bs-ds-space-md);
+}
+
+.bs-ds-log-grid__col {
+	display: flex;
+	flex-direction: column;
+	gap: var(--bs-ds-space-md);
+	min-width: 0;
+}
+
+/* A tray's note here takes the strip's width: none of them has an action
+   at the end for the spacer to push away. */
+.bs-ds-log-grid .bs-ds-tray__foot > .bs-ds-spacer {
+	display: none;
+}
+
+/*
+ * The rail goes beside the log only where an entry still reads beside it:
+ * with the content under 1100 wide (a window of about 1560) the Event
+ * column, next to the fixed Severity, Category and When ones, was left too
+ * narrow for a title. Until then the rail's two cards sit under the log,
+ * side by side where they fit.
+ */
+@container bs-ds-content (max-width: 1099px) {
+
+	.bs-ds-log-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@container bs-ds-content (min-width: 900px) and (max-width: 1099px) {
+
+	.bs-ds-log-grid__rail {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: start;
+	}
+}
 
 /* The title and its export share the head; on a phone the export wraps. */
 @container bs-ds-content (max-width: 600px) {
@@ -11,6 +58,15 @@
 		flex-wrap: wrap;
 		height: auto;
 	}
+
+	/* The search takes its own line, so its placeholder isn't cut off. */
+	.bs-ds-log__toolbar {
+		flex-wrap: wrap;
+	}
+
+	.bs-ds-log__search {
+		flex-basis: 100%;
+	}
 }
 
 /* Asked on arriving from an alert: inside the card's edges, under its intro. */
@@ -18,25 +74,24 @@
 	padding: 0 var(--bs-ds-space-md) var(--bs-ds-space-md);
 }
 
-.bs-ds-app .bs-ds-log__intro {
-	max-width: 80ch;
-	margin: calc(var(--bs-ds-space-xs) * -1) 0 0;
-	padding: 0 var(--bs-ds-space-md) var(--bs-ds-space-md);
-	font-size: var(--bs-ds-size-xsmall);
-	line-height: 1.4;
-	letter-spacing: -0.02em;
-	color: var(--bs-ds-color-text-secondary);
-}
+/* ---- the search and Filters, across the card under its head ---- */
 
-/* ---- the tab row's search and Filters ---- */
-
-/* Input/Search (2:4168), as the Findings report's search is drawn. */
-.bs-ds-log__search {
+.bs-ds-log__toolbar {
 	display: flex;
-	flex: none;
 	align-items: center;
 	gap: var(--bs-ds-space-xs);
-	width: 240px;
+	padding: var(--bs-ds-space-sm) var(--bs-ds-space-md);
+	border-top: 1px solid var(--bs-ds-color-border-primary);
+}
+
+/* Input/Search (2:4168), as the Findings report's search is drawn: here it
+   takes the toolbar's width, Filters at its end. */
+.bs-ds-log__search {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: var(--bs-ds-space-xs);
+	min-width: 0;
 	height: 32px;
 	padding: 0 var(--bs-ds-space-xs);
 	border: 1px solid var(--bs-ds-color-border-control);
@@ -85,23 +140,54 @@
 	line-height: 1;
 }
 
-/*
- * On a phone the search takes the controls' first line and the rest go under
- * it, Filters at that line's end: its panel hangs left from the button's
- * right edge, and from the line's start it would hang off the screen.
- */
-@container bs-ds-content (max-width: 600px) {
+/* ---- what the log is narrowed to, over the tabs ---- */
 
-	.bs-ds-log__search {
-		flex: 1 1 100%;
-		order: -1;
-		width: auto;
-		min-width: 0;
-	}
+.bs-ds-log__applied {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--bs-ds-space-xs);
+	padding: 0 var(--bs-ds-space-md) var(--bs-ds-space-sm);
+}
 
-	.bs-ds-log__filtersmenu {
-		margin-inline-start: auto;
-	}
+.bs-ds-log__chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--bs-ds-space-xxs);
+	min-height: 26px;
+	padding: 0 0 0 var(--bs-ds-space-xs);
+	border: 1px solid var(--bs-ds-color-border-primary);
+	border-radius: 6px;
+	background: var(--bs-ds-color-surface-primary);
+	font-size: var(--bs-ds-size-xsmall);
+	line-height: 1.2;
+	letter-spacing: -0.02em;
+	color: var(--bs-ds-color-text-primary);
+}
+
+.bs-ds-app .bs-ds-log__chipx {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+
+	/* The mark is small; what takes the press is a 24 square around it. */
+	width: 24px;
+	height: 24px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	cursor: pointer;
+}
+
+.bs-ds-app .bs-ds-log__chipx:hover {
+	background: var(--bs-ds-color-surface-tertiary);
+}
+
+.bs-ds-app .bs-ds-log__chipx:focus-visible {
+	outline: 2px solid var(--bs-ds-color-border-brand);
+	outline-offset: 1px;
 }
 
 /* ---- the filter panel ---- */
@@ -221,13 +307,15 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.bs-ds-log__results {
+/* The foot: how many entries, and the older ones, under the table's rule. */
+.bs-ds-log__foot {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--bs-ds-space-xxs) var(--bs-ds-space-sm);
-	min-height: 44px;
-	padding: var(--bs-ds-space-xs) var(--bs-ds-space-ml);
+	gap: var(--bs-ds-space-sm);
+	min-height: 60px;
+	padding: var(--bs-ds-space-md);
+	border-top: 1px solid var(--bs-ds-color-border-primary);
 }
 
 .bs-ds-log__label {
@@ -286,7 +374,16 @@
 
 .bs-ds-log__date {
 	font-weight: 500;
-	color: var(--bs-ds-color-text-primary);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--bs-ds-color-text-secondary);
+}
+
+/* The calendar before the date, and the date beside it. */
+.bs-ds-log__day > .bs-ds-tbl__whole--group .bs-ds-tbl__wholetext {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--bs-ds-space-xs);
 }
 
 /*
@@ -323,22 +420,13 @@
 	color: var(--bs-ds-color-text-warning);
 }
 
-/* A row under the foot's own rule, and none at the card's bottom edge. */
-.bs-ds-log .bs-ds-tbl__whole--foot {
-	border-top: 0;
-}
-
 .bs-ds-log__day:last-child > :last-child {
 	border-bottom: 0;
 }
 
-/*
- * An entry's cells hang from its first line rather than its middle: the
- * category and the time sit level with what happened, however many lines
- * the entry runs to.
- */
+/* An entry's severity, category and time sit in the middle of its row. */
 .bs-ds-log .bs-ds-event {
-	align-items: start;
+	align-items: center;
 }
 
 .bs-ds-event__what {
@@ -374,15 +462,15 @@
 }
 
 /*
- * Who did it, and what to, on one line under what happened. A separator
- * between the facts on it, drawn rather than typed, so a missing one never
- * leaves a dangling dot.
+ * Who did it, and what to, under what happened, and what can be done from
+ * the row on its own line under that. A separator between the facts, drawn
+ * rather than typed, so a missing one never leaves a dangling dot.
  */
 .bs-ds-event__meta {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: var(--bs-ds-space-xxs) var(--bs-ds-space-xs);
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--bs-ds-space-xxs);
 	min-width: 0;
 	font-size: var(--bs-ds-size-xsmall);
 	line-height: 1.4;
@@ -390,22 +478,52 @@
 	color: var(--bs-ds-color-text-secondary);
 }
 
-.bs-ds-event__meta > * + *::before {
+/* The facts wrap rather than cut short: a setting's old and new values, a
+   long plugin name and "via WP-CLI" are the point of the line. The dot goes
+   after a fact, so a line never starts with one. */
+.bs-ds-event__facts {
+	display: block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.bs-ds-event__facts > :not(:last-child)::after,
+.bs-ds-event__acts > :not(:last-child)::after {
 	content: "·";
-	padding-inline-end: var(--bs-ds-space-xs);
+	padding-inline: var(--bs-ds-space-xs);
 	color: var(--bs-ds-color-text-tertiary);
 }
 
-/* On a phone the facts wrap, and a dot drawn before each one started the
-   next line with "·" (#2570): there the gap alone sets them apart. */
+/* What can be done from the row: the person's and the network's entries, a
+   review, an incident. Always there, on a line of their own. */
+.bs-ds-event__acts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	row-gap: var(--bs-ds-space-xxs);
+}
+
+.bs-ds-event__acts:empty {
+	display: none;
+}
+
+/* On a phone a dot drawn between the facts started the next line with "·" (#2570):
+   there the gap alone sets them apart. */
 @container bs-ds-content (max-width: 600px) {
 
-	.bs-ds-event__meta {
+	.bs-ds-event__facts {
+		display: flex;
+		flex-wrap: wrap;
 		column-gap: var(--bs-ds-space-sm);
 	}
 
-	.bs-ds-event__meta > * + *::before {
+	.bs-ds-event__facts > :not(:last-child)::after,
+	.bs-ds-event__acts > :not(:last-child)::after {
 		content: none;
+	}
+
+	.bs-ds-event__acts {
+		column-gap: var(--bs-ds-space-sm);
 	}
 }
 
@@ -441,44 +559,35 @@
 }
 
 /*
- * What can be done from the row, on one line under the facts. The pivots
- * narrow the log, so they sit together and look alike; Review change opens
- * something, so it is set apart at the line's end. The first pivot's own
- * inset is taken back so the line starts under the facts.
+ * What can be done from the row, at the end of its facts line: links in the
+ * line's own type, a step darker than the facts, set apart by the same dot.
  */
-.bs-ds-event__actions {
-	display: flex;
-	flex-wrap: wrap;
+.bs-ds-app .bs-ds-event__acts > .components-button {
+	display: inline-flex;
 	align-items: center;
-	gap: 0 var(--bs-ds-space-xs);
-	min-width: 0;
-	margin-inline-start: calc(var(--bs-ds-space-xs) * -1);
+	height: auto;
+	/* A target a finger can hit: two links stacked on a phone sat 17 px apart. */
+	min-height: 24px;
+	padding: 0;
+	font-size: var(--bs-ds-size-xsmall);
+	font-weight: 500;
+	line-height: 1.4;
+	color: var(--bs-ds-color-text-primary);
 }
 
-.bs-ds-app .components-button.bs-ds-event__review {
-	margin-inline-start: auto;
-}
-
-/*
- * The two pivots are always drawn, as quiet links: hidden until hover, they
- * still held their line, and a row with a person read as 36 px of blank
- * space under its facts (#2570).
- */
-
-.bs-ds-log .bs-ds-event__area,
-.bs-ds-log .bs-ds-event__when {
-	padding-top: var(--bs-ds-space-2);
+.bs-ds-event__nosev {
+	color: var(--bs-ds-color-text-tertiary);
 }
 
 /* A category named in words can be longer than its column: it wraps inside
    the column rather than running into the time beside it. */
-.bs-ds-log .bs-ds-event__area .bs-ds-badge {
-	max-width: 100%;
-	/* With the leading a wrapped line needs, and padding trimmed by as much,
-	   so a one-line badge stays the 20 tall pill it was. */
-	padding-block: var(--bs-ds-space-2);
-	line-height: 1.3;
-	white-space: normal;
+.bs-ds-event__category {
+	min-width: 0;
+	font-size: var(--bs-ds-size-xsmall);
+	line-height: 1.4;
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+	color: var(--bs-ds-color-text-secondary);
 }
 
 .bs-ds-log .bs-ds-event__when {
@@ -501,15 +610,87 @@
 	box-shadow: inset 2px 0 0 var(--bs-ds-color-border-brand);
 }
 
+/* Whose access a role change moved (#3164), under its row. */
+.bs-ds-impact {
+	display: flex;
+	flex-direction: column;
+	gap: var(--bs-ds-space-sm);
+	padding-top: var(--bs-ds-space-sm);
+	font-size: var(--bs-ds-size-small);
+}
+
+.bs-ds-impact__title {
+	margin: 0 0 var(--bs-ds-space-xxs);
+	font-weight: 500;
+	color: var(--bs-ds-color-text-primary);
+}
+
+.bs-ds-impact__list {
+	margin: 0;
+	color: var(--bs-ds-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
 .bs-ds-log__emptytitle {
 	font-weight: 500;
 	color: var(--bs-ds-color-text-primary);
 }
 
-.bs-ds-log__footnote {
-	flex: 1 1 24em;
-	max-width: 96ch;
+/* ---- who made entries, in the rail ---- */
+
+.bs-ds-app .bs-ds-who__list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.bs-ds-app .bs-ds-who__list > li {
+	margin: 0;
+	border-top: 1px solid var(--bs-ds-color-border-primary);
+}
+
+.bs-ds-app .bs-ds-who__row {
+	display: flex;
+	align-items: center;
+	gap: var(--bs-ds-space-xs);
+	width: 100%;
+	min-height: 40px;
+	margin: 0;
+	padding: var(--bs-ds-space-sm) var(--bs-ds-space-md);
+	border: 0;
+	background: transparent;
+	text-align: start;
+	cursor: pointer;
+	font: inherit;
+}
+
+.bs-ds-app .bs-ds-who__row:hover,
+.bs-ds-app .bs-ds-who__row.is-selected {
+	background: var(--bs-ds-color-surface-tertiary);
+}
+
+.bs-ds-app .bs-ds-who__row:focus-visible {
+	outline: 2px solid var(--bs-ds-color-border-brand);
+	outline-offset: -2px;
+}
+
+.bs-ds-who__name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-size: var(--bs-ds-size-small);
 	line-height: 1.4;
+	letter-spacing: -0.02em;
+	color: var(--bs-ds-color-text-primary);
+}
+
+.bs-ds-who__count {
+	flex: none;
+	font-size: var(--bs-ds-size-xsmall);
+	line-height: 1.4;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	color: var(--bs-ds-color-text-secondary);
 }
 
 /* On a phone: the time and the category on the entry's first line, what
@@ -525,18 +706,26 @@
 
 	.bs-ds-log .bs-ds-event__when {
 		order: 1;
-		padding-top: 0;
 	}
 
 	.bs-ds-log .bs-ds-event__area {
 		order: 2;
 		justify-content: flex-end;
-		padding-top: 0;
 	}
 
 	.bs-ds-log .bs-ds-event__cell {
 		grid-column: 1 / -1;
 		order: 3;
+	}
+
+	/* The severity under what happened, where there is one. */
+	.bs-ds-log .bs-ds-event__sev {
+		grid-column: 1 / -1;
+		order: 4;
+	}
+
+	.bs-ds-log .bs-ds-event__sev:has(.bs-ds-event__nosev) {
+		display: none;
 	}
 
 	.bs-ds-event__under {
@@ -562,6 +751,7 @@
 }
 
 .bs-ds-log__bonefoot {
+	min-height: 60px;
 	border-bottom: 0;
 }
 
@@ -581,11 +771,20 @@
 
 .bs-ds-log__bonerow {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 168px 88px;
-	align-items: start;
+	grid-template-columns: minmax(0, 1fr) 96px 120px 96px;
+	align-items: center;
 	gap: var(--bs-ds-space-sm);
 	padding: var(--bs-ds-space-sm) var(--bs-ds-space-ml);
 	border-bottom: 1px solid var(--bs-ds-color-border-primary);
+}
+
+.bs-ds-log__bonewho {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--bs-ds-space-sm);
+	padding: var(--bs-ds-space-sm) var(--bs-ds-space-md);
+	border-top: 1px solid var(--bs-ds-color-border-primary);
 }
 
 .bs-ds-log__bonetext {

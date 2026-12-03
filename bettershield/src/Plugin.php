@@ -615,6 +615,13 @@ final class Plugin {
 		$runner->register_task( 'bettershield_incidents_refresh', 'hourly', array( Incidents\Engine::class, 'tick' ), false );
 		$runner->register_task( Events\Unusual::TASK, 'hourly', array( Events\Unusual::class, 'check_signins' ), false );
 		$runner->register_task( 'bettershield_incidents_prune', 'daily', array( Incidents\Repository::class, 'prune' ) );
+
+		/*
+		 * Whether this host hands /wp-json/ to WordPress, asked of the site
+		 * itself. A request out: never inside a page view.
+		 */
+		Support\Routing::register();
+		$runner->register_task( Support\Routing::TASK, 'daily', array( Support\Routing::class, 'run' ), false );
 		$runner->register_task(
 			'bettershield_prune_events',
 			'daily',

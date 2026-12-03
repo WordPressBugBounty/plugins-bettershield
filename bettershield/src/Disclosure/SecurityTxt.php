@@ -331,8 +331,43 @@ final class SecurityTxt {
 			array( 'object_type' => 'disclosure' )
 		);
 
-		// The reader's shape, so every caller sees the same one.
-		return $this->settings();
+		// The reader's shape, so every caller sees the same one, and where the
+		// file was just published, whether visitors can reach it at all.
+		$settings = $this->settings();
+		$reach    = $next['enabled'] ? $this->reach_note() : '';
+
+		return '' === $reach ? $settings : $settings + array( 'reach_note' => $reach );
+	}
+
+	/**
+	 * Whether the file just published reaches visitors, asked of the site
+	 * with no cookie: an empty string where it does, or where the request
+	 * could not be made. Served on parse_request, it never answers where the
+	 * host replies to the path itself, and the save said nothing (#3175).
+	 */
+	public function reach_note(): string {
+		$url      = home_url( '/' . self::PATH );
+		$response = \BetterShield\Support\Http::same_site_at(
+			$url,
+			array(
+				'redirection' => 2,
+				'sslverify'   => (bool) apply_filters( 'https_local_ssl_verify', false ),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return '';
+		}
+
+		if ( 200 === (int) wp_remote_retrieve_response_code( $response ) && false !== stripos( (string) wp_remote_retrieve_body( $response ), 'Contact:' ) ) {
+			return '';
+		}
+
+		return sprintf(
+			/* translators: %s: the security.txt address. */
+			__( 'Saved, but %s doesn’t reach WordPress on this host, so visitors get the host’s own page. Ask your host to send that address to WordPress.', 'bettershield' ),
+			$url
+		);
 	}
 
 	/**

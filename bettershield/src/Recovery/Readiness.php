@@ -120,11 +120,25 @@ final class Readiness {
 
 	/**
 	 * Whether the recovery link works: `available`, or `missing`,
-	 * `expired` or `refused` (the mailer turned it away). What the report
-	 * and the preflight call a link, for screens that mention one.
+	 * `expired`, `refused` (the mailer turned it away and the owner has not
+	 * said they saved the link shown) or `unsaved` (shown once on screen and
+	 * not yet said to be saved). What the report and the preflight call a
+	 * link, for screens that mention one.
 	 */
 	public static function link_state(): string {
-		return ! RecoveryLink::link_exists() ? 'missing' : ( RecoveryLink::expired() ? 'expired' : ( false === Auditor::recovery_mail_result() ? 'refused' : 'available' ) );
+		if ( ! RecoveryLink::link_exists() ) {
+			return 'missing';
+		}
+
+		if ( RecoveryLink::expired() ) {
+			return 'expired';
+		}
+
+		if ( RecoveryLink::usable() ) {
+			return 'available';
+		}
+
+		return false === Auditor::recovery_mail_result() ? 'refused' : 'unsaved';
 	}
 
 	/** Read-only report; no sends, credential consumption or unbounded scans. */
@@ -168,6 +182,9 @@ final class Readiness {
 			'overdue' => $overdue,
 			'link' => $link,
 			'link_expires_at' => null !== RecoveryLink::expires_at() ? gmdate( 'c', RecoveryLink::expires_at() ) : null,
+			// Which link, and whether "I Saved It" is what it waits for.
+			'link_id' => RecoveryLink::fingerprint(),
+			'link_saveable' => RecoveryLink::saveable(),
 			'link_mail' => Auditor::recovery_mail_result(),
 			'offline_codes' => $codes,
 			'offline_codes_issued' => OfflineCodes::ever_issued(),

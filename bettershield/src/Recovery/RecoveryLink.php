@@ -59,6 +59,18 @@ final class RecoveryLink {
 	private const MAILED_TO_OPTION = 'bettershield_recovery_mailed_to';
 
 	/**
+	 * Which link was put on a screen, by its fingerprint(), as the
+	 * dashboard's Generate does. A link shown once is not one the owner kept
+	 * until they say so: it counts as a way back in only once the owner
+	 * presses "I Saved It", recorded in SAVED_OPTION against the same
+	 * fingerprint. A link whose email was refused is held to the same rule,
+	 * and one nobody was ever shown has nothing to save. Links issued before
+	 * this record existed carry neither, and count as they did.
+	 */
+	private const SHOWN_OPTION = 'bettershield_recovery_shown';
+	private const SAVED_OPTION = 'bettershield_recovery_saved';
+
+	/**
 	 * How long a link stays good for.
 	 *
 	 * A break-glass credential that never expires is one an owner emailed
@@ -214,16 +226,12 @@ final class RecoveryLink {
 	 * stored hash is not a way back in on its own. Only the hash is kept here,
 	 * so the link is a way back only while the owner is holding the token and
 	 * it still opens the door. This adds the two ways that stops being true:
-	 * the link has passed its life, or the mail carrying it was refused for
-	 * sending, in which case nobody ever received it and nothing here can
-	 * produce it again.
+	 * the link has passed its life, or the owner holds it only from a screen
+	 * — its email was refused, or the dashboard showed it once — and has not
+	 * said they saved it. Showing a link is not proof anybody kept it.
 	 *
-	 * A link with no delivery record is a link that was read on screen — the
-	 * dashboard hands one back rather than mailing it, and so does the page a
-	 * spent link lands on — which is the most reliable way back there is. Only
-	 * a recorded failure counts against a link, which is why that record is
-	 * kept as three states rather than two, and why generating a link clears
-	 * it.
+	 * A link with no delivery record and no on-screen record was issued
+	 * before either was kept, and counts as it always did.
 	 *
 	 * Anything deciding whether this site can afford to take a password away
 	 * wants this. Anything reporting what is on record — the posture payload,
@@ -232,7 +240,102 @@ final class RecoveryLink {
 	 * retire the one they hold.
 	 */
 	public static function usable(): bool {
-		return self::link_exists() && ! self::expired() && false !== Auditor::recovery_mail_result();
+		if ( ! self::link_exists() || self::expired() ) {
+			return false;
+		}
+
+		return self::saved() || ( false !== Auditor::recovery_mail_result() && ! self::shown_only() );
+	}
+
+	/**
+	 * Which link is on record, for a screen to say which one it means: a
+	 * hash of the stored hash, so it names the link and opens nothing. Not
+	 * the issue time, which two links made in one second share. '' with no
+	 * link.
+	 */
+	public static function fingerprint(): string {
+		return self::link_exists() ? substr( hash( 'sha256', 'recovery-link|' . (string) get_option( self::HASH_OPTION, '' ) ), 0, 32 ) : '';
+	}
+
+	/**
+	 * Whether the owner holds the link on record only from a screen: it was
+	 * shown, and no email of it was accepted. A link whose email was refused
+	 * and that no screen showed is held by nobody.
+	 */
+	public static function shown_only(): bool {
+		if ( ! self::link_exists() ) {
+			return false;
+		}
+
+		return true !== Auditor::recovery_mail_result() && self::fingerprint() === (string) get_option( self::SHOWN_OPTION, '' );
+	}
+
+	/**
+	 * Whether the owner said they saved the link on record.
+	 */
+	public static function saved(): bool {
+		return self::link_exists() && self::fingerprint() === (string) get_option( self::SAVED_OPTION, '' );
+	}
+
+	/**
+	 * Whether "I Saved It" is the one thing between this link and counting:
+	 * a live link held only from a screen, not yet said to be saved.
+	 */
+	public static function saveable(): bool {
+		return self::link_exists() && ! self::expired() && self::shown_only() && ! self::saved();
+	}
+
+	/**
+	 * Record that the link on record was put on a screen. Called wherever one
+	 * is shown: the dashboard, the setup, the page a used link opens, and the
+	 * server's terminal.
+	 */
+	public static function mark_shown(): void {
+		update_option( self::SHOWN_OPTION, self::fingerprint(), false );
+	}
+
+	/**
+	 * The owner says they saved the link shown on screen, so it counts as
+	 * their way back in. The email's failure stays on record and on screen.
+	 *
+	 * @param string $link Which link they saved, by its fingerprint(). A link
+	 *                     made since, in another window, is not the one they
+	 *                     hold.
+	 * @return true|\WP_Error
+	 */
+	public static function mark_saved( string $link ) {
+		if ( ! self::link_exists() || self::expired() || ! self::shown_only() ) {
+			return new \WP_Error(
+				'bettershield_no_link_to_save',
+				__( 'There is no link shown on screen to save. Generate a new one under Protection › Recovery.', 'bettershield' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		if ( ! hash_equals( self::fingerprint(), $link ) ) {
+			return new \WP_Error(
+				'bettershield_other_link',
+				__( 'A newer link was made since, so the one you saved no longer works. Reload the page, then save the newer link or generate another.', 'bettershield' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		if ( ! self::saved() ) {
+			update_option( self::SAVED_OPTION, self::fingerprint(), false );
+
+			Writer::instance()->record(
+				'recovery_link_saved',
+				Writer::SEVERITY_INFO,
+				array(
+					'object_type' => 'recovery_link',
+					'context'     => array( 'mail_failed' => false === Auditor::recovery_mail_result() ),
+				)
+			);
+
+			Auditor::run();
+		}
+
+		return true;
 	}
 
 	/**
@@ -365,7 +468,7 @@ final class RecoveryLink {
 	}
 
 	public static function pauses_line(): string {
-		return __( 'When you use it, BetterShield’s protections pause for one hour so you can sign in normally. No settings change.', 'bettershield' );
+		return __( 'When you use it, BetterShield’s protections pause for one hour so you can sign in from that browser. No settings change.', 'bettershield' );
 	}
 
 	public static function works_once_line(): string {
@@ -386,6 +489,25 @@ final class RecoveryLink {
 		return is_multisite()
 			? __( 'This does not pause sign-in checks for network administrators. They use the network’s recovery link.', 'bettershield' )
 			: '';
+	}
+
+	/**
+	 * Whom the pause is for, said on the pages a link or a code opens: the
+	 * sign-in checks stand aside for the browser that used it and nobody
+	 * else (SafeMode::stands_aside_here()).
+	 */
+	public static function this_browser_line(): string {
+		return __( 'Sign in from this browser: the sign-in checks stand aside for it alone, with a few tries. Everyone else still meets them.', 'bettershield' );
+	}
+
+	/**
+	 * The same for a browser the pause is not for: the link or code was used
+	 * in another one, so this one still meets every sign-in check, and it is
+	 * told what would get it in instead (#3161).
+	 */
+	private static function other_browser_line(): string {
+		return __( 'It was used in another browser, so the sign-in checks stay on here.', 'bettershield' ) . ' ' .
+			__( 'Sign in from that browser, or open your new recovery link or another recovery code in this one.', 'bettershield' );
 	}
 
 	/**
@@ -419,12 +541,7 @@ final class RecoveryLink {
 	 * read or sent. Empty when neither can be told.
 	 */
 	public static function used_from(): string {
-		$resolved = \BetterShield\Support\ClientIp::resolve( \BetterShield\Login\Protection::trusted_proxies(), \BetterShield\Login\Protection::cloudflare() );
-		$address  = \BetterShield\Support\Ip::address_label( \BetterShield\Support\Ip::truncated_binary( (string) ( $resolved['ip'] ?? '' ) ) );
-
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- reduced to a browser and system name below; never stored.
-		$agent  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
-		$device = '' !== $agent ? \BetterShield\Login\Sessions::device_label( sanitize_text_field( $agent ) ) : '';
+		list( $address, $device ) = self::origin();
 
 		if ( null !== $address && '' !== $device ) {
 			/* translators: 1: internet address with its last part hidden, e.g. 203.0.113.x, 2: browser and system, e.g. "Chrome on macOS". */
@@ -442,6 +559,106 @@ final class RecoveryLink {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Where this request came from: the address with its last part hidden,
+	 * or null, and the browser and system, or ''. Nothing more precise is
+	 * read, and neither is stored.
+	 *
+	 * @return array{0: ?string, 1: string}
+	 */
+	private static function origin(): array {
+		$resolved = \BetterShield\Support\ClientIp::resolve( \BetterShield\Login\Protection::trusted_proxies(), \BetterShield\Login\Protection::cloudflare() );
+		$address  = \BetterShield\Support\Ip::address_label( \BetterShield\Support\Ip::truncated_binary( (string) ( $resolved['ip'] ?? '' ) ) );
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- reduced to a browser and system name below; never stored.
+		$agent  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$device = '' !== $agent ? \BetterShield\Login\Sessions::device_label( sanitize_text_field( $agent ) ) : '';
+
+		return array( $address, $device );
+	}
+
+	/**
+	 * notify_created(), once the answer holding the new link has gone out:
+	 * the person who created it reads it on screen without waiting on a mail
+	 * server.
+	 */
+	public static function notify_created_after_response( bool $network = false ): void {
+		add_action(
+			'shutdown',
+			static function () use ( $network ): void {
+				self::finish_response();
+				self::notify_created( $network );
+			},
+			1000
+		);
+	}
+
+	/**
+	 * Tell the owner a new link was created from a dashboard. The link
+	 * itself is not in it: it was shown once to whoever created it, and the
+	 * owner needs to know that happened, by whom and from where, more than
+	 * they need a second copy. Sent to the address the links go to, the
+	 * network's for the network's link.
+	 *
+	 * @return bool Whether the mail was accepted for sending.
+	 */
+	public static function notify_created( bool $network = false ): bool {
+		$user  = wp_get_current_user();
+		$login = $user->exists() ? (string) $user->user_login : '';
+
+		list( $address, $device ) = self::origin();
+
+		if ( null !== $address && '' !== $device ) {
+			/* translators: 1: internet address with its last part hidden, e.g. 203.0.113.x, 2: browser and system, e.g. "Chrome on macOS". */
+			$from = sprintf( __( 'It was created from %1$s, in %2$s.', 'bettershield' ), $address, $device );
+		} elseif ( null !== $address ) {
+			/* translators: %s: internet address with its last part hidden, e.g. 203.0.113.x. */
+			$from = sprintf( __( 'It was created from %s.', 'bettershield' ), $address );
+		} elseif ( '' !== $device ) {
+			/* translators: %s: browser and system, e.g. "Chrome on macOS". */
+			$from = sprintf( __( 'It was created in %s.', 'bettershield' ), $device );
+		} else {
+			$from = '';
+		}
+
+		/* translators: %s: the username of the account that created the link. */
+		$by = '' !== $login ? sprintf( __( 'The account %s created it.', 'bettershield' ), $login ) : '';
+
+		if ( $network ) {
+			$net   = get_network();
+			$name  = $net ? wp_specialchars_decode( (string) $net->site_name, ENT_QUOTES ) : '';
+			$named = '' !== $name ? $name : self::address( network_home_url() );
+
+			return RecoveryMail::send(
+				(string) get_network_option( null, 'admin_email', '' ),
+				sprintf(
+					/* translators: %s: the network's name, or its address where it has none. */
+					__( '[%s] A new recovery link was created for the BetterShield network', 'bettershield' ),
+					$named
+				),
+				/* translators: %s: the network's name, or its address. */
+				sprintf( __( 'A new recovery link was created for the %s network.', 'bettershield' ), $named ),
+				trim( $by . ' ' . $from ),
+				network_admin_url( 'admin.php?page=' . \BetterShield\Admin\Sections::NETWORK_ROOT ),
+				array( __( 'The network’s link you had before no longer works. The new one was shown once on screen and is not in this email.', 'bettershield' ) ),
+				__( 'If this wasn’t you, sign in to the network dashboard, make a new link and change your password.', 'bettershield' ),
+				__( 'Open Network Admin', 'bettershield' )
+			);
+		}
+
+		return RecoveryMail::send(
+			(string) get_option( 'admin_email' ),
+			\BetterShield\Alerts\Mailer::subject( __( 'A new recovery link was created for BetterShield', 'bettershield' ) ),
+			/* translators: %s: the site's address without its scheme. */
+			sprintf( __( 'A new recovery link was created for %s.', 'bettershield' ), self::address( home_url() ) ),
+			trim( $by . ' ' . $from ),
+			admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ),
+			array( __( 'The link you had before no longer works. The new one was shown once on screen and is not in this email.', 'bettershield' ) ),
+			__( 'If this wasn’t you, sign in, create a new link in BetterShield › Protection › Recovery and change your password.', 'bettershield' ),
+			__( 'Open Recovery', 'bettershield' )
+		);
 	}
 
 	/**
@@ -507,6 +724,8 @@ final class RecoveryLink {
 		// delivery.
 		delete_option( self::MAILED_OPTION );
 		delete_option( self::MAILED_TO_OPTION );
+		delete_option( self::SHOWN_OPTION );
+		delete_option( self::SAVED_OPTION );
 
 		// Generating a link silently retires the previous one, which is the
 		// owner's only way back in without credentials. Neither the token nor
@@ -1604,6 +1823,8 @@ final class RecoveryLink {
 			$whose .= ' ' . self::network_admins_line();
 		}
 
+		$whose .= ' ' . self::this_browser_line();
+
 		$page = '<h1>' . esc_html__( 'Pause protection and get back in?', 'bettershield' ) . '</h1><p>' .
 			esc_html( $whose ) .
 			'</p><p>' .
@@ -1675,6 +1896,8 @@ final class RecoveryLink {
 			$paused .= ' ' . self::network_admins_line();
 		}
 
+		$paused .= ' ' . ( SafeMode::holds_mark( $network ) ? self::this_browser_line() : self::other_browser_line() );
+
 		$page = '<h1>' . esc_html__( 'Protection is paused', 'bettershield' ) . '</h1><p>' . esc_html( $paused ) . '</p>';
 
 		/*
@@ -1683,6 +1906,10 @@ final class RecoveryLink {
 		 * that it arrived.
 		 */
 		if ( null !== $replacement ) {
+			if ( ! $network ) {
+				self::mark_shown();
+			}
+
 			$page .= '<h2>' . esc_html__( 'Save your next recovery link', 'bettershield' ) . '</h2><p>' .
 				esc_html(
 					$network
@@ -1726,7 +1953,7 @@ final class RecoveryLink {
 			) . '</p>';
 		}
 
-		$page .= '<p><a href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Go to sign-in', 'bettershield' ) . '</a></p>';
+		$page .= '<p><a href="' . esc_url( \BetterShield\Recovery\SafeMode::fresh_sign_in_url() ) . '">' . esc_html__( 'Go to sign-in', 'bettershield' ) . '</a></p>';
 
 		/*
 		 * Every part is escaped where it is built, and filtered on the way out

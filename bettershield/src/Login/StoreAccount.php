@@ -320,6 +320,7 @@ final class StoreAccount {
 			true
 		);
 		wp_set_script_translations( 'bettershield-profile', 'bettershield', BETTERSHIELD_PATH . '/languages' );
+		\BetterShield\Passkeys\ProfilePanel::print_build_url();
 
 		wp_enqueue_style(
 			'bettershield-profile',

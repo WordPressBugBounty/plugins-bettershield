@@ -87,7 +87,21 @@ final class McpController {
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
 				'permission_callback' => array( Permissions::class, 'manage' ),
-				'callback'            => static function (): \WP_REST_Response {
+				'args'                => array(
+					'recheck' => array(
+						'type'              => 'boolean',
+						'default'           => false,
+						'validate_callback' => 'rest_validate_request_arg',
+						'sanitize_callback' => 'rest_sanitize_boolean',
+					),
+				),
+				'callback'            => static function ( \WP_REST_Request $request ): \WP_REST_Response {
+					// The diagnostics say whether pretty addresses reach
+					// WordPress, so the answer is asked again once a day
+					// when somebody reads them, and now on Re-check: a host
+					// fixed since kept the old answer for a day.
+					\BetterShield\Support\Routing::fresh( (bool) $request->get_param( 'recheck' ) );
+
 					return rest_ensure_response( self::connection() );
 				},
 			)

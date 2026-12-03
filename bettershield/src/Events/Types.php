@@ -205,6 +205,7 @@ final class Types {
 			'quick_setup_skipped'     => __( 'Quick Setup skipped', 'bettershield' ),
 			'coexistence_choices_saved' => __( 'Choices saved for features another security plugin also has', 'bettershield' ),
 			'recovery_receipt_confirmed' => __( 'Recovery email confirmed as received', 'bettershield' ),
+			'recovery_link_saved'        => __( 'Recovery link marked as saved', 'bettershield' ),
 			'recovery_receipt_withdrawn' => __( 'Recovery email confirmation undone', 'bettershield' ),
 			// The identifiers are the ones the earlier reporting wrote, so its
 			// history and the current answer read as one record.
@@ -222,6 +223,7 @@ final class Types {
 			'password_policy_updated' => __( 'Password policy changed', 'bettershield' ),
 			'login_protection_updated' => __( 'Login protection changed', 'bettershield' ),
 			'login_lockout_started'   => __( 'Sign-in lockout started', 'bettershield' ),
+			'login_account_slowed'    => __( 'Sign-ins slowed for an account across the network', 'bettershield' ),
 			'surface_closed'          => __( 'Form blocked for a network after repeated failures', 'bettershield' ),
 			'comment_held'            => __( 'Comment held for moderation', 'bettershield' ),
 			'password_reset_throttled' => __( 'Password reset requests slowed', 'bettershield' ),
@@ -689,6 +691,7 @@ final class Types {
 			'quick_setup_skipped'     => Areas::PLUGIN,
 			'coexistence_choices_saved' => Areas::PLUGIN,
 			'recovery_receipt_confirmed' => Areas::ACCESS,
+			'recovery_link_saved'        => Areas::ACCESS,
 			'recovery_receipt_withdrawn' => Areas::ACCESS,
 			'usage_tracking_enabled'  => Areas::PLUGIN,
 			'usage_tracking_disabled' => Areas::PLUGIN,
@@ -743,6 +746,7 @@ final class Types {
 			'password_policy_updated' => Areas::ACCESS,
 			'login_protection_updated' => Areas::ACCESS,
 			'login_lockout_started'   => Areas::ACCESS,
+			'login_account_slowed'    => Areas::ACCESS,
 			'surface_closed'          => Areas::ACCESS,
 			'comment_held'            => Areas::ACCESS,
 			'password_reset_throttled' => Areas::ACCESS,

@@ -54,6 +54,11 @@ function glanceLabels() {
  * @param {string} expiresOn The date it stops working, in the site's format.
  */
 export function linkDetail( link, expiresOn ) {
+	// Kept but not yet said to be saved: the step is the button, not a new link.
+	if ( 'unsaved' === link ) {
+		return __( 'Confirm below that you saved it', 'bettershield' );
+	}
+
 	if ( 'available' !== link ) {
 		return __( 'Generate a new one below', 'bettershield' );
 	}
@@ -81,6 +86,7 @@ function RecoverySummary( { data } ) {
 		missing: __( 'Missing', 'bettershield' ),
 		expired: __( 'Expired', 'bettershield' ),
 		refused: __( 'Not delivered', 'bettershield' ),
+		unsaved: __( 'Not saved yet', 'bettershield' ),
 	};
 
 	let checked = __( 'Not checked yet', 'bettershield' );
@@ -101,7 +107,8 @@ function RecoverySummary( { data } ) {
 			icon: 'link',
 			label: labels.link,
 			value: linkWord[ link ] || linkWord.available,
-			detail: linkDetail( link, data.recovery_link_expires_on ),
+			// A saved link whose email failed still says the email failed.
+			detail: 'available' === link && false === data.recovery_link_mailed ? __( 'Saved · Email not delivered', 'bettershield' ) : linkDetail( link, data.recovery_link_expires_on ),
 			tone: 'available' === link ? 'good' : 'caution',
 		},
 		{
@@ -148,10 +155,13 @@ function RecoverySummary( { data } ) {
 	return <Stats label={ __( 'Recovery at a glance', 'bettershield' ) } tiles={ tiles } />;
 }
 
-export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailedTo = '' } ) {
-	const { generateRecovery, confirmRecoveryReceived, busy } = useStore();
+export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailedTo = '', linkId = '', saveable = false, saved = false } ) {
+	const { generateRecovery, confirmRecoveryReceived, confirmRecoverySaved, busy } = useStore();
 	const confirming = isWorking( busy, 'recovery-received' );
+	const saving = isWorking( busy, 'recovery-saved' );
 	const [ url, setUrl ] = useState( null );
+	// The link shown here, which the one on record may no longer be.
+	const [ shownId, setShownId ] = useState( '' );
 	const [ copyState, setCopyState ] = useState( 'idle' );
 	const generating = isWorking( busy, 'recovery' );
 	const copyRef = useRef( null );
@@ -169,6 +179,7 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 		generateRecovery( ( result ) => {
 			if ( result && result.url ) {
 				setUrl( result.url );
+				setShownId( result.link_id || '' );
 				setCopyState( 'idle' );
 			}
 		} );
@@ -182,9 +193,17 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 			() => setCopyState( 'failed' )
 		);
 
+	// Showing a link isn't proof it was kept, so a link held only from a
+	// screen counts once the owner says they saved it. The panel closes with
+	// it: the link is somewhere safe now, or should be.
+	const save = () =>
+		confirmRecoverySaved( url ? shownId : linkId, () => {
+			setUrl( null );
+		} );
+
 	// Whether the line saying where the link stands is one to act on.
 	const expired = exists && 'expired' === state;
-	const needsAction = ! exists || false === mailed || expired;
+	const needsAction = ! exists || ( false === mailed && ! saved ) || expired || saveable;
 
 	/*
 	 * Worded by what is on record about the link, not by how the plugin was
@@ -199,11 +218,27 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 	} else if ( expired ) {
 		// Refused past its date, so the calm line read as a way in that wasn't (#3059).
 		standing = __( 'The link has expired and no longer works. Generate a new one and store it now.', 'bettershield' );
-	} else if ( false === mailed ) {
+	} else if ( false === mailed && saved ) {
+		// Saved, so it counts; the failed email is still said (#3161).
 		standing = __(
-			'The link’s email could not be sent. Generate a new one and store it now. This cancels the old one.',
+			'The link’s email could not be sent. You said you saved the link shown on screen, so it counts as your way back in.',
 			'bettershield'
 		);
+	} else if ( false === mailed && ! saveable ) {
+		// Nobody was ever shown it, so there is nothing to have saved.
+		standing = __( 'The link’s email could not be sent. Generate a new one and store it now. This cancels the old one.', 'bettershield' );
+	} else if ( false === mailed ) {
+		standing = __(
+			'The link’s email could not be sent. If you saved the link shown on screen, confirm it here. If not, generate a new one and store it now.',
+			'bettershield'
+		);
+	} else if ( saveable ) {
+		standing = __(
+			'A link was shown once and not emailed. It counts as your way back in once you confirm you saved it.',
+			'bettershield'
+		);
+	} else if ( saved ) {
+		standing = __( 'A link exists. You saved it when it was shown. Generating a new one cancels it.', 'bettershield' );
 	} else if ( true === mailed && mailedTo ) {
 		standing = sprintf(
 			/* translators: %s: the address the link was emailed to, with its name part hidden, e.g. a•••@example.org. */
@@ -246,14 +281,19 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 				{
 					key: 'pauses',
 					label: __( 'What it pauses', 'bettershield' ),
-					lead: __( 'Everything on Login & Access that can stop someone signing in.', 'bettershield' ),
+					lead: __( 'Everything on Login & Access that can stop someone signing in, for the browser that used the link.', 'bettershield' ),
 					tags: [
 						__( 'Lockouts', 'bettershield' ),
 						__( 'The blocklist', 'bettershield' ),
 						__( 'A moved sign-in address', 'bettershield' ),
 						__( 'Session limits', 'bettershield' ),
 					],
-					body: <p>{ __( 'A sign-in lockout also ends on its own, and its email has an unlock link for just that lockout.', 'bettershield' ) }</p>,
+					body: (
+						<>
+							<p>{ __( 'Everyone else keeps the sign-in limits during the pause, and the browser that used the link gets a few tries.', 'bettershield' ) }</p>
+							<p>{ __( 'A sign-in lockout also ends on its own, and its email has an unlock link for just that lockout.', 'bettershield' ) }</p>
+						</>
+					),
 					note: {
 						tone: 'safe',
 						text: __( 'While paused, no settings change, so nothing here can lock you out for good.', 'bettershield' ),
@@ -279,7 +319,18 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 			     read as the same quiet line as the case that does not. */ }
 			{ ! url && needsAction ? (
 				<div className="bs-ds-wayback__state is-attention">
-					<Alert layout="default" tone="warning" desc={ standing } />
+					<Alert
+						layout="default"
+						tone="warning"
+						desc={ standing }
+						actions={
+							saveable ? (
+								<Button type="secondary" size="sm" isBusy={ saving } disabled={ saving } accessibleWhenDisabled={ saving } onClick={ save }>
+									{ __( 'I Saved It', 'bettershield' ) }
+								</Button>
+							) : null
+						}
+					/>
 				</div>
 			) : null }
 			{ ! url && ! needsAction ? <p className="bs-ds-wayback__state">{ standing }</p> : null }
@@ -316,6 +367,11 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 						     screen, in the place Generate stood. */ }
 						<Button ref={ copyRef } type="primary" size="sm" icon="copy" iconTone="onbrand" onClick={ copy }>
 							{ copyState === 'copied' ? __( 'Copied', 'bettershield' ) : __( 'Copy Link', 'bettershield' ) }
+						</Button>
+						{ /* A link shown once counts only once the owner says it
+						     was kept (#3161). */ }
+						<Button type="secondary" size="sm" icon="check" iconTone="2" isBusy={ saving } disabled={ saving } accessibleWhenDisabled={ saving } onClick={ save }>
+							{ __( 'I Saved It', 'bettershield' ) }
 						</Button>
 						<span className="bs-ds-wayback__said" role="status">
 							{ copyState === 'failed'
@@ -540,6 +596,7 @@ function WayBackIn( { data } ) {
 	const linkWords = {
 		available: __( 'Link ready', 'bettershield' ),
 		refused: __( 'Link not delivered', 'bettershield' ),
+		unsaved: __( 'Link not saved yet', 'bettershield' ),
 		expired: __( 'Link expired', 'bettershield' ),
 		missing: __( 'No link', 'bettershield' ),
 	};
@@ -574,6 +631,9 @@ function WayBackIn( { data } ) {
 				receipt={ data.recovery_receipt || '' }
 				state={ link }
 				mailedTo={ data.recovery_link_mailed_to || '' }
+				linkId={ data.recovery_link_id || '' }
+				saveable={ Boolean( data.recovery_link_saveable ) }
+				saved={ Boolean( data.recovery_link_saved ) }
 			/>
 			<RecoveryCodes remaining={ data.recovery_codes_left } issued={ Boolean( data.recovery_codes_issued ) } />
 		</SettingsCard>

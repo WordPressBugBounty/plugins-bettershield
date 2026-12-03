@@ -33,12 +33,17 @@ final class FirstRun {
 	public const OPTION = 'bettershield_first_run';
 
 	/**
-	 * Set at activation, consumed by the first admin page load. A transient
-	 * rather than an option because an unconsumed redirect must expire: an
-	 * owner who activates and never returns should not be redirected days
-	 * later from an unrelated screen.
+	 * Set at activation, consumed by the first admin page load. It must
+	 * expire: an owner who activates and never returns should not be
+	 * redirected days later from an unrelated screen.
+	 *
+	 * An option holding its own expiry time, not a transient. With a
+	 * persistent object cache a transient lives only in that cache, and a
+	 * plugin that flushes it on `activated_plugin`, in the same request as
+	 * this activation, took the redirect with it (#3162). A flush drops the
+	 * cached copy of an option; the row stays.
 	 */
-	private const REDIRECT_TRANSIENT = 'bettershield_first_run_redirect';
+	private const REDIRECT_OPTION = 'bettershield_first_run_redirect';
 
 	private const REDIRECT_TTL = 60;
 
@@ -89,7 +94,14 @@ final class FirstRun {
 			return;
 		}
 
-		set_transient( self::REDIRECT_TRANSIENT, 1, self::REDIRECT_TTL );
+		update_option( self::REDIRECT_OPTION, time() + self::REDIRECT_TTL, false );
+	}
+
+	/**
+	 * Whether the one-time redirect is owed and not yet past its minute.
+	 */
+	public static function redirect_owed(): bool {
+		return (int) get_option( self::REDIRECT_OPTION, 0 ) > time();
 	}
 
 	/**
@@ -180,20 +192,25 @@ final class FirstRun {
 	 * capability has nothing to land on.
 	 */
 	public function maybe_redirect(): void {
-		// Before the transient is read, so the requests that never redirect
+		// Before the redirect is read, so the requests that never redirect
 		// (admin-ajax.php above all, which a store's queue runner reaches
 		// about once a minute) do not pay for the lookup.
 		if ( wp_doing_ajax() || ( defined( 'WP_CLI' ) && WP_CLI ) || is_network_admin() ) {
 			return;
 		}
 
-		if ( ! get_transient( self::REDIRECT_TRANSIENT ) ) {
+		if ( ! self::redirect_owed() ) {
+			// One found expired is spent too.
+			if ( false !== get_option( self::REDIRECT_OPTION ) ) {
+				delete_option( self::REDIRECT_OPTION );
+			}
+
 			return;
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reading, not acting: core's own bulk-activation marker.
 		if ( isset( $_GET['activate-multi'] ) ) {
-			delete_transient( self::REDIRECT_TRANSIENT );
+			delete_option( self::REDIRECT_OPTION );
 
 			return;
 		}
@@ -202,7 +219,7 @@ final class FirstRun {
 			return;
 		}
 
-		delete_transient( self::REDIRECT_TRANSIENT );
+		delete_option( self::REDIRECT_OPTION );
 
 		wp_safe_redirect( QuickSetup::url() );
 		exit;

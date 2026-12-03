@@ -521,6 +521,93 @@ final class Menu {
 	}
 
 	/**
+	 * One note an add-on asks the Overview to show near its top, through
+	 * `bettershield_overview_note`: a title, one sentence and one button to
+	 * a screen of this site's admin. Null when nothing asks, or the answer
+	 * is not that shape. Never a finding: it moves no score and sends no
+	 * alert. An add-on's own first task, such as entering its license key,
+	 * sat behind a closed menu (Ultra #767).
+	 *
+	 * @return array{title: string, text: string, action: string, url: string}|null
+	 */
+	public static function overview_note(): ?array {
+		/**
+		 * The add-on's note for the top of the Overview.
+		 *
+		 * @param array{title?: string, text?: string, action?: string, url?: string}|null $note Null for none.
+		 */
+		$note = apply_filters( 'bettershield_overview_note', null );
+
+		if ( ! is_array( $note ) ) {
+			return null;
+		}
+
+		$title  = self::note_text( $note['title'] ?? '', 80 );
+		$text   = self::note_text( $note['text'] ?? '', 200 );
+		$action = self::note_text( $note['action'] ?? '', 40 );
+		$url    = is_string( $note['url'] ?? null ) ? $note['url'] : '';
+
+		// Only a screen of this site's own admin: a note is no way off it.
+		if ( '' === $title || '' === $action || ! self::inside_this_admin( $url ) ) {
+			return null;
+		}
+
+		return array(
+			'title'  => $title,
+			'text'   => $text,
+			'action' => $action,
+			'url'    => esc_url_raw( $url ),
+		);
+	}
+
+	/**
+	 * One line of a note as plain text: a string only, tags out, entities
+	 * read as the characters they name, and no longer than a card can hold.
+	 *
+	 * @param mixed $value What the add-on gave.
+	 */
+	private static function note_text( $value, int $max ): string {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$text = trim( html_entity_decode( wp_strip_all_tags( (string) $value ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+
+		return \BetterShield\Support\Text::clip( $text, $max );
+	}
+
+	/**
+	 * Whether an address opens a screen of this site's own admin: the same
+	 * scheme and host as admin_url(), and a path inside its folder once any
+	 * "." or ".." is read. A prefix check let `…/wp-admin/../?x` out of it.
+	 */
+	private static function inside_this_admin( string $url ): bool {
+		$admin = wp_parse_url( admin_url() );
+		$asked = wp_parse_url( $url );
+
+		if ( ! is_array( $admin ) || ! is_array( $asked ) || isset( $asked['user'] ) || isset( $asked['pass'] ) ) {
+			return false;
+		}
+
+		foreach ( array( 'scheme', 'host', 'port' ) as $part ) {
+			if ( ( $admin[ $part ] ?? null ) !== ( $asked[ $part ] ?? null ) ) {
+				return false;
+			}
+		}
+
+		$path = (string) ( $asked['path'] ?? '' );
+
+		if ( false !== strpos( rawurldecode( $path ), '..' ) || false !== strpos( $path, '//' ) ) {
+			return false;
+		}
+
+		$base = trailingslashit( (string) ( $admin['path'] ?? '/' ) );
+
+		// Never Network Admin from a site's note.
+		return 0 === strpos( trailingslashit( $path ), $base ) && 0 !== strpos( $path, $base . 'network/' );
+	}
+
+	/**
 	 * Put the app on the screen, whichever menu drew it.
 	 *
 	 * The per-site screens load the dashboard bundle and the network's load
@@ -534,6 +621,11 @@ final class Menu {
 	public static function enqueue_app( array $config, string $hook ): void {
 		$config['assetsUrl'] = plugins_url( 'assets/images/', BETTERSHIELD_FILE );
 		$config['version']   = BETTERSHIELD_VERSION;
+		// An add-on's one note for the top of the Overview, where it has one.
+		$config['overviewNote'] = self::overview_note();
+		// The REST root every host routes, for the app to fall back to where
+		// /wp-json/ answers with the host's page instead of WordPress (#3175).
+		$config['restQueryRoot'] = add_query_arg( 'rest_route', '/', trailingslashit( get_home_url( is_network_admin() ? (int) get_main_site_id() : null ) ) );
 		$config['siteName']  = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
 
 		// One dashboard for a site's screens and the network's alike: the

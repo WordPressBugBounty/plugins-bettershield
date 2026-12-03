@@ -101,8 +101,9 @@ final class NewLocation {
 		}
 
 		// Safe mode is for the owner who is already locked out and working to
-		// get back in. Mailing them about their own rescue is noise.
-		if ( SafeMode::is_active() ) {
+		// get back in. Mailing them about their own rescue is noise; anyone
+		// else signing in during the pause is still reported.
+		if ( SafeMode::holds_mark() ) {
 			return;
 		}
 

@@ -552,6 +552,48 @@ final class ClientIp {
 	}
 
 	/**
+	 * Shared address space (RFC 6598): a carrier's or a host's own network
+	 * between its customers and the internet. An address in it is shared by
+	 * whoever the carrier puts there, so listing one as a proxy vouches for
+	 * strangers.
+	 */
+	private const SHARED_RANGES = array( '100.64.0.0/10' );
+
+	/**
+	 * Whether the connecting address may be offered to the owner as their
+	 * proxy, to be listed with one press. Never where it is what the owner's
+	 * own connection looks like: the host already put the visitor's address
+	 * where PHP reads it, and a forwarding header names it too (listing it
+	 * would let anyone from that address name any visitor). Never one of
+	 * Cloudflare's, which its own switch covers. Never shared address space.
+	 *
+	 * @param string $remote    The connecting address.
+	 * @param string $cf_header The Cloudflare header, as sent.
+	 * @param string $xff_header The forwarding chain, as sent.
+	 */
+	public static function offerable_proxy( string $remote, string $cf_header, string $xff_header ): bool {
+		$remote = self::valid( $remote );
+
+		if ( null === $remote || self::in_ranges( $remote, self::CLOUDFLARE_RANGES ) || self::in_ranges( $remote, self::SHARED_RANGES ) ) {
+			return false;
+		}
+
+		if ( '' !== $cf_header && self::same_address( (string) self::valid( trim( $cf_header ) ), $remote ) ) {
+			return false;
+		}
+
+		foreach ( explode( ',', $xff_header ) as $entry ) {
+			$hop = self::hop( $entry );
+
+			if ( null !== $hop && self::same_address( $hop, $remote ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Whether an address sits inside any of the CIDR ranges. Bare addresses
 	 * count as single-address ranges.
 	 *

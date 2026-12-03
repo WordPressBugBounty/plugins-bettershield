@@ -30,6 +30,61 @@ export const versionPhrase = ( context ) =>
 		  )
 		: null;
 
+/**
+ * Whose access a role change moved, one line per permission worth naming,
+ * as it was recorded at the time (#3164).
+ *
+ * @param {Object} context The row's context.
+ * @return {Array<?string>} The lines.
+ */
+export function impactWords( context ) {
+	if ( 'not_recorded' === context.impact_state ) {
+		return [ __( 'Impact not recorded', 'bettershield' ) ];
+	}
+
+	const entries = Array.isArray( context.impact ) ? context.impact : [];
+	const lines = entries.map( ( entry ) => {
+		const counts = entry.counts || {};
+		const kept = [ 'another_role', 'direct', 'denied', 'role_denied', 'not_allowed', 'super_admin' ].reduce( ( sum, key ) => sum + ( Number( counts[ key ] ) || 0 ), 0 );
+		const parts = [
+			Number( counts.gained )
+				? sprintf(
+						/* translators: %s: number of accounts. */
+						_n( '%s account gained it', '%s accounts gained it', Number( counts.gained ), 'bettershield' ),
+						count( counts.gained )
+				  )
+				: null,
+			Number( counts.lost )
+				? sprintf(
+						/* translators: %s: number of accounts. */
+						_n( '%s account lost it', '%s accounts lost it', Number( counts.lost ), 'bettershield' ),
+						count( counts.lost )
+				  )
+				: null,
+			kept
+				? sprintf(
+						/* translators: %s: number of accounts. */
+						_n( '%s account unchanged', '%s accounts unchanged', kept, 'bettershield' ),
+						count( kept )
+				  )
+				: null,
+		].filter( Boolean );
+
+		return sprintf(
+			/* translators: 1: what the permission lets an account do, e.g. "change site settings", 2: who gained or lost it, e.g. "2 accounts gained it, 1 account unchanged". */
+			__( 'who can %1$s: %2$s', 'bettershield' ),
+			String( entry.label || entry.cap || '' ),
+			parts.length ? parts.join( ', ' ) : __( 'no accounts hold this role', 'bettershield' )
+		);
+	} );
+
+	if ( 'partial' === context.impact_state ) {
+		lines.push( __( 'Impact could not be fully determined', 'bettershield' ) );
+	}
+
+	return lines;
+}
+
 /** The name an application password was given, where it was given one. */
 const passwordName = ( context ) => [
 	context.name
@@ -231,6 +286,7 @@ const CONTEXT_PHRASES = {
 						list( context.activated ).join( ', ' )
 				  )
 				: null,
+			...impactWords( context ),
 		];
 	},
 	user_role_granted: ( context ) => [ context.role ? String( context.role ) : null ],
