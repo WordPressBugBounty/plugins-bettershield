@@ -39,7 +39,7 @@ export function scanProgress( progress ) {
 	const where = progress.label
 		? sprintf(
 				/* translators: 1: what is being checked, 2: how many are done, 3: how many there are. */
-				__( 'Checking %1$s — %2$d of %3$d', 'bettershield' ),
+				__( 'Checking %1$s: %2$d of %3$d', 'bettershield' ),
 				progress.label,
 				done,
 				progress.targets

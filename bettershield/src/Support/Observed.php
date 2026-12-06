@@ -15,6 +15,11 @@
  * and the checks fall back to the running process, which is the old behavior
  * and the best available.
  *
+ * What PHP is like is also read again as each audit starts (`refresh()`): an
+ * audit in a web request reads its own process, and one on the command line
+ * asks the site. Kept from the last dashboard visit alone, the answer stayed
+ * the old one after the host changed PHP, for good where nobody signs in.
+ *
  * @package BetterShield
  */
 
@@ -49,6 +54,27 @@ final class Observed {
 	private const READING = 2;
 
 	/**
+	 * How many pages in a row, over how long, have to tell visitors apart
+	 * before a worse answer is let go: enough that a site where only some
+	 * requests come through a proxy meets one of those first, short enough
+	 * that a day of using the dashboard settles it.
+	 */
+	private const CLEAN_PAGES = 5;
+	private const CLEAN_FOR   = 12 * HOUR_IN_SECONDS;
+
+	/** Carries the token that asks a page what PHP it is served with. */
+	private const ASK_HEADER = 'X-BetterShield-Runtime';
+
+	/**
+	 * What the site answered when this process asked it. Asked once: PHP is
+	 * the server's, so a walk over a network's sites needs one answer, and a
+	 * site that refuses requests to itself is not waited for at each of them.
+	 *
+	 * @var array{php: string, display: bool, debug: string|null}|null|false False before it is asked.
+	 */
+	private static $answered = false;
+
+	/**
 	 * Record what this request can see, if this request can see anything.
 	 *
 	 * Cheap and idempotent: one option read, and a write only when the answer
@@ -71,6 +97,19 @@ final class Observed {
 		 * reintroduce either cost by accident.
 		 */
 		if ( ! is_admin() || ! is_user_logged_in() ) {
+			return;
+		}
+
+		self::note_visit();
+	}
+
+	/**
+	 * Record this request as a visit: a person's own, which is the caller's
+	 * to have settled. A dashboard page is one, and so is the proxy Fix's
+	 * Check again, whose answer the finding has to share (#3187).
+	 */
+	public static function note_visit(): void {
+		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() ) {
 			return;
 		}
 
@@ -101,7 +140,30 @@ final class Observed {
 		 * the record over.
 		 */
 		$basis = self::basis( $proxies, $cloudflare );
-		$same  = $basis === ( $stored['basis'] ?? '' );
+		$moved = $basis !== ( $stored['basis'] ?? '' );
+		$same  = ! $moved;
+
+		/*
+		 * And so does the site being fixed where no setting here changes: the
+		 * proxy told to send its header, the host passing the visitor on. The
+		 * finding asks for exactly that, so a run of pages that tell visitors
+		 * apart, long enough to be the site's own doing, starts the record
+		 * over as well. One page that doesn't ends the run.
+		 */
+		$clean       = $resolved['confident'] && ! $resolved['ignored_headers'];
+		$clean_since = 0;
+		$clean_pages = 0;
+
+		if ( $same && $clean && ( empty( $stored['client_resolved'] ) || ! empty( $stored['ignored_headers'] ) ) ) {
+			$clean_pages = min( self::CLEAN_PAGES, (int) ( $stored['clean_pages'] ?? 0 ) + 1 );
+			$clean_since = $clean_pages > 1 ? (int) ( $stored['clean_since'] ?? 0 ) : time();
+
+			if ( $clean_pages >= self::CLEAN_PAGES && time() - $clean_since >= self::CLEAN_FOR ) {
+				$same        = false;
+				$clean_since = 0;
+				$clean_pages = 0;
+			}
+		}
 
 		/*
 		 * Worst wins. One request in ten arriving with a header nothing
@@ -136,13 +198,19 @@ final class Observed {
 				? ( (bool) ( $stored['cloudflare_seen'] ?? false ) || ClientIp::METHOD_CLOUDFLARE_UNCONFIRMED === $resolved['method'] )
 				: ClientIp::METHOD_CLOUDFLARE_UNCONFIRMED === $resolved['method'],
 			'basis'           => $basis,
+			// The run of clean pages since the last that wasn't, while a
+			// worse answer is being held.
+			'clean_since'     => $clean_since,
+			'clean_pages'     => $clean_pages,
 			/*
 			 * Whether PHP prints errors into the page, as this page is served:
 			 * after WordPress applied its debug constants. With WP_DEBUG off
 			 * core leaves the server's own setting alone, and the audit's
 			 * process — cron, WP-CLI — often has a different one.
 			 */
-			'display_errors'  => \BetterShield\Audit\Checks::display_errors_prints( (string) ini_get( 'display_errors' ) ),
+			'display_errors'  => self::prints_errors(),
+			// The constants that answer was made under; see display_errors().
+			'debug'           => self::debug_constants(),
 			'recorded_at'     => gmdate( 'c' ),
 		);
 
@@ -153,6 +221,9 @@ final class Observed {
 			&& ( $stored['named_proxy_no_visitor'] ?? null ) === $now['named_proxy_no_visitor']
 			&& ( $stored['cloudflare_seen'] ?? null ) === $now['cloudflare_seen']
 			&& ( $stored['display_errors'] ?? null ) === $now['display_errors']
+			&& ( $stored['debug'] ?? null ) === $now['debug']
+			&& (int) ( $stored['clean_since'] ?? 0 ) === $now['clean_since']
+			&& (int) ( $stored['clean_pages'] ?? 0 ) === $now['clean_pages']
 			&& $same ) {
 			return;
 		}
@@ -161,9 +232,13 @@ final class Observed {
 		 * At most one write a minute. A dashboard left open re-runs this on
 		 * every screen, and an answer that genuinely differs between two of
 		 * them would otherwise cost an uncached option write on each — while
-		 * saying nothing the audit reads any sooner.
+		 * saying nothing the audit reads any sooner. Two things don't wait: a
+		 * setting just changed, which somebody is watching for, and a page
+		 * that ends a clean run, which held back would let the run go on.
 		 */
-		if ( false !== get_transient( self::RECENT ) ) {
+		$ends_run = ! $clean && ! empty( $stored['clean_pages'] );
+
+		if ( ! $moved && ! $ends_run && false !== get_transient( self::RECENT ) ) {
 			return;
 		}
 
@@ -173,11 +248,195 @@ final class Observed {
 	}
 
 	/**
+	 * Read what PHP is like again, for an audit about to answer from it.
+	 *
+	 * Only the PHP answers: which client a request came from is a dashboard
+	 * visit's to say, and an audit may be running in anybody's request.
+	 */
+	public static function refresh(): void {
+		if ( self::in_a_web_request() ) {
+			// Core turns error display off for these, so one of them can say
+			// which PHP it is but not what a page prints.
+			$page = ! wp_doing_ajax() && ! wp_is_json_request() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) && ! ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST );
+
+			self::learn( PHP_VERSION, $page ? self::prints_errors() : null );
+
+			// Nothing on record answers for the constants as they are now.
+			if ( $page || null !== self::display_errors() ) {
+				return;
+			}
+		} elseif ( ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+
+		$answer = self::ask();
+
+		if ( null !== $answer ) {
+			self::learn( $answer['php'], $answer['display'], $answer['debug'] );
+		}
+	}
+
+	/**
+	 * Keep what was learned about PHP, beside whatever else is on record. A
+	 * write only when something changed.
+	 *
+	 * @param bool|null $display Whether pages print errors, or null to leave that as it is.
+	 */
+	private static function learn( string $php, ?bool $display, ?string $debug = null ): void {
+		$stored = get_option( self::OPTION );
+		$stored = is_array( $stored ) ? $stored : array();
+		$now    = array( 'php_version' => $php );
+
+		if ( null !== $display ) {
+			$now['display_errors'] = $display;
+			// The constants the answering process saw, where it said: one that
+			// still holds the previous wp-config.php in its opcode cache answers
+			// for those, and stamping them with this process's would credit
+			// its answer to the server's own setting.
+			$now['debug'] = $debug ?? self::debug_constants();
+		}
+
+		if ( array() !== array_diff_assoc( $now, array_filter( $stored, 'is_scalar' ) ) ) {
+			update_option( self::OPTION, array_merge( $stored, $now ), false );
+		}
+	}
+
+	/**
+	 * Ask the site which PHP serves its pages, and whether that one prints
+	 * errors: one request to its own front page with a token only this site
+	 * can make. Null where the site can't be asked, or something else (a page
+	 * cache, a sign-in prompt) answered; what is on record then stands.
+	 *
+	 * @return array{php: string, display: bool, debug: string|null}|null
+	 */
+	private static function ask(): ?array {
+		if ( false !== self::$answered ) {
+			return self::$answered;
+		}
+
+		self::$answered = null;
+
+		$token    = self::ask_token( (int) floor( time() / MINUTE_IN_SECONDS ) );
+		$response = Http::same_site(
+			// An address no page cache holds.
+			'/?bettershield_runtime=' . md5( $token ),
+			array( 'headers' => array( self::ASK_HEADER => $token ) )
+		);
+
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return null;
+		}
+
+		$answer = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+		if ( ! is_array( $answer ) || md5( $token ) !== ( $answer['bettershield_runtime'] ?? '' )
+			|| 1 !== preg_match( '/^\d+\.\d+\.\d+/', (string) ( $answer['php'] ?? '' ) ) || ! is_bool( $answer['display'] ?? null ) ) {
+			return null;
+		}
+
+		self::$answered = array(
+			'php'     => (string) $answer['php'],
+			'display' => $answer['display'],
+			// Absent from a site still answering in the older shape.
+			'debug'   => is_string( $answer['debug'] ?? null ) ? $answer['debug'] : null,
+		);
+
+		return self::$answered;
+	}
+
+	/**
+	 * Answer that request. Hooked only where its header arrived, so every
+	 * other page pays one look at the request and nothing more.
+	 */
+	public static function register(): void {
+		if ( ! empty( $_SERVER['HTTP_X_BETTERSHIELD_RUNTIME'] ) ) {
+			add_action( 'init', array( self::class, 'answer' ), 0 );
+		}
+	}
+
+	public static function answer(): void {
+		$said = self::what_to_answer();
+
+		if ( null === $said ) {
+			return;
+		}
+
+		nocache_headers();
+		header( 'Content-Type: application/json; charset=utf-8' );
+		echo wp_json_encode( $said );
+		exit;
+	}
+
+	/**
+	 * What a request carrying this site's own token is told, or null for any
+	 * other: which PHP a site runs is not for whoever asks. This minute's
+	 * token and the last one's, so a request sent on the turn is answered.
+	 *
+	 * @return array{bettershield_runtime: string, php: string, display: bool, debug: string}|null
+	 */
+	public static function what_to_answer(): ?array {
+		$carried = isset( $_SERVER['HTTP_X_BETTERSHIELD_RUNTIME'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['HTTP_X_BETTERSHIELD_RUNTIME'] ) ) : '';
+		$minute  = (int) floor( time() / MINUTE_IN_SECONDS );
+
+		if ( ! hash_equals( self::ask_token( $minute ), $carried ) && ! hash_equals( self::ask_token( $minute - 1 ), $carried ) ) {
+			return null;
+		}
+
+		return array(
+			'bettershield_runtime' => md5( $carried ),
+			'php'                  => PHP_VERSION,
+			'display'              => self::prints_errors(),
+			'debug'                => self::debug_constants(),
+		);
+	}
+
+	/** Test seam: a new process. */
+	public static function reset_request_state(): void {
+		self::$answered = false;
+	}
+
+	private static function ask_token( int $minute ): string {
+		return wp_hash( 'bettershield_runtime|' . $minute, 'auth' );
+	}
+
+	/**
+	 * Whether this process is one the web server runs to serve the site.
+	 * wp-cron.php run by the server's own scheduler is not: it is the command
+	 * line's PHP, or one with no request to answer.
+	 */
+	private static function in_a_web_request(): bool {
+		return ! in_array( PHP_SAPI, array( 'cli', 'phpdbg', 'embed' ), true )
+			&& ! ( defined( 'WP_CLI' ) && WP_CLI )
+			&& ! empty( $_SERVER['REQUEST_METHOD'] )
+			&& ! empty( $_SERVER['REMOTE_ADDR'] );
+	}
+
+	/** Whether PHP prints errors into the page this process is serving. */
+	private static function prints_errors(): bool {
+		return \BetterShield\Audit\Checks::display_errors_prints( (string) ini_get( 'display_errors' ) );
+	}
+
+	/** The constants core decides error display by, as they are now. */
+	private static function debug_constants(): string {
+		return (string) wp_json_encode(
+			array(
+				defined( 'WP_DEBUG' ) && WP_DEBUG,
+				defined( 'WP_DEBUG_DISPLAY' ) ? WP_DEBUG_DISPLAY : 'undefined',
+			)
+		);
+	}
+
+	/**
 	 * Whether the last real web request could be attributed to a client.
 	 *
 	 * Null when nothing has been recorded yet, which is not the same as false:
 	 * a site nobody has opened the dashboard on has not been observed, and
 	 * saying "lockouts are not running" on that basis would be a guess.
+	 *
+	 * Null too for a record the old reading made that is only about headers
+	 * it called ignored: they may name the connecting address itself, which
+	 * the reading since tells apart. Only a page can say which, and a site
+	 * that updated without one kept the old answer for good (#3185).
 	 *
 	 * @return array{resolved: bool, ignored_headers: bool, named_proxy: bool, named_proxy_no_visitor: bool, cloudflare_seen: bool, current: bool}|null
 	 */
@@ -185,6 +444,10 @@ final class Observed {
 		$stored = get_option( self::OPTION );
 
 		if ( ! is_array( $stored ) || ! array_key_exists( 'client_resolved', $stored ) ) {
+			return null;
+		}
+
+		if ( ! empty( $stored['client_resolved'] ) && ! empty( $stored['ignored_headers'] ) && self::read_the_old_way( (string) ( $stored['basis'] ?? '' ) ) ) {
 			return null;
 		}
 
@@ -212,14 +475,38 @@ final class Observed {
 	}
 
 	/**
+	 * Whether a record was made before how it is read was part of its basis:
+	 * from the proxy settings in force now, in either form they were kept in.
+	 */
+	private static function read_the_old_way( string $basis ): bool {
+		$proxies = Protection::trusted_proxies();
+
+		return in_array(
+			$basis,
+			array(
+				md5( (string) wp_json_encode( array( $proxies, Protection::cloudflare() ) ) ),
+				md5( (string) wp_json_encode( $proxies ) ),
+			),
+			true
+		);
+	}
+
+	/**
 	 * Whether the site's own pages are served with PHP printing errors.
 	 *
-	 * Null when no page has been observed yet, which is not "off".
+	 * Null when no page has been observed yet, which is not "off", and when
+	 * the one observed was served under other debug constants: with WP_DEBUG
+	 * turned off since, what it printed was WP_DEBUG's doing and says nothing
+	 * about the server's own setting (#3186).
 	 */
 	public static function display_errors(): ?bool {
 		$stored = get_option( self::OPTION );
 
 		if ( ! is_array( $stored ) || ! array_key_exists( 'display_errors', $stored ) ) {
+			return null;
+		}
+
+		if ( isset( $stored['debug'] ) && self::debug_constants() !== $stored['debug'] ) {
 			return null;
 		}
 

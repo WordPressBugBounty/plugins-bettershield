@@ -17,7 +17,7 @@ import Button from '../ui/Button';
 import { IconTile } from '../ui/Card';
 import Icon, { NOTE_ICON } from '../ui/Icon';
 import Menu from '../ui/Menu';
-import Tabs from '../ui/Tabs';
+import FitTabs from '../activity/FitTabs';
 import { panelProps } from '../ui/tabKeys';
 import { focusIfLost } from '../ui/focus';
 import { useKept } from '../ui/useKept';
@@ -887,9 +887,13 @@ export default function Findings() {
 					<span className="bs-ds-spacer" />
 				</div>
 				<div className="bs-ds-fcard-body">
-					<Tabs
+					{ /* On a phone the tabs that don't fit wait under More, as on
+					     Activity, rather than past the edge behind the fade (#3192). */ }
+					<FitTabs
 						id="bs-ds-ftabs"
+						menu
 						label={ __( 'Findings by status', 'bettershield' ) }
+						moreLabel={ __( 'Findings by status', 'bettershield' ) }
 						selected={ status }
 						onSelect={ choose }
 						tabs={ [

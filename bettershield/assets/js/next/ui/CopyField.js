@@ -44,7 +44,7 @@ export function CopyButton( { text, label, type = 'secondary', inPlace = false }
 	if ( 'copied' === state ) {
 		outcome = __( 'Copied', 'bettershield' );
 	} else if ( 'failed' === state ) {
-		outcome = __( 'Could not copy — select it by hand', 'bettershield' );
+		outcome = __( 'Could not copy. Select it by hand', 'bettershield' );
 	}
 
 	const copied = 'copied' === state;

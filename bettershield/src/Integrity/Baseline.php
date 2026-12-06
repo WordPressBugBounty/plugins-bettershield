@@ -205,7 +205,7 @@ final class Baseline {
 				continue;
 			}
 
-			$size = (int) @filesize( $absolute ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- size is a detail, absence is handled above.
+			$size = (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ); // Size is a detail, absence is handled above.
 
 			if ( null !== $reference ) {
 				$published = isset( $reference[ $relative ] ) ? (string) $reference[ $relative ] : null;
@@ -1001,7 +1001,7 @@ final class Baseline {
 			return;
 		}
 
-		self::record( $target, $name, $hash, (int) @filesize( $path ), self::recorded_version( Unpublished::CONTEXT_MUPLUGIN, 'mu-plugins' ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the file was hashed a line above; if it went since, a size of 0 is recorded and the next check reports it.
+		self::record( $target, $name, $hash, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $path ) ), self::recorded_version( Unpublished::CONTEXT_MUPLUGIN, 'mu-plugins' ) ); // The file was hashed a line above; if it went since, a size of 0 is recorded and the next check reports it.
 	}
 
 	/**
@@ -1110,7 +1110,7 @@ final class Baseline {
 			),
 			$name,
 			$hash,
-			(int) @filesize( $path ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the file was just hashed; a size of 0 is only a detail.
+			(int) \BetterShield\Support\Quiet::run( static fn() => filesize( $path ) ) // The file was just hashed; a size of 0 is only a detail.
 		);
 
 		if ( KnownWrites::keeps_shape( $name ) ) {

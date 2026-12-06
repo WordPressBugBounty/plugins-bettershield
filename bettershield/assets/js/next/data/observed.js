@@ -150,7 +150,7 @@ export function entryLine( entry ) {
 	} )[ entry.kind ];
 	const phase = ( {
 		ready: __( 'ready to review', 'bettershield' ),
-		started: __( 'didn’t finish — check it', 'bettershield' ),
+		started: __( 'didn’t finish: check it', 'bettershield' ),
 		applied: __( 'restored', 'bettershield' ),
 		undone: __( 'undone', 'bettershield' ),
 	} )[ entry.phase ];

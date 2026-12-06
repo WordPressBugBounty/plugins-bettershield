@@ -364,6 +364,9 @@ final class NetworkController {
 				'migrated'           => Network::migrated( $switched, $id ),
 				'recovery_link'      => (bool) ( $site['recovery_link'] ?? false ),
 				'policies_effective' => $site['policies_effective'] ?? null,
+				// A site's own pause, read live: it showed nowhere in Network
+				// Admin (#3125).
+				'paused_until'       => \BetterShield\Recovery\SafeMode::site_until( $id ),
 			);
 		}
 

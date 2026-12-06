@@ -530,7 +530,7 @@ export default function Hub() {
 								>
 									{ sprintf( /* translators: %s: the plugin's name. */ __( 'Connect to %s Hub', 'bettershield' ), brand() ) }
 								</Button>
-								<Button type="ghost" size="md" aria-expanded={ explained } aria-controls={ stepsId } onClick={ () => setExplained( ( open ) => ! open ) }>
+								<Button type="secondary" size="md" aria-expanded={ explained } aria-controls={ stepsId } onClick={ () => setExplained( ( open ) => ! open ) }>
 									{ __( 'How it works', 'bettershield' ) }
 								</Button>
 							</div>

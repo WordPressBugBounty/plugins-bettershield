@@ -45,14 +45,14 @@ function phaseWords( phase, nothing = false ) {
 
 	return {
 		watching: __( 'Testing', 'bettershield' ),
-		finished: __( 'Test finished — review, then turn it on', 'bettershield' ),
-		applying: __( 'Apply was interrupted — inspect the current protection before retrying', 'bettershield' ),
+		finished: __( 'Test finished: review, then turn it on', 'bettershield' ),
+		applying: __( 'Apply was interrupted. Inspect the current protection before retrying', 'bettershield' ),
 		enforced: __( 'On', 'bettershield' ),
 		undone: __( 'The enforced setting was undone', 'bettershield' ),
 		review_ended: __( 'Automatic review window ended', 'bettershield' ),
 		reverted: __( 'Turned off: it blocked signed-in people too often', 'bettershield' ),
-		review_changed: __( 'Protection changed — automatic undo ended', 'bettershield' ),
-		review_failed: __( 'Automatic undo was refused — review the current protection', 'bettershield' ),
+		review_changed: __( 'Protection changed, so automatic undo ended', 'bettershield' ),
+		review_failed: __( 'Automatic undo was refused. Review the current protection', 'bettershield' ),
 	}[ phase ];
 }
 

@@ -30,6 +30,7 @@ import Button from '../ui/Button';
 import { Card, CardHead } from '../ui/Card';
 import { CopyButton } from '../ui/CopyField';
 import Field from '../ui/Field';
+import { focusIfLost } from '../ui/focus';
 import { KeyValue, KeyValues } from '../ui/KeyValue';
 import SettingRow, { Saved, SettingsCard } from '../ui/Setting';
 import Skeleton, { Bone, CardBone } from '../ui/Skeleton';
@@ -207,6 +208,16 @@ function SiteRow( { site } ) {
 					<Badge tone={ kindTone( 'neutral' ) }>{ __( 'Not yet carried over', 'bettershield' ) }</Badge>
 				) }
 				{ site.recovery_link ? null : <Badge tone={ kindTone( 'medium' ) }>{ __( 'No way back in', 'bettershield' ) }</Badge> }
+				{ /* Its own pause, which showed nowhere here (#3125). */ }
+				{ site.paused_until ? (
+					<Badge tone={ kindTone( 'medium' ) }>
+						{ sprintf(
+							/* translators: %s: when the site's pause ends. */
+							__( 'Safe mode until %s', 'bettershield' ),
+							pauseEnds( site.paused_until )
+						) }
+					</Badge>
+				) : null }
 			</Cell>
 		</Row>
 	);
@@ -798,9 +809,84 @@ function NetworkLinkStanding( { link } ) {
 	) : null;
 }
 
-function RecoveryCard() {
-	const { status, data, reload } = useNetworkRead( '/bettershield/v1/network/recovery/link' );
-	const { generateNetworkRecovery, rotateNetworkKeys, endNetworkSafeMode, busy } = useStore();
+/**
+ * The time a pause ends, in words, from the seconds the route sends.
+ *
+ * @param {?number} until Unix seconds, or null.
+ * @return {string} The time, or '' when unknown.
+ */
+function pauseEnds( until ) {
+	return until ? formatTime( new Date( Number( until ) * 1000 ).toISOString() ) : '';
+}
+
+/**
+ * A network-wide pause, said at the top of Network Admin › BetterShield with
+ * when it ends and the way to end it. It was said only inside the recovery
+ * card, far down the page, with no end time; and ending it said nothing
+ * (#3125).
+ *
+ * @param {Object} props
+ * @param {Object} props.read The network recovery link's read, shared with its card.
+ */
+function NetworkPause( { read } ) {
+	const { data, reload } = read;
+	const { endNetworkSafeMode, busy } = useStore();
+	const ending = isWorking( busy, 'network-safe-mode' );
+	const [ ended, setEnded ] = useState( false );
+	const pause = ( data && data.safe_mode ) || {};
+	const said = useRef( null );
+
+	// The button goes with the pause, so focus goes to what it says now.
+	useEffect( () => {
+		if ( ended && ! pause.active ) {
+			focusIfLost( said.current );
+		}
+	}, [ ended, pause.active ] );
+
+	if ( pause.active ) {
+		const until = pauseEnds( pause.until );
+
+		return (
+			<Alert
+				layout="default"
+				tone="warning"
+				live
+				title={ __( 'Safe mode is on for every site', 'bettershield' ) }
+				desc={
+					until
+						? sprintf(
+								/* translators: %s: when the pause ends, e.g. "today, 3:41 PM UTC". */
+								__( 'BetterShield’s protections are paused until %s, then resume on their own. Nothing is turned off or lost.', 'bettershield' ),
+								until
+						  )
+						: __( 'BetterShield’s protections are paused, then resume on their own. Nothing is turned off or lost.', 'bettershield' )
+				}
+				actions={
+					<Button
+						type="secondary"
+						size="sm"
+						isBusy={ ending }
+						disabled={ ending }
+						onClick={ () =>
+							endNetworkSafeMode( () => {
+								setEnded( true );
+								reload();
+							} )
+						}
+					>
+						{ __( 'End Safe Mode Now', 'bettershield' ) }
+					</Button>
+				}
+			/>
+		);
+	}
+
+	return ended ? <Alert alertRef={ said } layout="default" tone="success" live desc={ __( 'Network safe mode ended. A site paused on its own stays paused until its pause ends.', 'bettershield' ) } /> : null;
+}
+
+function RecoveryCard( { read } ) {
+	const { status, data, reload } = read;
+	const { generateNetworkRecovery, rotateNetworkKeys, busy } = useStore();
 	const [ url, setUrl ] = useState( null );
 	// Moves once the keys are rotated, which puts the confirmation away: it is
 	// held while the request runs and after a refusal, so a retry is one press.
@@ -812,7 +898,6 @@ function RecoveryCard() {
 
 	const making = isWorking( busy, 'network-recovery' );
 	const rotating = isWorking( busy, 'network-keys' );
-	const ending = isWorking( busy, 'network-safe-mode' );
 
 	if ( 'loading' === status && ! data ) {
 		return <RecoveryCardsBone />;
@@ -874,20 +959,18 @@ function RecoveryCard() {
 
 				{ paused ? (
 					<div className="bs-ds-network__notes">
+						{ /* Said here too, and ended at the top of the page. */ }
 						<Alert
 							layout="default"
 							tone="warning"
-							live
-							desc={ __( 'Enforcement is paused on every site. It resumes on its own, with nothing turned off or lost.', 'bettershield' ) }
-							actions={
-								<>
-									{ /* Ended here or nowhere: a site's own "End safe mode
-									     now" does not reach the network's pause. */ }
-									<Button type="secondary" size="sm" isBusy={ ending } disabled={ ending } onClick={ () => endNetworkSafeMode( afterMutation( reload ) ) }>
-										{ __( 'End the Pause Now', 'bettershield' ) }
-									</Button>
-									<Saved forKey="network-safe-mode" />
-								</>
+							desc={
+								pauseEnds( data.safe_mode.until )
+									? sprintf(
+											/* translators: %s: when the pause ends. */
+											__( 'Enforcement is paused on every site until %s. It resumes on its own, with nothing turned off or lost.', 'bettershield' ),
+											pauseEnds( data.safe_mode.until )
+									  )
+									: __( 'Enforcement is paused on every site. It resumes on its own, with nothing turned off or lost.', 'bettershield' )
 							}
 						/>
 					</div>
@@ -1067,13 +1150,16 @@ export default function NetworkOverview() {
 	// reads again when the other one changed what it shows.
 	const [ putBacks, setPutBacks ] = useState( 0 );
 	const [ saves, setSaves ] = useState( 0 );
+	// Read once, for the pause at the top and the card that holds the link.
+	const recovery = useNetworkRead( '/bettershield/v1/network/recovery/link' );
 
 	return (
 		<div className="bs-ds-network">
+			<NetworkPause read={ recovery } />
 			<SitesTable />
 			<PoliciesCard revision={ putBacks } onSaved={ () => setSaves( ( count ) => count + 1 ) } headingRef={ settingsHeading } />
 			<MigrationCard />
-			<RecoveryCard />
+			<RecoveryCard read={ recovery } />
 			<UndoCard fallback={ settingsHeading } revision={ saves } onReverted={ () => setPutBacks( ( count ) => count + 1 ) } />
 		</div>
 	);

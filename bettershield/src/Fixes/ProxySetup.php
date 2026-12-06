@@ -76,7 +76,7 @@ final class ProxySetup {
 	 * proxy can't make up, shown only to the person whose visit it is, and
 	 * never stored or filled in without them.
 	 *
-	 * @return array{observed: bool, current: bool, resolved: bool, reason: string, cloudflare_seen: bool, cloudflare: bool, trusted_proxies: string[], live: array{resolved: bool, seen_as: string}, suggest: string}
+	 * @return array{observed: bool, current: bool, resolved: bool, reason: string, cloudflare_seen: bool, cloudflare: bool, trusted_proxies: string[], clearing: bool, live: array{resolved: bool, seen_as: string}, suggest: string}
 	 */
 	public static function state(): array {
 		$observed = Observed::client_resolution();
@@ -97,6 +97,10 @@ final class ProxySetup {
 			'cloudflare_seen' => null !== $observed && $observed['cloudflare_seen'],
 			'cloudflare'      => (bool) $settings['cloudflare'],
 			'trusted_proxies' => array_values( (array) $settings['trusted_proxies'] ),
+			// This visit is told apart while the finding is still held open by
+			// earlier ones: fixed where no setting here changed, it closes
+			// once the dashboard's pages have gone on saying so (#3187).
+			'clearing'        => null !== $observed && $observed['current'] && self::open( $observed ) && $live['confident'] && ! $live['ignored_headers'],
 			// This visit: whether it was told apart from everyone else, and as
 			// what, with the last part of the address hidden.
 			'live'            => array(

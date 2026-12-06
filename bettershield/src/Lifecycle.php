@@ -430,7 +430,7 @@ final class Lifecycle {
 			 * closed tab does not stop the walk part-way.
 			 */
 			if ( function_exists( 'set_time_limit' ) ) {
-				@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a host that forbids it keeps its own limit, which is the answer.
+				\BetterShield\Support\Quiet::run( static fn() => set_time_limit( 0 ) ); // A host that forbids it keeps its own limit, which is the answer.
 			}
 
 			if ( function_exists( 'ignore_user_abort' ) ) {

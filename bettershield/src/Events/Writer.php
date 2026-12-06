@@ -1143,7 +1143,9 @@ final class Writer {
 			// writes from its own list and drain() takes it off again.
 			self::TABLE_KEY => Schema::table( 'events' ),
 			'site_id'     => Schema::site_id( 'events' ),
-			'occurred_at' => Time::stamp(),
+			// When it happened, where that is not now: a pause that ran out is
+			// recorded at its end, not when a later request noticed (#3125).
+			'occurred_at' => Time::stamp( isset( $args['occurred_at'] ) && (int) $args['occurred_at'] > 0 && (int) $args['occurred_at'] <= time() ? (int) $args['occurred_at'] : null ),
 			'event_type'  => substr( $event_type, 0, 32 ),
 			'severity'    => max( self::SEVERITY_INFO, min( self::SEVERITY_CRITICAL, $severity ) ),
 			'actor_type'  => substr( $actor_type, 0, 16 ),

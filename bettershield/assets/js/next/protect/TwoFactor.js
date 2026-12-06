@@ -516,7 +516,11 @@ function TwoFactorCard( { status, onDone } ) {
 	 */
 	const elsewhere = ! status.enabled && status.elsewhere ? String( status.elsewhere ) : '';
 
-	let badge = <Badge>{ __( 'Off', 'bettershield' ) }</Badge>;
+	/*
+	 * The card is this account's own: beside a strip saying two-factor is on
+	 * for the site, a bare "Off" read as the site's state (#3192).
+	 */
+	let badge = <Badge>{ __( 'Not set up for you', 'bettershield' ) }</Badge>;
 
 	if ( status.enabled ) {
 		badge = <Badge tone="brand">{ __( 'On', 'bettershield' ) }</Badge>;

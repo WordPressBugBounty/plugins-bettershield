@@ -168,6 +168,20 @@ function coexistenceWords( row ) {
 						names
 				  );
 		case 'login_url':
+			// Not handled yet: it comes over once there is a way back in (#3193).
+			if ( ours && row.address_waits && ! row.ours_on ) {
+				return sprintf(
+					/* translators: %s: one or more plugin names. */
+					__( 'Your sign-in address moves from %s once recovery works', 'bettershield' ),
+					names
+				);
+			}
+
+			// Nor at all, where that address can't come over.
+			if ( ours && false === row.address_carried && ! row.ours_on ) {
+				return '';
+			}
+
 			return ours
 				? sprintf( /* translators: %s: the plugin's name. */ __( '%s handles your sign-in address', 'bettershield' ), brand() )
 				: sprintf(
@@ -464,7 +478,12 @@ export default function Ready() {
 
 	// Everything the setup changed, each with its undo where it has one.
 	const changes = [
-		...choices.map( ( row ) => <Line key={ `choice:${ row.job }` }>{ coexistenceWords( row ) }</Line> ),
+		...choices.map( ( row ) => (
+			// A sign-in address still to come over is not ticked off yet.
+			<Line key={ `choice:${ row.job }` } on={ ! ( 'login_url' === row.job && row.address_waits && ! row.ours_on ) }>
+				{ coexistenceWords( row ) }
+			</Line>
+		) ),
 		...imported.map( ( row ) => (
 			<Line key={ `imported:${ row.name }` }>
 				{ sprintf(

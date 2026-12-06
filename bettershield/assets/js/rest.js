@@ -20,6 +20,8 @@
  * decision stick.
  */
 
+import { __ } from '@wordpress/i18n';
+
 /**
  * @param {string} root Absolute REST root, ending in a slash or a query.
  * @return {Function} An apiFetch middleware.
@@ -72,7 +74,7 @@ export function queryRootFallback( queryRoot ) {
 		// run, and must not be sent twice.
 		const method = String( options.method || 'GET' ).toUpperCase();
 
-		if ( 'string' !== typeof options.path || options.url || 'GET' !== method ) {
+		if ( 'string' !== typeof options.path || options.url ) {
 			return next( options );
 		}
 
@@ -85,9 +87,28 @@ export function queryRootFallback( queryRoot ) {
 				throw error;
 			}
 
+			// The site asks itself again now rather than a day from now, so
+			// the next screen starts on the address that works and a sign-in
+			// address that stopped opening is reported (#3195). Once, however
+			// many of a screen's first requests were already on their way.
+			if ( ! routed ) {
+				Promise.resolve( viaQuery( { path: '/bettershield/v1/mcp/connection?recheck=1', method: 'GET' }, next ) ).catch( () => {} );
+			}
+
 			routed = true;
 
-			return viaQuery( options, next );
+			if ( 'GET' === method ) {
+				return viaQuery( options, next );
+			}
+
+			// A write is never sent twice, but the next press goes the way
+			// that works, and says so plainly rather than core's "not a valid
+			// JSON response", which was the first thing a screen whose data
+			// came preloaded showed on such a host.
+			throw {
+				...error,
+				message: __( 'The site’s answer couldn’t be read, so this may not have finished. Try again.', 'bettershield' ),
+			};
 		} );
 	};
 }

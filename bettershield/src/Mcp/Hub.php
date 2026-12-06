@@ -258,14 +258,22 @@ final class Hub {
 	 * Handed back once, in plaintext, to travel through the browser to the
 	 * hub and back to the consent page. Only its digest is kept.
 	 */
-	public static function mint_ticket( int $user_id, string $access ): string {
+	public static function mint_ticket( int $user_id, string $access, bool $writes_on = false ): string {
 		$ticket  = bin2hex( random_bytes( 32 ) );
 		$tickets = self::live_tickets();
 
+		// Pressed again, the newer ticket still knows Connect turned them on.
+		foreach ( $tickets as $entry ) {
+			$writes_on = $writes_on || ( $user_id === $entry['user_id'] && $entry['writes_on'] );
+		}
+
 		$tickets[ self::digest( $ticket ) ] = array(
-			'user_id' => $user_id,
-			'access'  => self::ACCESS_WRITE === $access ? self::ACCESS_WRITE : self::ACCESS_READ,
-			'expires' => time() + self::TICKET_TTL,
+			'user_id'   => $user_id,
+			'access'    => self::ACCESS_WRITE === $access ? self::ACCESS_WRITE : self::ACCESS_READ,
+			'expires'   => time() + self::TICKET_TTL,
+			// Whether Connect turned agent fixes on for this connection, so a
+			// view-only approval or a refusal can turn them back off (#3197).
+			'writes_on' => $writes_on,
 		);
 
 		// Oldest first out, so a person pressing the button repeatedly keeps
@@ -290,7 +298,7 @@ final class Hub {
 	/**
 	 * An outstanding ticket this account minted, or null.
 	 *
-	 * @return array{user_id: int, access: string, expires: int}|null
+	 * @return array{user_id: int, access: string, expires: int, writes_on: bool}|null
 	 */
 	public static function ticket( string $ticket, int $user_id ): ?array {
 		if ( '' === $ticket || $user_id <= 0 ) {
@@ -333,13 +341,48 @@ final class Hub {
 		return true;
 	}
 
+	/**
+	 * A connection approved for reading only, or refused: agent fixes go back
+	 * off where Connect turned them on for it. Pressing Connect turned them on
+	 * before the owner chose, and a view-only connection left every assistant
+	 * connected later able to make fixes (#3197). Turned off the way the
+	 * Agents switch does it, so it has its own way back.
+	 *
+	 * @param string $ticket The connection's ticket, in plaintext.
+	 * @param bool   $writes Whether the approval let it change the site.
+	 */
+	public static function settle_writes( string $ticket, int $user_id, bool $writes ): void {
+		$entry = self::ticket( $ticket, $user_id );
+
+		if ( null === $entry || ! $entry['writes_on'] ) {
+			return;
+		}
+
+		$tickets = self::live_tickets();
+
+		// Answered once, either way: this account's other tickets no longer
+		// carry Connect's switch, so a later connection leaves the answer.
+		foreach ( $tickets as &$live ) {
+			if ( $user_id === $live['user_id'] ) {
+				$live['writes_on'] = false;
+			}
+		}
+		unset( $live );
+
+		update_option( self::TICKETS_OPTION, $tickets, false );
+
+		if ( ! $writes && \BetterShield\Abilities\Registrar::write_enabled() ) {
+			\BetterShield\Abilities\Registrar::set_write_enabled( false );
+		}
+	}
+
 	/** A ticket's digest, which is all that is ever stored. */
 	public static function digest( string $ticket ): string {
 		return hash( 'sha256', $ticket );
 	}
 
 	/**
-	 * @return array<string, array{user_id: int, access: string, expires: int}>
+	 * @return array<string, array{user_id: int, access: string, expires: int, writes_on: bool}>
 	 */
 	private static function live_tickets(): array {
 		$stored = get_option( self::TICKETS_OPTION );
@@ -354,7 +397,8 @@ final class Hub {
 				$live[ $key ] = array(
 					'user_id' => (int) ( $entry['user_id'] ?? 0 ),
 					'access'  => (string) ( $entry['access'] ?? self::ACCESS_READ ),
-					'expires' => (int) $entry['expires'],
+					'expires'   => (int) $entry['expires'],
+					'writes_on' => ! empty( $entry['writes_on'] ),
 				);
 			}
 		}

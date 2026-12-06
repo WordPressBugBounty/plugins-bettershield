@@ -724,7 +724,7 @@ final class IntegrityController {
 					return rest_ensure_response(
 						array(
 							'filename' => $fetched['filename'],
-							'base64'   => base64_encode( $fetched['bytes'] ),
+							'base64'   => \BetterShield\Support\Base64::encode( $fetched['bytes'] ),
 						)
 					);
 				},

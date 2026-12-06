@@ -115,7 +115,7 @@ final class KeepInQuarantine {
 			array(
 				'status'     => self::STATUS,
 				'hash_after' => (string) Manifest::hash_file( $path, 'md5' === $algo ? 'md5' : 'sha256' ),
-				'size_after' => (int) @filesize( $path ), // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- written a moment ago; a size that cannot be read is recorded as nothing.
+				'size_after' => (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $path ) ), // Written a moment ago; a size that cannot be read is recorded as nothing.
 			),
 			array(
 				'site_id' => 0,

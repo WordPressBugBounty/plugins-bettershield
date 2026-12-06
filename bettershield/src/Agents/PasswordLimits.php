@@ -581,7 +581,7 @@ final class PasswordLimits {
 	 */
 	private static function span( string $range ): ?array {
 		$parts  = explode( '/', trim( $range ), 2 );
-		$packed = '' === $parts[0] ? false : @inet_pton( $parts[0] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input answers null, not a warning.
+		$packed = '' === $parts[0] ? false : \BetterShield\Support\Quiet::run( static fn() => inet_pton( $parts[0] ) ); // Invalid input answers null, not a warning.
 
 		if ( false === $packed ) {
 			return null;

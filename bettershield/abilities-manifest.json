@@ -1,7 +1,7 @@
 {
     "schema": "bettershield.abilities-manifest/1",
     "plugin": "bettershield",
-    "plugin_version": "1.1.17",
+    "plugin_version": "1.2.0",
     "locale": "en_US",
     "catalog_hashes": {
         "read": "sha256:7af8054fe2007d64c6b28c9a5e53db21c4b5cb4f700d2011b57c26be07b1cacf",

@@ -451,7 +451,7 @@ final class StoreScripts {
 	 */
 	private static function widgets( string $option, string $value ): array {
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- the option's own stored array, read with no objects allowed.
-		$stored = is_serialized( $value ) ? @unserialize( $value, array( 'allowed_classes' => false ) ) : null; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a damaged option is read as text below.
+		$stored = is_serialized( $value ) ? \BetterShield\Support\Quiet::run( static fn() => unserialize( $value, array( 'allowed_classes' => false ) ) ) : null; // A damaged option is read as text below.
 
 		// Unreadable as widgets: read it as one piece of text, as before.
 		if ( ! is_array( $stored ) ) {
@@ -539,15 +539,15 @@ final class StoreScripts {
 
 	/** A local script's text, or an empty string when it is too big or unreadable. */
 	private static function read_file( string $file ): string {
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file removed since the page named it is an ordinary miss, answered below.
-		$size = @filesize( $file );
+		// A file removed since the page named it is an ordinary miss, answered below.
+		$size = \BetterShield\Support\Quiet::run( static fn() => filesize( $file ) );
 
 		if ( false === $size || $size > self::MAX_BYTES ) {
 			return '';
 		}
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a local file inside the install, read as text up to the cap; a miss is answered below.
-		$text = @file_get_contents( $file, false, null, 0, self::MAX_BYTES );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local file inside the install, read as text up to the cap; a miss is answered below.
+		$text = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::MAX_BYTES ) );
 
 		return is_string( $text ) ? $text : '';
 	}

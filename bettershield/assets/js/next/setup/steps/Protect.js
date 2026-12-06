@@ -148,8 +148,8 @@ export default function Protect() {
 			.then( ( done ) => {
 				if ( done ) {
 					// Every save went through, so the step is done and ticked.
-					// The way back in is no longer Protect's to finish: Ecosystem
-					// points to Recovery while it is not set up (#2196).
+					// The way back in is not the setup's to finish: Findings
+					// points to Protection › Recovery while it is not set up.
 					advance( false );
 				}
 			} );

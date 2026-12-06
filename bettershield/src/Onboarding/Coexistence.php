@@ -724,6 +724,11 @@ final class Coexistence {
 	 * on, as Wordfence reads it for an install older than the switch.
 	 */
 	private static function wfls_two_factor_on(): bool {
+		return self::wfls_on( 'enable-2fa' );
+	}
+
+	/** One of Wordfence's sign-in security switches, on where it was never saved. */
+	private static function wfls_on( string $switch ): bool {
 		global $wpdb;
 
 		$quiet = $wpdb->suppress_errors( true );
@@ -732,7 +737,7 @@ final class Coexistence {
 			// get_col(), not get_var(): get_var() answers null for an empty value,
 			// which is how Wordfence saves the switch off.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- another plugin's own settings table, read for one switch and never written.
-			$values = $wpdb->get_col( $wpdb->prepare( 'SELECT value FROM %i WHERE name = %s', $wpdb->base_prefix . 'wfls_settings', 'enable-2fa' ) );
+			$values = $wpdb->get_col( $wpdb->prepare( 'SELECT value FROM %i WHERE name = %s', $wpdb->base_prefix . 'wfls_settings', $switch ) );
 		} finally {
 			$wpdb->suppress_errors( $quiet );
 		}
@@ -900,7 +905,7 @@ final class Coexistence {
 			}
 
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- another plugin's settings file, read for one switch.
-			$config = (string) @file_get_contents( $dir . $name, false, null, 0, 4096 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file that cannot be read is a switch that cannot be seen to be on.
+			$config = (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $dir . $name, false, null, 0, 4096 ) ); // A file that cannot be read is a switch that cannot be seen to be on.
 
 			return 1 === preg_match( '/bf_enable(?:";i:|";s:1:"|=)[12]\b/', $config );
 		}
@@ -1383,6 +1388,25 @@ final class Coexistence {
 				return QuickSetup::url();
 			}
 		);
+	}
+
+	/**
+	 * The other plugins whose settings this step can read, by name, whether or
+	 * not anything is left to bring over: a plugin whose lists already came
+	 * over is not one whose settings can't be read (#3116).
+	 *
+	 * @return string[]
+	 */
+	public static function readable(): array {
+		$names = array();
+
+		foreach ( Migrate::sources() as $source ) {
+			if ( $source['active'] && $source['mapped'] >= 1 ) {
+				$names[] = (string) $source['name'];
+			}
+		}
+
+		return $names;
 	}
 
 	/**
@@ -2287,8 +2311,7 @@ final class Coexistence {
 		 * deactivating it shut everyone out with no word (#3177).
 		 */
 		if ( in_array( 'login_url', (array) ( $active[ $file ]['jobs'] ?? array() ), true )
-			&& \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' )
-			&& ! \BetterShield\Hardening\Item\LoginUrl::host_routes_addresses() ) {
+			&& null !== \BetterShield\Hardening\Item\LoginUrl::unreachable_address() ) {
 			printf(
 				'<tr class="plugin-update-tr active bettershield-held-address"><td colspan="%1$d" class="plugin-update colspanchange"><div class="notice inline notice-error notice-alt"><p>%2$s <a href="%3$s">%4$s</a></p></div></td></tr>',
 				(int) $columns,
@@ -3034,7 +3057,28 @@ final class Coexistence {
 	 * @return int[]
 	 */
 	public static function wfls_asked( array $ids ): array {
-		if ( array() === $ids || ! self::wfls_two_factor_on() ) {
+		return self::wfls_two_factor_on() ? self::wfls_allowed( $ids, 'wf2fa_activate_2fa_self' ) : array();
+	}
+
+	/**
+	 * Of the accounts with a Wordfence passkey, those it lets sign in with
+	 * one: none while its passkeys are switched off, else those allowed to.
+	 *
+	 * @param int[] $ids
+	 * @return int[]
+	 */
+	public static function wfls_passkey_users( array $ids ): array {
+		return self::wfls_on( 'enable-passkeys' ) ? self::wfls_allowed( $ids, 'wfls_manage_passkey_self' ) : array();
+	}
+
+	/**
+	 * Of these accounts, those holding one of Wordfence's rights.
+	 *
+	 * @param int[] $ids
+	 * @return int[]
+	 */
+	private static function wfls_allowed( array $ids, string $capability ): array {
+		if ( array() === $ids ) {
 			return array();
 		}
 
@@ -3059,7 +3103,7 @@ final class Coexistence {
 					get_users(
 						array(
 							'include'    => $chunk,
-							'capability' => 'wf2fa_activate_2fa_self',
+							'capability' => $capability,
 							'fields'     => 'ID',
 							'number'     => count( $chunk ),
 						)
@@ -3168,7 +3212,7 @@ final class Coexistence {
 	 * here again. Only a plugin whose accounts can't be read is left out, so
 	 * the card says what happens in general (#2847).
 	 *
-	 * @return array<int, array{file: string, name: string, moving: int, already: int, staying: int, named: string[]}>
+	 * @return array<int, array{file: string, name: string, moving: int, already: int, staying: int, named: string[], passkeys?: int, passkeys_named?: string[]}>
 	 */
 	public static function two_factor_moves(): array {
 		$out = array();
@@ -3378,6 +3422,12 @@ final class Coexistence {
 
 		if ( ! isset( $counts[ $key ] ) ) {
 			$counts[ $key ] = self::two_factor_set_up_count( $file );
+
+			// Accounts with only a passkey there lose it when it goes off, so
+			// it still has two-factor to hand over (#3196).
+			if ( 0 === $counts[ $key ] ) {
+				$counts[ $key ] = count( \BetterShield\TwoFactor\Import::passkey_only( $file ) );
+			}
 		}
 
 		return $counts[ $key ];

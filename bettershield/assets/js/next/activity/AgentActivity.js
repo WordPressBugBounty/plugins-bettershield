@@ -817,7 +817,7 @@ export default function AgentActivity() {
 											{ appending
 												? __( 'Loading…', 'bettershield' )
 												: appendFailed
-												? __( 'That Did Not Load — Try Again', 'bettershield' )
+												? __( 'That Did Not Load: Try Again', 'bettershield' )
 												: __( 'Show Older Entries', 'bettershield' ) }
 										</Button>
 									) : null }

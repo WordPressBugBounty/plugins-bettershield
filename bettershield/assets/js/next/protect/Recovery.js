@@ -156,7 +156,8 @@ function RecoverySummary( { data } ) {
 }
 
 export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailedTo = '', linkId = '', saveable = false, saved = false } ) {
-	const { generateRecovery, confirmRecoveryReceived, confirmRecoverySaved, busy } = useStore();
+	const { generateRecovery, emailRecovery, confirmRecoveryReceived, confirmRecoverySaved, busy } = useStore();
+	const emailing = isWorking( busy, 'recovery-email' );
 	const confirming = isWorking( busy, 'recovery-received' );
 	const saving = isWorking( busy, 'recovery-saved' );
 	const [ url, setUrl ] = useState( null );
@@ -177,6 +178,17 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 
 	const generate = () =>
 		generateRecovery( ( result ) => {
+			if ( result && result.url ) {
+				setUrl( result.url );
+				setShownId( result.link_id || '' );
+				setCopyState( 'idle' );
+			}
+		} );
+
+	// Emailed: the overview it brings back says where it went and asks
+	// whether it arrived. A send that was not accepted shows the link once.
+	const email = () =>
+		emailRecovery( ( result ) => {
 			if ( result && result.url ) {
 				setUrl( result.url );
 				setShownId( result.link_id || '' );
@@ -257,10 +269,37 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 				'bettershield'
 			) }
 			control={
-				! url ? (
-					<Button type="primary" size="sm" isBusy={ generating } disabled={ generating } onClick={ generate }>
-						{ exists ? __( 'Generate a New Link', 'bettershield' ) : __( 'Generate Recovery Link', 'bettershield' ) }
-					</Button>
+				// Replacing a link retires the one the owner holds at once, so
+				// it is asked first, as replacing printed codes is (#3059).
+				! url && exists ? (
+					<div className="bs-ds-wayback__controls">
+						<Armed
+							type="primary"
+							label={ __( 'Generate a New Link', 'bettershield' ) }
+							consequence={ __( 'Replace your recovery link? The link you have now stops working at once.', 'bettershield' ) }
+							confirm={ __( 'Replace It', 'bettershield' ) }
+							busy={ generating }
+							disabled={ generating || emailing }
+							onConfirm={ generate }
+						/>
+						<Armed
+							label={ __( 'Email a New Link', 'bettershield' ) }
+							consequence={ __( 'Email a new link to the administration address? The link you have now stops working at once.', 'bettershield' ) }
+							confirm={ __( 'Email It', 'bettershield' ) }
+							busy={ emailing }
+							disabled={ generating || emailing }
+							onConfirm={ email }
+						/>
+					</div>
+				) : ! url ? (
+					<div className="bs-ds-wayback__controls">
+						<Button type="primary" size="sm" isBusy={ generating } disabled={ generating || emailing } onClick={ generate }>
+							{ __( 'Generate Recovery Link', 'bettershield' ) }
+						</Button>
+						<Button type="secondary" size="sm" isBusy={ emailing } disabled={ generating || emailing } onClick={ email }>
+							{ __( 'Email a New Link', 'bettershield' ) }
+						</Button>
+					</div>
 				) : null
 			}
 			topics={ [

@@ -48,7 +48,7 @@ final class Ip {
 			return null;
 		}
 
-		$packed = @inet_pton( $ip ); // phpcs:ignore -- invalid input intentionally yields null, not a warning.
+		$packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $ip ) ); // phpcs:ignore -- invalid input intentionally yields null, not a warning.
 
 		if ( false === $packed ) {
 			return null;

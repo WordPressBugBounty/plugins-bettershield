@@ -68,7 +68,7 @@ final class ScheduledWork {
 	private static function php(): string {
 		$binary = defined( 'PHP_BINARY' ) ? (string) PHP_BINARY : '';
 
-		if ( '' === $binary || 1 !== preg_match( '/^php(?:\d+(?:\.\d+)*)?$/', basename( $binary ) ) || ! @is_executable( $binary ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may hide it, which reads as "cannot name it".
+		if ( '' === $binary || 1 !== preg_match( '/^php(?:\d+(?:\.\d+)*)?$/', basename( $binary ) ) || ! \BetterShield\Support\Quiet::run( static fn() => is_executable( $binary ) ) ) { // Open_basedir may hide it, which reads as "cannot name it".
 			return '';
 		}
 

@@ -185,7 +185,16 @@ export default function FitTabs( { id, label, tabs, selected, onSelect, actions 
 							{ null === tab.count || undefined === tab.count ? null : <span className="bs-ds-tab__count">{ tab.count }</span> }
 						</span>
 					) ) }
-					<span className="bs-ds-field bs-ds-field--sm bs-ds-fittabs__more" />
+					{ /* Measured as it is drawn: the More button where the screen
+					     asks for a menu, the select otherwise. A select-sized
+					     stand-in for the narrower button hid tabs that fit (#3192). */ }
+					{ menu ? (
+						<Button type="ghost" size="sm" className="bs-ds-fittabs__more" trailing="chevron-down" trailingTone="3" tabIndex={ -1 }>
+							{ __( 'More', 'bettershield' ) }
+						</Button>
+					) : (
+						<span className="bs-ds-field bs-ds-field--sm bs-ds-fittabs__more" />
+					) }
 				</div>
 			</div>
 		</div>

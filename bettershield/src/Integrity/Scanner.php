@@ -779,7 +779,7 @@ final class Scanner {
 			 * stays open until the file changes or they mark it again.
 			 */
 			if ( self::adoption_covers( $target, $relative, $actual ) ) {
-				self::remember_baseline( $target, $manifest, $relative, (string) $actual, (int) @filesize( $absolute ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+				self::remember_baseline( $target, $manifest, $relative, (string) $actual, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) ); // As above.
 
 				if ( ! Restore::taken_back( (string) $target['prefix'] . $relative, (string) $actual ) ) {
 					$closing['suppressed'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
@@ -825,13 +825,13 @@ final class Scanner {
 					'modified',
 					$expected,
 					$actual,
-					(int) @filesize( $absolute ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a size that cannot be read is recorded as unknown, not as a warning in a dashboard.
+					(int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) // A size that cannot be read is recorded as unknown, not as a warning in a dashboard.
 				);
 				++$state['stats']['modified'];
 			} else {
 				// Matching is worth recording too: it is what lets a later run
 				// tell "changed since we last looked" from "first time seen".
-				self::remember_baseline( $target, $manifest, $relative, $actual, (int) @filesize( $absolute ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+				self::remember_baseline( $target, $manifest, $relative, $actual, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) ); // As above.
 				$closing['restored'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
 			}
 		}
@@ -949,7 +949,7 @@ final class Scanner {
 				'added',
 				null,
 				Manifest::hash_file( $absolute, $manifest['algo'] ),
-				(int) @filesize( $absolute ) // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+				(int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) // As above.
 			);
 
 			++$state['stats']['added'];
@@ -1585,6 +1585,12 @@ final class Scanner {
 			return Writer::SEVERITY_LOW;
 		}
 
+		// A translation, a text file or an image that changed is worth a line,
+		// not an alarm: nothing in it runs.
+		if ( 'modified' === $change_type && Manifest::CONTEXT_EXTRA !== $context && Packages::is_data( $relative ) ) {
+			return Writer::SEVERITY_LOW;
+		}
+
 		if ( $explained ) {
 			return Writer::SEVERITY_MEDIUM;
 		}
@@ -1595,7 +1601,7 @@ final class Scanner {
 
 		// A package that differs from the official copy, as its event grades it.
 		if ( IncomingPackage::CHANGE_TYPE === $change_type ) {
-			return Writer::SEVERITY_HIGH;
+			return IncomingPackage::is_minor( basename( $relative ) ) ? Writer::SEVERITY_LOW : Writer::SEVERITY_HIGH;
 		}
 
 		// A configuration file that was not there when this site's
@@ -2048,10 +2054,10 @@ final class Scanner {
 		$file = '' !== $root ? $root . '/' . $relative : '';
 
 		if ( '' !== $file ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file gone since the walk is an ordinary miss, answered below.
-			$size = @filesize( $file );
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- an added file inside the install, read as text up to the cap and never kept; a miss is answered below.
-			$text = false !== $size && $size <= self::SIGNS_MAX_BYTES ? @file_get_contents( $file, false, null, 0, self::SIGNS_MAX_BYTES ) : false;
+			// A file gone since the walk is an ordinary miss, answered below.
+			$size = \BetterShield\Support\Quiet::run( static fn() => filesize( $file ) );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- an added file inside the install, read as text up to the cap and never kept; a miss is answered below.
+			$text = false !== $size && $size <= self::SIGNS_MAX_BYTES ? \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::SIGNS_MAX_BYTES ) ) : false;
 
 			if ( is_string( $text ) ) {
 				foreach ( \BetterShield\Audit\CompromiseSigns::match( $text, array( \BetterShield\Audit\CompromiseSigns::PHP_DECODES_AND_RUNS ) ) as $found ) {

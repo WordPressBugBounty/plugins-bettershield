@@ -152,8 +152,10 @@ function scanBadge( state ) {
 function Welcome( { state } ) {
 	return (
 		<>
-			<Chip icon="key" className="is-one">
-				{ __( 'Account recovery', 'bettershield' ) }
+			{ /* What the setup goes through: account recovery is no longer
+			     one of its steps (#3059). */ }
+			<Chip icon="shield-check" className="is-one">
+				{ __( 'Vulnerability checks', 'bettershield' ) }
 			</Chip>
 			<Chip icon="lock" className="is-two is-small">
 				{ __( 'Sign-in protection', 'bettershield' ) }
@@ -367,12 +369,23 @@ function Plugin( { plugin, big = false } ) {
 }
 
 function Ready( { state } ) {
-	const plugins = [ ...( state.ecosystem?.recommended || [] ), ...( state.ecosystem?.more || [] ) ];
+	const recommended = state.ecosystem?.recommended || [];
+	const plugins = [ ...recommended, ...( state.ecosystem?.more || [] ) ];
+
+	// Nothing to offer, so the step lists none: the site and its score, not a
+	// heading over an empty window (#3193). The score the step itself shows,
+	// once its summary is read: two scores side by side would disagree.
+	if ( ! plugins.length ) {
+		return <Welcome state={ undefined === state.summary?.score ? state : { ...state, score: state.summary } } />;
+	}
 
 	return (
 		<AppWindow place={ [ brand(), __( 'Plugins', 'bettershield' ) ] }>
 			<div className="bs-ds-setup-visual__plugins">
-				<span className="bs-ds-setup-visual__eyebrow">{ __( 'Recommended for your site', 'bettershield' ) }</span>
+				{ /* The name of the list these are drawn from. */ }
+				<span className="bs-ds-setup-visual__eyebrow">
+					{ recommended.length ? __( 'Recommended for your site', 'bettershield' ) : __( 'More from WPDeveloper', 'bettershield' ) }
+				</span>
 				{ plugins[ 0 ] ? <Plugin plugin={ plugins[ 0 ] } big /> : null }
 				<div className="bs-ds-setup-visual__pair">
 					{ plugins.slice( 1, 3 ).map( ( plugin ) => (

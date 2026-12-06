@@ -15,7 +15,8 @@
  * The lockout question is answered by safe mode, not by this item being
  * careful. An owner who forgets the address uses the recovery link exactly
  * as if locked out by 2FA: safe mode pauses all enforcement, wp-login.php
- * answers again, and the invariant test covers the sequence.
+ * answers again, and the invariant test covers the sequence. The chosen
+ * address goes on answering beside it, for everyone who still knows it.
  *
  * @package BetterShield
  */
@@ -64,6 +65,9 @@ final class LoginUrl {
 	 * The slug currently being enforced, set at boot from stored state.
 	 */
 	private static string $slug = '';
+
+	/** Whether only the chosen address answers, and nothing is hidden: safe mode. */
+	private static bool $paused = false;
 
 	/** Whether enforcing took core's admin shortcuts away, so reverting gives back only what it took. */
 	private static bool $took_shortcuts = false;
@@ -636,7 +640,8 @@ final class LoginUrl {
 			return;
 		}
 
-		self::$slug = $slug;
+		self::$slug   = $slug;
+		self::$paused = false;
 
 		// Every URL core builds for wp-login.php comes out of site_url() or
 		// network_site_url(); rewriting there catches login, logout, lost
@@ -670,6 +675,26 @@ final class LoginUrl {
 	}
 
 	/**
+	 * Serve the sign-in page at the chosen address and do nothing else:
+	 * /wp-login.php answers, and links go there, as a pause needs. Paused
+	 * whole, the address was a 404 for everybody who signs in there (#3195).
+	 *
+	 * @param array<string, mixed> $state
+	 */
+	public static function answer_while_paused( array $state ): void {
+		$slug = isset( $state['options']['slug'] ) ? (string) $state['options']['slug'] : '';
+
+		if ( '' === $slug ) {
+			return;
+		}
+
+		self::$slug   = $slug;
+		self::$paused = true;
+
+		add_action( 'wp_loaded', array( self::class, 'maybe_serve_login' ) );
+	}
+
+	/**
 	 * Whether what enforce() attaches is still attached on this request.
 	 * Switched on is not the same as working: another plugin's
 	 * remove_filter() leaves the item reading active with nothing in force.
@@ -693,7 +718,8 @@ final class LoginUrl {
 	 * @param array<string, mixed> $state Unused.
 	 */
 	public static function unenforce( array $state ): void {
-		self::$slug = '';
+		self::$slug   = '';
+		self::$paused = false;
 
 		remove_filter( 'site_url', array( self::class, 'rewrite_login_url' ), 10 );
 		remove_filter( 'network_site_url', array( self::class, 'rewrite_login_url' ), 10 );
@@ -821,6 +847,49 @@ final class LoginUrl {
 		return __( 'Addresses like this don’t reach WordPress on your host, so moving the sign-in page would lock everyone out. Ask your host to send every address to WordPress first.', 'bettershield' );
 	}
 
+	/**
+	 * The live address where the host no longer hands it to WordPress, or
+	 * null. What was last found decides (Support\Routing), so this costs a
+	 * read: a host moved or set up again after the address was turned on left
+	 * everyone signed out with the host's 404 and no word of it (#3195).
+	 */
+	public static function unreachable_address(): ?string {
+		if ( '' === (string) get_option( 'permalink_structure', '' ) || ! Manager::instance()->is_active( 'login_url' ) ) {
+			return null;
+		}
+
+		$slug  = Manager::instance()->item_state( 'login_url' )['options']['slug'] ?? '';
+		$found = get_option( \BetterShield\Support\Routing::OPTION );
+
+		if ( ! is_string( $slug ) || '' === $slug || ! is_array( $found ) || false !== ( $found['pretty'] ?? null ) ) {
+			return null;
+		}
+
+		// The address itself was asked as well, and opened: a host that keeps
+		// only /wp-json/ to itself locks nobody out.
+		return true === ( $found['sign_in'] ?? null ) ? null : self::url_for( $slug );
+	}
+
+	/**
+	 * Ask the live address itself, from the site and without a cookie: false
+	 * on a 404, null where the address is off or nothing was learned.
+	 */
+	public static function asks_open(): ?bool {
+		$slug = Manager::instance()->is_active( 'login_url' ) ? ( Manager::instance()->item_state( 'login_url' )['options']['slug'] ?? '' ) : '';
+
+		if ( ! is_string( $slug ) || '' === $slug ) {
+			return null;
+		}
+
+		$response = \BetterShield\Support\Http::same_site_at( self::url_for( $slug ), array( 'sslverify' => (bool) apply_filters( 'https_local_ssl_verify', false ) ) );
+
+		if ( is_wp_error( $response ) ) {
+			return null;
+		}
+
+		return 404 !== (int) wp_remote_retrieve_response_code( $response );
+	}
+
 	public static function conflict(): ?string {
 		/*
 		 * Every note that applies, in one answer, the competing plugin's
@@ -829,6 +898,11 @@ final class LoginUrl {
 		 * address, which is the note that keeps this fix from undoing itself.
 		 */
 		$notes = array();
+
+		// Alone: none of the rest is worth doing while nobody can sign in there.
+		if ( null !== self::unreachable_address() ) {
+			return __( 'This address no longer reaches WordPress on your host, so signed-out people can’t sign in. Stay signed in and turn it off. Locked out? Use your recovery link or code.', 'bettershield' );
+		}
 
 		// Off here, availability() already says this. On, it's a clash to sort out,
 		// unless both answer at the one address, as taking that address over leaves them.
@@ -1168,6 +1242,14 @@ final class LoginUrl {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing on the address, not handling a submitted action.
 		if ( ! self::is_login_request( $request_path, $_GET ) ) {
 			return;
+		}
+
+		// The form posts back to the address it was opened at, so one opened
+		// in a pause still signs in once the pause has ended.
+		if ( self::$paused ) {
+			add_filter( 'site_url', array( self::class, 'rewrite_login_url' ), 10, 3 );
+			add_filter( 'network_site_url', array( self::class, 'rewrite_login_url' ), 10, 3 );
+			add_filter( 'wp_redirect', array( self::class, 'rewrite_redirect' ) );
 		}
 
 		$signed_in_to = self::signed_in_destination();

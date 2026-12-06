@@ -88,7 +88,7 @@ final class ExpectedFile {
 			return self::refused( 'bettershield_undo_unavailable', __( 'Nothing was changed: the undo record could not be saved.', 'bettershield' ), 500 );
 		}
 
-		Baseline::take_in( $target, $relative, $hash, (int) @filesize( $absolute ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the file was hashed above; if it went since, a size of 0 is recorded and the next check reports it.
+		Baseline::take_in( $target, $relative, $hash, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) ); // The file was hashed above; if it went since, a size of 0 is recorded and the next check reports it.
 		self::set_status( array_keys( $rows ), 'suppressed' );
 		// Restored, not suppressed: the check reads a suppressed deletion as
 		// covering the next one, so that one would never be reported.

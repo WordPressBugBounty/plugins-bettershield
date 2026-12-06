@@ -76,7 +76,7 @@ final class Guarded {
 			return array();
 		}
 
-		$contents = (string) @file_get_contents( $path, false, null, 0, self::MAX_BLOCK_BYTES ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local read of a file this plugin may write; a file that goes away between the check above and here answers with an empty list.
+		$contents = (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path, false, null, 0, self::MAX_BLOCK_BYTES ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local read of a file this plugin may write; a file that goes away between the check above and here answers with an empty list.
 
 		if ( 1 > preg_match_all( '/^\s*#\s*BEGIN\s+(.+?)\s*$/m', $contents, $matches ) ) {
 			return array();
@@ -427,7 +427,7 @@ final class Guarded {
 		// sat empty while the ledger row was written, and an interrupted
 		// request left an empty file with no record, which the undo then
 		// refused to remove because it had never heard of it.
-		$claim = @fopen( $path, 'x' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an exclusive create is the whole point; WP_Filesystem has no equivalent.
+		$claim = \BetterShield\Support\Quiet::run( static fn() => fopen( $path, 'x' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an exclusive create is the whole point; WP_Filesystem has no equivalent.
 		if ( false === $claim ) {
 			return new \WP_Error( 'bettershield_file_exists', __( 'The change was not applied: a file this plugin did not create is already there.', 'bettershield' ), array( 'status' => 409 ) );
 		}
@@ -436,14 +436,14 @@ final class Guarded {
 		fclose( $claim ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 
 		if ( false === $put || strlen( $contents ) !== $put ) {
-			@unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- a partly written file is not a file we created.
+			\BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- a partly written file is not a file we created.
 
 			return new \WP_Error( 'bettershield_file_unwritable', __( 'The change was not applied: the file could not be written.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
 		// Recorded from the bytes that actually landed rather than from the
 		// ones that were meant to, so a later restore compares like with like.
-		$bytes = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a file that cannot be read back falls through to the bytes we meant to write.
+		$bytes = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a file that cannot be read back falls through to the bytes we meant to write.
 
 		$token = Ledger::open(
 			$action_key,
@@ -460,7 +460,7 @@ final class Guarded {
 		);
 
 		if ( null === $token ) {
-			@unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- no undo record, so nothing of ours stays.
+			\BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- no undo record, so nothing of ours stays.
 
 			return new \WP_Error( 'bettershield_ledger_failed', __( 'Nothing was changed: the undo record could not be saved.', 'bettershield' ), array( 'status' => 500 ) );
 		}
@@ -539,9 +539,9 @@ final class Guarded {
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading the file being displaced, byte for byte, to keep it.
 		if ( null === $expected_sha256 ) {
-			$displaced = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is reported below, not warned about into a dashboard.
+			$displaced = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path ) ); // An unreadable file is reported below, not warned about into a dashboard.
 		} else {
-			$displaced = @file_get_contents( $path, false, null, 0, 2 * MB_IN_BYTES + 1 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- bounded incident response read; failure is a refusal.
+			$displaced = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path, false, null, 0, 2 * MB_IN_BYTES + 1 ) ); // Bounded incident response read; failure is a refusal.
 		}
 
 		if ( false === $displaced ) {
@@ -779,7 +779,7 @@ final class Guarded {
 		// Bounded: the file this reads is one of ours, a line long, and a
 		// file somebody else has grown is not a reason to read all of it.
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading a marker file this plugin wrote.
-		$rules = trim( (string) @file_get_contents( $htaccess, false, null, 0, 4096 ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is answered below, not warned about.
+		$rules = trim( (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $htaccess, false, null, 0, 4096 ) ) ); // An unreadable file is answered below, not warned about.
 
 		if ( self::QUARANTINE_RULES !== $rules && self::QUARANTINE_RULES_PRIOR !== $rules ) {
 			// Somebody else's rules. What they do is theirs to say, and
@@ -889,7 +889,7 @@ final class Guarded {
 		}
 
 		if ( null === ( $prior['had'] ?? null ) ) {
-			return ! is_file( $path ) || @unlink( $path ) ? true : new \WP_Error( 'bettershield_file_unwritable', __( 'The file could not be removed.', 'bettershield' ), array( 'status' => 409 ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- the refusal is the report.
+			return ! is_file( $path ) || \BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ) ? true : new \WP_Error( 'bettershield_file_unwritable', __( 'The file could not be removed.', 'bettershield' ), array( 'status' => 409 ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- the refusal is the report.
 		}
 
 		$written = self::write_atomic( $path, (string) $prior['had'] );
@@ -1080,7 +1080,7 @@ final class Guarded {
 				);
 			}
 
-			$now = @hash_file( 'sha256', $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is refused below.
+			$now = \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $path ) ); // An unreadable file is refused below.
 
 			if ( false === $now || ! hash_equals( $written, $now ) ) {
 				return new \WP_Error(
@@ -1100,7 +1100,7 @@ final class Guarded {
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading this plugin's own quarantine copy.
-		$contents = @file_get_contents( $quarantine ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- reported below.
+		$contents = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $quarantine ) ); // Reported below.
 
 		if ( false === $contents ) {
 			return new \WP_Error( 'bettershield_quarantine_unreadable', __( 'The kept copy could not be read.', 'bettershield' ), array( 'status' => 409 ) );
@@ -1125,7 +1125,7 @@ final class Guarded {
 		$path       = (string) ( $prior['path'] ?? '' );
 		$marker     = (string) ( $prior['marker'] ?? '' );
 		$place      = (string) ( $prior['place'] ?? self::PLACE_END );
-		$prior_body = isset( $prior['block'] ) && is_string( $prior['block'] ) ? base64_decode( $prior['block'], true ) : null;
+		$prior_body = isset( $prior['block'] ) && is_string( $prior['block'] ) ? \BetterShield\Support\Base64::decode( $prior['block'] ) : null;
 
 		if ( '' === $path || '' === $marker ) {
 			return new \WP_Error( 'bettershield_corrupt_record', __( 'The undo record is incomplete.', 'bettershield' ), array( 'status' => 409 ) );
@@ -1170,7 +1170,7 @@ final class Guarded {
 		// block is the obvious place in a shared file to add one more rule of
 		// your own, and overwriting what we merely remember writing is how
 		// that rule disappears with no warning, no message and no copy.
-		$written = isset( $applied['block'] ) && is_string( $applied['block'] ) ? base64_decode( $applied['block'], true ) : null;
+		$written = isset( $applied['block'] ) && is_string( $applied['block'] ) ? \BetterShield\Support\Base64::decode( $applied['block'] ) : null;
 
 		if ( is_string( $written ) && null !== $existing && $written !== $existing['body'] ) {
 			return new \WP_Error(
@@ -1206,7 +1206,7 @@ final class Guarded {
 			);
 
 			if ( $emptied ) {
-				return @unlink( $path ) ? true : new \WP_Error( 'bettershield_file_unwritable', __( 'The file could not be removed.', 'bettershield' ), array( 'status' => 409 ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- the refusal below is the report; the warning would only add the site's path to a log.
+				return \BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ) ? true : new \WP_Error( 'bettershield_file_unwritable', __( 'The file could not be removed.', 'bettershield' ), array( 'status' => 409 ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- the refusal below is the report; the warning would only add the site's path to a log.
 			}
 		} else {
 			$next = self::splice_block( $current, $path, $marker, $prior_body, $place, $existing );
@@ -1235,7 +1235,7 @@ final class Guarded {
 			return true;
 		}
 
-		$bytes = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reported below rather than warned about.
+		$bytes = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reported below rather than warned about.
 		if ( false === $bytes ) {
 			return new \WP_Error( 'bettershield_file_unreadable', __( 'The file could not be read.', 'bettershield' ), array( 'status' => 409 ) );
 		}
@@ -1245,7 +1245,7 @@ final class Guarded {
 			return new \WP_Error( 'bettershield_file_changed', sprintf( __( 'The file %s has changed, so undo left it alone. Remove it by hand if not needed.', 'bettershield' ), $path ), array( 'status' => 409 ) );
 		}
 
-		if ( ! @unlink( $path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- reported below rather than warned about.
+		if ( ! \BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- reported below rather than warned about.
 			return new \WP_Error( 'bettershield_file_unwritable', __( 'The file could not be removed.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
@@ -1265,7 +1265,7 @@ final class Guarded {
 			'place'       => $place,
 			// Base64 so the ledger row survives any byte sequence, and so a
 			// glance at the table does not show configuration in the clear.
-			'block'       => null === $body ? null : base64_encode( $body ),
+			'block'       => null === $body ? null : \BetterShield\Support\Base64::encode( $body ),
 			'file_sha256' => hash( 'sha256', $whole_file ),
 			// Whether the file was there at all: a .htaccess we created to hold
 			// our block goes away again when the block does.
@@ -1296,7 +1296,7 @@ final class Guarded {
 			return new \WP_Error( 'bettershield_file_unwritable', __( 'The change was not applied: the file is not writable.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
-		$bytes = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reported below rather than warned about.
+		$bytes = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reported below rather than warned about.
 
 		if ( false === $bytes ) {
 			return new \WP_Error( 'bettershield_file_unreadable', __( 'The change was not applied: the file could not be read.', 'bettershield' ), array( 'status' => 409 ) );
@@ -1524,11 +1524,11 @@ final class Guarded {
 			// cannot be renamed from is one this file would have to be
 			// discarded from, and discarding it after filling it would leave
 			// the contents in the very place this method exists to avoid.
-			if ( ! self::same_filesystem( $temp, $path ) || ! @touch( $temp ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_touch -- a directory this plugin may not write to is answered by trying the next candidate.
+			if ( ! self::same_filesystem( $temp, $path ) || ! \BetterShield\Support\Quiet::run( static fn() => touch( $temp ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch -- a directory this plugin may not write to is answered by trying the next candidate.
 				continue;
 			}
 
-			@chmod( $temp, 0600 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- narrowed before the contents arrive; a host that refuses still gets the rename.
+			\BetterShield\Support\Quiet::run( static fn() => chmod( $temp, 0600 ) ); // Narrowed before the contents arrive; a host that refuses still gets the rename.
 
 			// Suppressed like every other call around it, and for the same
 			// reason: a directory this plugin may not write to is an answer, not
@@ -1536,8 +1536,8 @@ final class Guarded {
 			// wrote the site's full absolute server path into the error log —
 			// or onto the page, on a host showing warnings — every time it
 			// happened.
-			if ( false === @file_put_contents( $temp, $contents, LOCK_EX ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- the guarded writer's own staging write; the caller turns false into a WP_Error.
-				@unlink( $temp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- cleaning up a staging file we could not fill.
+			if ( false === \BetterShield\Support\Quiet::run( static fn() => file_put_contents( $temp, $contents, LOCK_EX ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- the guarded writer's own staging write; the caller turns false into a WP_Error.
+				\BetterShield\Support\Quiet::run( static fn() => unlink( $temp ) ); // Cleaning up a staging file we could not fill.
 				continue;
 			}
 
@@ -1552,8 +1552,8 @@ final class Guarded {
 	 * the directories sit on, because rename() refuses to cross one.
 	 */
 	private static function same_filesystem( string $a, string $b ): bool {
-		$one = @stat( dirname( $a ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable directory answers "no", which is the safe answer.
-		$two = @stat( dirname( $b ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+		$one = \BetterShield\Support\Quiet::run( static fn() => stat( dirname( $a ) ) ); // An unreadable directory answers "no", which is the safe answer.
+		$two = \BetterShield\Support\Quiet::run( static fn() => stat( dirname( $b ) ) ); // As above.
 
 		return is_array( $one ) && is_array( $two ) && $one['dev'] === $two['dev'];
 	}
@@ -1580,7 +1580,7 @@ final class Guarded {
 	 * @return true|\WP_Error
 	 */
 	private static function write_atomic( string $path, string $contents ) {
-		$existing = file_exists( $path ) ? @stat( $path ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file whose metadata cannot be read is written with the defaults below.
+		$existing = file_exists( $path ) ? \BetterShield\Support\Quiet::run( static fn() => stat( $path ) ) : false; // A file whose metadata cannot be read is written with the defaults below.
 		$before   = is_array( $existing ) ? \BetterShield\Integrity\Manifest::hash_file( $path, 'sha256' ) : null;
 		$mode     = is_array( $existing ) ? ( $existing['mode'] & 0777 ) : ( defined( 'FS_CHMOD_FILE' ) ? FS_CHMOD_FILE : 0644 );
 
@@ -1590,10 +1590,10 @@ final class Guarded {
 			return $temp;
 		}
 
-		@chmod( $temp, $mode ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- best effort; the rename below is what matters.
+		\BetterShield\Support\Quiet::run( static fn() => chmod( $temp, $mode ) ); // Best effort; the rename below is what matters.
 
-		if ( ! @rename( $temp, $path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rename -- turned into the refusal below; the warning would name both paths in somebody's log.
-			@unlink( $temp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- cleaning up after a failed rename.
+		if ( ! \BetterShield\Support\Quiet::run( static fn() => rename( $temp, $path ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rename -- turned into the refusal below; the warning would name both paths in somebody's log.
+			\BetterShield\Support\Quiet::run( static fn() => unlink( $temp ) ); // Cleaning up after a failed rename.
 
 			return new \WP_Error( 'bettershield_file_unwritable', __( 'The change was not applied: the file could not be replaced.', 'bettershield' ), array( 'status' => 409 ) );
 		}
@@ -1602,12 +1602,12 @@ final class Guarded {
 			// Both are refused rather than obeyed on most hosts, and a refusal
 			// here is not a failed write — the contents are already in place
 			// and correct. Attempted rather than reported for that reason.
-			@chown( $path, (int) $existing['uid'] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- see above.
-			@chgrp( $path, (int) $existing['gid'] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- see above.
+			\BetterShield\Support\Quiet::run( static fn() => chown( $path, (int) $existing['uid'] ) ); // See above.
+			\BetterShield\Support\Quiet::run( static fn() => chgrp( $path, (int) $existing['gid'] ) ); // See above.
 		}
 
 		if ( function_exists( 'opcache_invalidate' ) && 'php' === strtolower( pathinfo( $path, PATHINFO_EXTENSION ) ) ) {
-			@opcache_invalidate( $path, true ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unavailable under some SAPIs; harmless when it fails.
+			\BetterShield\Support\Quiet::run( static fn() => opcache_invalidate( $path, true ) ); // Unavailable under some SAPIs; harmless when it fails.
 		}
 
 		\BetterShield\Integrity\Baseline::follow_own_write( $path, $before );

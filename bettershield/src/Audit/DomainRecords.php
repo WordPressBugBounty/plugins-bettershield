@@ -368,7 +368,7 @@ final class DomainRecords {
 			return null;
 		}
 
-		$found = @dns_get_record( $name, $flags ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a failed lookup is answered as "could not tell", not as a warning in somebody's log.
+		$found = \BetterShield\Support\Quiet::run( static fn() => dns_get_record( $name, $flags ) ); // A failed lookup is answered as "could not tell", not as a warning in somebody's log.
 
 		if ( ! is_array( $found ) ) {
 			return null;

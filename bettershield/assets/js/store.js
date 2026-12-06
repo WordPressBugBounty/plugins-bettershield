@@ -988,6 +988,9 @@ export function StoreProvider( { children } ) {
 			// null and only `then` is carried into the confirmed retry — which
 			// would leave the old link retired and the new one never shown.
 			generateRecovery: ( onIssued ) => act( { path: '/bettershield/v1/recovery/regenerate', key: 'recovery', then: onIssued } ),
+			// A new link emailed to the administration address; one whose send
+			// was not accepted comes back to be shown once (#3059).
+			emailRecovery: ( onIssued ) => act( { path: '/bettershield/v1/recovery/email', key: 'recovery-email', then: onIssued } ),
 			// The answer carries the overview, which `act` takes in; the audit
 			// it ran moved the findings too, read again where they are read.
 			checkRecoveryReadiness: () =>

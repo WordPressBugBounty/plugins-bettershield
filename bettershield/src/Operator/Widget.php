@@ -233,8 +233,25 @@ final class Widget {
 			);
 		}
 
+		/*
+		 * Said as the dashboard's own banner says it, with when it ends and
+		 * where it is ended: "all protections are paused" was not so, and
+		 * gave neither (#3125).
+		 */
 		if ( SafeMode::is_active() ) {
-			$html .= '<p class="bs-widget__safe">' . esc_html__( 'Safe mode is on: all protections are paused. Settings are kept.', 'bettershield' ) . '</p>';
+			$until = SafeMode::until();
+
+			$html .= sprintf(
+				'<p class="bs-widget__safe">%s <a href="%s">%s</a></p>',
+				esc_html(
+					null !== $until
+						/* translators: %s: when safe mode ends. */
+						? sprintf( __( 'Safe mode is on until %s. Most protections are paused; settings are kept.', 'bettershield' ), \BetterShield\Support\Time::said( $until ) )
+						: __( 'Safe mode is on. Most protections are paused; settings are kept.', 'bettershield' )
+				),
+				esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ) ),
+				esc_html__( 'Review Safe Mode', 'bettershield' )
+			);
 		}
 
 		// A silenced site and a quiet one look identical from here, and the

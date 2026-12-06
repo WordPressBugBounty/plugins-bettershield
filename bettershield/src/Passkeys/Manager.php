@@ -940,12 +940,10 @@ final class Manager {
 	}
 
 	public static function b64url( string $raw ): string {
-		return rtrim( strtr( base64_encode( $raw ), '+/', '-_' ), '=' );
+		return \BetterShield\Support\Base64::url( $raw );
 	}
 
 	public static function b64url_decode( string $encoded ): string {
-		$decoded = base64_decode( strtr( $encoded, '-_', '+/' ), false );
-
-		return is_string( $decoded ) ? $decoded : '';
+		return \BetterShield\Support\Base64::from_url( $encoded ) ?? '';
 	}
 }

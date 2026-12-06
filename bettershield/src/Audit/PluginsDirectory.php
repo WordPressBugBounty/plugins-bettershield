@@ -61,7 +61,7 @@ final class PluginsDirectory {
 	 */
 	public static function report(): array {
 		$root  = untrailingslashit( WP_PLUGIN_DIR );
-		$names = is_dir( $root ) ? @scandir( $root ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable directory is answered below, not warned about.
+		$names = is_dir( $root ) ? \BetterShield\Support\Quiet::run( static fn() => scandir( $root ) ) : false; // An unreadable directory is answered below, not warned about.
 
 		if ( ! is_array( $names ) ) {
 			return array(

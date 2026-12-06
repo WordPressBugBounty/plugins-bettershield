@@ -170,7 +170,7 @@ export default function ListEditor( { title, intro, explain, note, entries, onCh
 												entry.author,
 												entry.added_at ? formatTime( entry.added_at ) : ''
 										  )
-										: __( 'new — saves with the form', 'bettershield' ) }
+										: __( 'new (saves with the form)', 'bettershield' ) }
 								</span>
 							</Cell>
 							<Cell align="end">

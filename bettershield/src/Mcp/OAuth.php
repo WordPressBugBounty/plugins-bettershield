@@ -1991,8 +1991,8 @@ final class OAuth {
 	 * The S256 transformation: the base64url of the verifier's SHA-256.
 	 */
 	private static function s256( string $verifier ): string {
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the challenge encoding RFC 7636 defines; not obfuscation.
-		return rtrim( strtr( base64_encode( hash( 'sha256', $verifier, true ) ), '+/', '-_' ), '=' );
+		// The challenge encoding RFC 7636 defines.
+		return \BetterShield\Support\Base64::url( hash( 'sha256', $verifier, true ) );
 	}
 
 	/**

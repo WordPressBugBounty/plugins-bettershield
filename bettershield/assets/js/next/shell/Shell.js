@@ -197,7 +197,7 @@ export default function Shell() {
 						<div className="bs-ds-content" key={ byAddOn ? route.section : `${ route.section }/${ route.tab }` }>
 							<ActionNotice route={ route } fallback={ headingRef } />
 							<UsageReminder />
-							{ isNetwork ? null : <MigrateNotice /> }
+							{ isNetwork ? null : <MigrateNotice fallback={ headingRef } /> }
 							{ isNetwork ? null : <SwitchOffNotice /> }
 							{ render( route ) }
 						</div>
@@ -205,7 +205,7 @@ export default function Shell() {
 						<div className="bs-app bs-ds-current" data-bs-scheme={ schemeAttribute( scheme ) } key={ byAddOn ? route.section : `${ route.section }/${ route.tab }` }>
 							<ActionNotice route={ route } fallback={ headingRef } />
 							<UsageReminder />
-							{ isNetwork ? null : <MigrateNotice /> }
+							{ isNetwork ? null : <MigrateNotice fallback={ headingRef } /> }
 							{ isNetwork ? null : <SwitchOffNotice /> }
 							{ render( route ) }
 						</div>

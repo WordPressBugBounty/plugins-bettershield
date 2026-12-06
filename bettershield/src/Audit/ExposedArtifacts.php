@@ -376,7 +376,7 @@ final class ExposedArtifacts {
 			return array();
 		}
 
-		$names = @scandir( $directory ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable folder is answered by asking about no archive in it.
+		$names = \BetterShield\Support\Quiet::run( static fn() => scandir( $directory ) ); // An unreadable folder is answered by asking about no archive in it.
 
 		if ( ! is_array( $names ) ) {
 			return array();
@@ -385,8 +385,8 @@ final class ExposedArtifacts {
 		$found = array();
 
 		foreach ( $names as $name ) {
-			if ( 1 === preg_match( self::ARCHIVE_PATTERN, $name ) && is_file( $directory . '/' . $name ) && 0 !== (int) @filesize( $directory . '/' . $name ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a size that cannot be read is not taken for an empty file.
-				$found[ $name ] = (int) @filemtime( $directory . '/' . $name ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a file whose time cannot be read sorts last.
+			if ( 1 === preg_match( self::ARCHIVE_PATTERN, $name ) && is_file( $directory . '/' . $name ) && 0 !== (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $directory . '/' . $name ) ) ) { // A size that cannot be read is not taken for an empty file.
+				$found[ $name ] = (int) \BetterShield\Support\Quiet::run( static fn() => filemtime( $directory . '/' . $name ) ); // A file whose time cannot be read sorts last.
 			}
 		}
 
@@ -412,7 +412,7 @@ final class ExposedArtifacts {
 			return array();
 		}
 
-		$names = @scandir( $directory ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable folder is answered by finding no tool in it.
+		$names = \BetterShield\Support\Quiet::run( static fn() => scandir( $directory ) ); // An unreadable folder is answered by finding no tool in it.
 
 		if ( ! is_array( $names ) ) {
 			return array();
@@ -438,8 +438,8 @@ final class ExposedArtifacts {
 
 			++$read;
 
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- the opening of a local file, read to recognize it; nothing is stored, echoed or run.
-			$opening = @file_get_contents( $file, false, null, 0, self::DISK_READ_BYTES );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the opening of a local file, read to recognize it; nothing is stored, echoed or run.
+			$opening = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::DISK_READ_BYTES ) );
 
 			if ( ! is_string( $opening ) || '' === $opening ) {
 				continue;
@@ -876,8 +876,8 @@ final class ExposedArtifacts {
 			return false;
 		}
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- the opening of a local file, read to recognize it; nothing is stored, echoed or run.
-		$opening = @file_get_contents( $file, false, null, 0, self::DISK_READ_BYTES );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the opening of a local file, read to recognize it; nothing is stored, echoed or run.
+		$opening = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::DISK_READ_BYTES ) );
 
 		if ( ! is_string( $opening ) || '' === $opening ) {
 			return false;
@@ -966,7 +966,7 @@ final class ExposedArtifacts {
 			);
 		}
 
-		$size = (int) @filesize( $absolute ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable size is refused below.
+		$size = (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ); // An unreadable size is refused below.
 
 		if ( $size <= 0 || $size > self::MAX_QUARANTINE_BYTES ) {
 			return new \WP_Error(
@@ -976,7 +976,7 @@ final class ExposedArtifacts {
 			);
 		}
 
-		$sha256 = (string) @hash_file( 'sha256', $absolute ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is refused by the writer below.
+		$sha256 = (string) \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $absolute ) ); // An unreadable file is refused by the writer below.
 
 		// A PHP file keeps a PHP file's name and runs nothing; anything else
 		// is left empty.
@@ -1082,7 +1082,7 @@ final class ExposedArtifacts {
 			);
 		}
 
-		$size = (int) @filesize( $absolute ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable size is refused below.
+		$size = (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ); // An unreadable size is refused below.
 
 		if ( $size <= 0 || $size > self::MAX_QUARANTINE_BYTES ) {
 			return new \WP_Error(
@@ -1092,7 +1092,7 @@ final class ExposedArtifacts {
 			);
 		}
 
-		$sha256 = (string) @hash_file( 'sha256', $absolute ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is refused by the writer below.
+		$sha256 = (string) \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $absolute ) ); // An unreadable file is refused by the writer below.
 		$undo   = \BetterShield\Files\Guarded::replace_verified( 'exposed_file_quarantine', $absolute, '', __( 'Downloadable file', 'bettershield' ), '' !== $sha256 ? $sha256 : null );
 
 		if ( is_wp_error( $undo ) ) {
@@ -1130,7 +1130,7 @@ final class ExposedArtifacts {
 	public static function artifact_too_large( string $path ): bool {
 		$absolute = self::artifact_file( $path );
 
-		return null !== $absolute && (int) @filesize( $absolute ) > self::MAX_QUARANTINE_BYTES; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable size is left to the move to refuse.
+		return null !== $absolute && (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) > self::MAX_QUARANTINE_BYTES; // An unreadable size is left to the move to refuse.
 	}
 
 	/**
@@ -1147,7 +1147,7 @@ final class ExposedArtifacts {
 			return false;
 		}
 
-		return (int) @filesize( $directory . '/' . $file ) > self::MAX_QUARANTINE_BYTES; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable size is left to the move to refuse.
+		return (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $directory . '/' . $file ) ) > self::MAX_QUARANTINE_BYTES; // An unreadable size is left to the move to refuse.
 	}
 
 	/**

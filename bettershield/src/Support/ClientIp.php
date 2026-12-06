@@ -334,8 +334,8 @@ final class ClientIp {
 
 	/** Whether two addresses are one, however each is written (an IPv6 address has several spellings). */
 	private static function same_address( string $a, string $b ): bool {
-		$a = '' === $a ? false : @inet_pton( $a ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable address is simply not the same one.
-		$b = '' === $b ? false : @inet_pton( $b ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+		$a = '' === $a ? false : \BetterShield\Support\Quiet::run( static fn() => inet_pton( $a ) ); // An unreadable address is simply not the same one.
+		$b = '' === $b ? false : \BetterShield\Support\Quiet::run( static fn() => inet_pton( $b ) ); // As above.
 
 		return false !== $a && false !== $b && $a === $b;
 	}
@@ -427,7 +427,7 @@ final class ClientIp {
 			return $ip;
 		}
 
-		$packed = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input keeps the literal.
+		$packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $ip ) ); // Invalid input keeps the literal.
 
 		if ( false === $packed || 16 !== strlen( $packed ) ) {
 			return $ip;
@@ -600,7 +600,7 @@ final class ClientIp {
 	 * @param string[] $ranges
 	 */
 	public static function in_ranges( string $ip, array $ranges ): bool {
-		$packed = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input answers false, not a warning.
+		$packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $ip ) ); // Invalid input answers false, not a warning.
 
 		if ( false === $packed ) {
 			return false;
@@ -615,7 +615,7 @@ final class ClientIp {
 		$unmapped = Ip::unmapped( $packed );
 
 		if ( null !== $unmapped ) {
-			$repacked = @inet_pton( $unmapped ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			$repacked = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $unmapped ) );
 
 			if ( false !== $repacked ) {
 				$packed = $repacked;
@@ -630,7 +630,7 @@ final class ClientIp {
 			}
 
 			if ( ! str_contains( $range, '/' ) ) {
-				$single = @inet_pton( $range ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$single = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $range ) );
 				if ( false !== $single && $single === $packed ) {
 					return true;
 				}
@@ -639,7 +639,7 @@ final class ClientIp {
 
 			list( $base, $bits ) = explode( '/', $range, 2 );
 
-			$base_packed = @inet_pton( trim( $base ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			$base_packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( trim( $base ) ) );
 			$bits        = (int) $bits;
 
 			if ( false === $base_packed || strlen( $base_packed ) !== strlen( $packed ) ) {

@@ -70,6 +70,10 @@ final class Packages {
 	 */
 	public const RUNNABLE_PATTERN = '(\\.(' . self::SERVER_PHP . '|inc|js)|(^|/)\\.htaccess|(^|/)\\.user\\.ini)$';
 
+	/** Files that hold only words or a picture, and names some servers run all the same. See is_data(). */
+	public const DATA_PATTERN      = '\\.(pot|po|mo|txt|md|png|jpg|jpeg|gif|webp|avif|ico)$';
+	public const INNER_PHP_PATTERN = '\\.(' . self::SERVER_PHP . '|inc)\\.';
+
 	/** How many added code files a preview names before it counts the rest. */
 	private const NAMED_CODE = 50;
 
@@ -961,6 +965,17 @@ final class Packages {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * Whether a path names a file that holds only words or a picture:
+	 * translations, documentation and images. Nothing runs one, so a
+	 * difference in it is a difference, not somebody's code (#3194). SVG is
+	 * left out, since a browser runs what is in it, and so is a name with a
+	 * PHP part before its last one, which some servers run.
+	 */
+	public static function is_data( string $path ): bool {
+		return 1 === preg_match( '#' . self::DATA_PATTERN . '#i', $path ) && 1 !== preg_match( '#' . self::INNER_PHP_PATTERN . '#i', $path );
 	}
 
 	/** Whether a path names a file a web server may run as code. */

@@ -75,6 +75,9 @@ function Line( { href, label, count, children = null } ) {
 export default function Attempts( { blocklist = [] } ) {
 	const { saveLoginProtection, busy } = useStore();
 	const [ days, setDays ] = useState( 7 );
+	// The lists wait behind one press: the card was a long read in the
+	// settings column, and Site activity has the whole story (#3123).
+	const [ open, setOpen ] = useState( false );
 	const [ read, setRead ] = useState( { status: 'loading', data: null } );
 	const saving = isWorking( busy, 'login-protection' );
 
@@ -125,14 +128,24 @@ export default function Attempts( { blocklist = [] } ) {
 	} else {
 		body = (
 			<>
-				<p className="bs-ds-tried__total">
-					{ sprintf(
-						/* translators: 1: number of failed sign-ins, 2: number of days. */
-						_n( '%1$s failed sign-in in the last %2$d days.', '%1$s failed sign-ins in the last %2$d days.', data.total, 'bettershield' ),
-						data.total.toLocaleString(),
-						data.days
-					) }
-				</p>
+				<div className="bs-ds-tried__summary">
+					<p className="bs-ds-tried__total">
+						{ sprintf(
+							/* translators: 1: number of failed sign-ins, 2: number of days. */
+							_n( '%1$s failed sign-in in the last %2$d days.', '%1$s failed sign-ins in the last %2$d days.', data.total, 'bettershield' ),
+							data.total.toLocaleString(),
+							data.days
+						) }
+					</p>
+					{ /* The log's search finds a row by its event's name. */ }
+					<Button type="link" size="sm" trailing="arrow-right" href={ activityUrl( { search: __( 'Sign-in failed', 'bettershield' ), since } ) }>
+						{ __( 'View in Site Activity', 'bettershield' ) }
+					</Button>
+					<Button type="link" size="sm" aria-expanded={ open } aria-controls="bs-ds-tried-detail" onClick={ () => setOpen( ! open ) }>
+						{ open ? __( 'Hide Networks and Names', 'bettershield' ) : __( 'Show Networks and Names', 'bettershield' ) }
+					</Button>
+				</div>
+				<div id="bs-ds-tried-detail" className="bs-ds-tried__detail" hidden={ ! open }>
 				<div className="bs-ds-tried__lists">
 					<section className="bs-ds-tried__list" aria-labelledby="bs-ds-tried-networks">
 						<h4 id="bs-ds-tried-networks" className="bs-ds-tried__head">
@@ -183,6 +196,7 @@ export default function Attempts( { blocklist = [] } ) {
 						{ __( 'Account marks a name that belongs to someone on this site. A blocked name is refused from every network.', 'bettershield' ) }
 					</p>
 				) : null }
+				</div>
 			</>
 		);
 	}

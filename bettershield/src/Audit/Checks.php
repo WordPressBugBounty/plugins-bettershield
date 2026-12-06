@@ -235,6 +235,10 @@ final class Checks {
 				'label' => __( 'Open Login & Access', 'bettershield' ),
 				'url'   => $ours( 'bettershield-protect', 'login', 'attempt_limit' ),
 			),
+			'login_url_unreachable'        => array(
+				'label' => __( 'Open Login & Access', 'bettershield' ),
+				'url'   => $ours( 'bettershield-protect', 'login', 'login_url' ),
+			),
 			'login_url_shadows_content'    => array(
 				'label' => __( 'Open Login & Access', 'bettershield' ),
 				'url'   => $ours( 'bettershield-protect', 'login', 'login_url' ),
@@ -496,9 +500,7 @@ final class Checks {
 	/**
 	 * Why an item's protection is not in force, in the evidence's words.
 	 *
-	 * Applied and unhooked is not "not switched on": in safe mode the
-	 * Evidence panel said so directly under the note that the item is set to
-	 * applied and paused (#1812). Applied, it is paused by safe mode or has
+	 * Applied and unhooked is not "not switched on" (#1812): applied, it has
 	 * come unhooked, as the "not working" finding says it (#1736).
 	 */
 	private static function why_not_in_force( string $item ): string {
@@ -506,7 +508,10 @@ final class Checks {
 			return 'enforcement_not_attached';
 		}
 
-		return \BetterShield\Recovery\SafeMode::is_active() ? 'paused_by_safe_mode' : 'hooks_detached';
+		// A pause is not reported here: an item held off only by safe mode
+		// opens no finding (held_by_pause()). Older rows may still carry
+		// 'paused_by_safe_mode', which the screens still read.
+		return 'hooks_detached';
 	}
 
 	/**
@@ -1256,7 +1261,7 @@ final class Checks {
 		$found = array();
 
 		foreach ( self::content_folders() as $name => $path ) {
-			$perms = @fileperms( $path ); // phpcs:ignore -- an unreadable path yields false, which is handled.
+			$perms = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // phpcs:ignore -- an unreadable path yields false, which is handled.
 
 			if ( false === $perms || ! ( $perms & 0002 ) ) {
 				continue;
@@ -1504,7 +1509,7 @@ final class Checks {
 				'title'          => __( 'Your recovery options aren’t confirmed yet', 'bettershield' ),
 				'severity'       => 'medium',
 				'why'            => __( 'If a setting locks you out, a recovery email or recovery codes get you back in. Neither is confirmed yet.', 'bettershield' ),
-				'break_note'     => __( 'Send the recovery email and confirm it arrived, or download the recovery codes. Nothing else on the site changes.', 'bettershield' ),
+				'break_note'     => __( 'Save a recovery link, confirm an emailed one arrived, or download the recovery codes. Nothing else on the site changes.', 'bettershield' ),
 				'reread'         => true,
 				'test'           => static function (): ?array {
 					if ( \BetterShield\Onboarding\QuickSetup::recovery_ready() || HostProtections::provides( 'recovery' ) ) {
@@ -1512,7 +1517,7 @@ final class Checks {
 					}
 
 					return array(
-						'link'          => RecoveryLink::usable() ? __( 'Sent, not confirmed yet', 'bettershield' ) : __( 'None', 'bettershield' ),
+						'link'          => self::recovery_link_standing(),
 						'offline_codes' => \BetterShield\Recovery\OfflineCodes::remaining(),
 					);
 				},
@@ -1805,6 +1810,10 @@ final class Checks {
 					 * being served again. Nothing here proves what a visitor
 					 * receives, and the copy does not claim it does.
 					 */
+					if ( self::held_by_pause( 'user_enumeration' ) ) {
+						return null;
+					}
+
 					if ( ! Manager::instance()->enforcement_attached( 'user_enumeration' ) ) {
 						return array( 'reason' => self::why_not_in_force( 'user_enumeration' ) );
 					}
@@ -2842,6 +2851,12 @@ final class Checks {
 					// Core's own filter, read rather than declared: asking it is
 					// the only accurate way to learn whether WordPress serves
 					// XML-RPC, since any plugin may already have turned it off.
+					// Switched on and held off only by safe mode: the score is
+					// the configured posture (#3125).
+					if ( self::held_by_pause( 'xmlrpc' ) ) {
+						return self::pingbacks_only_blocked() ? array( 'detail' => __( 'Pingbacks are blocked. The rest of XML-RPC, sign-ins included, still answers.', 'bettershield' ) ) : null;
+					}
+
 					// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 					if ( ! apply_filters( 'xmlrpc_enabled', true ) ) {
 						return null;
@@ -2933,7 +2948,7 @@ final class Checks {
 							: new \WP_Error( 'bettershield_audit_not_applicable', __( 'On a network, only network administrators have the file editors. The main site reports this.', 'bettershield' ) );
 					}
 
-					return Manager::instance()->enforcement_attached( 'file_editor' ) ? null : array( 'reason' => self::why_not_in_force( 'file_editor' ) );
+					return self::held_by_pause( 'file_editor' ) || Manager::instance()->enforcement_attached( 'file_editor' ) ? null : array( 'reason' => self::why_not_in_force( 'file_editor' ) );
 				},
 			),
 
@@ -3338,6 +3353,10 @@ final class Checks {
 						return null;
 					}
 
+					if ( self::held_by_pause( 'security_headers' ) ) {
+						return null;
+					}
+
 					if ( false !== has_filter( 'wp_headers', array( $manager, 'add_security_headers' ) ) ) {
 						$observed = Verification::last_absence( 'security_headers' );
 
@@ -3474,9 +3493,35 @@ final class Checks {
 				'break_note'     => __( 'Turn each one off and on again under Protection; sign-in fixes are on Protection › Login & Access. If it stops working again, another plugin is probably undoing it.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {
+					// During safe mode every protection is held off on purpose,
+					// which is not a site move or another plugin (#3125).
+					if ( \BetterShield\Recovery\SafeMode::is_active() ) {
+						return null;
+					}
+
 					$broken = self::protections_not_working();
 
 					return array() === $broken ? null : $broken;
+				},
+			),
+
+			/*
+			 * Refused before it is turned on (LoginUrl::validate()); this is
+			 * the host that changed afterwards. Re-read with the posture, so
+			 * it goes as soon as the address is turned off.
+			 */
+			'login_url_unreachable' => array(
+				'group'          => Areas::ACCESS,
+				'title'          => __( 'Your custom sign-in address has stopped opening', 'bettershield' ),
+				'severity'       => 'high',
+				'why'            => __( 'Your host answers it with its own “not found” page before WordPress runs, so nobody who is signed out can sign in.', 'bettershield' ),
+				'break_note'     => __( 'Stay signed in and turn the address off, or ask your host to send every address to WordPress. Signed out? Your recovery link or a recovery code still works.', 'bettershield' ),
+				'hardening_item' => null,
+				'reread'         => true,
+				'test'           => static function (): ?array {
+					$address = \BetterShield\Hardening\Item\LoginUrl::unreachable_address();
+
+					return null === $address ? null : array( 'address' => $address );
 				},
 			),
 
@@ -3568,7 +3613,7 @@ final class Checks {
 						return null; // Nothing to report about a file we cannot find.
 					}
 
-					$perms = @fileperms( $path ); // phpcs:ignore -- an unreadable path yields false, which is handled.
+					$perms = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // phpcs:ignore -- an unreadable path yields false, which is handled.
 
 					if ( false === $perms ) {
 						return null;
@@ -3660,6 +3705,10 @@ final class Checks {
 					// <generator>. Asking the page's hook first returned early
 					// on the usual theme snippet, which removes that one hook
 					// and leaves every feed naming the version.
+					if ( self::held_by_pause( 'version_disclosure' ) ) {
+						return null;
+					}
+
 					$surfaces = array(
 						'xhtml'   => array( array( 'wp_head', 'wp_generator' ) ),
 						'rss2'    => array( array( 'rss2_head', 'the_generator' ), array( 'commentsrss2_head', 'the_generator' ) ),
@@ -4136,5 +4185,39 @@ final class Checks {
 		}
 
 		return 'unknown';
+	}
+
+	/**
+	 * Where the recovery link stands, said as the Recovery tab says it: "Sent"
+	 * for a link only ever shown on screen sent the owner looking for an
+	 * email that never existed (#3059).
+	 */
+	public static function recovery_link_standing(): string {
+		if ( ! RecoveryLink::link_exists() ) {
+			return __( 'None', 'bettershield' );
+		}
+
+		if ( RecoveryLink::expired() ) {
+			return __( 'Expired', 'bettershield' );
+		}
+
+		if ( RecoveryLink::shown_only() ) {
+			return RecoveryLink::saved() ? __( 'Shown once, saved', 'bettershield' ) : __( 'Shown once, not emailed, not saved yet', 'bettershield' );
+		}
+
+		if ( false === \BetterShield\Audit\Auditor::recovery_mail_result() ) {
+			return __( 'Email could not be sent', 'bettershield' );
+		}
+
+		return __( 'Emailed, not confirmed yet', 'bettershield' );
+	}
+
+	/**
+	 * Whether an item is switched on and held off only by safe mode. The
+	 * score is the configured posture, not the live one, so a pause does not
+	 * open findings that close again an hour later (#3125).
+	 */
+	private static function held_by_pause( string $item ): bool {
+		return \BetterShield\Recovery\SafeMode::is_active() && Manager::instance()->is_active( $item );
 	}
 }

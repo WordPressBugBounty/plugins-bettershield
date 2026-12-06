@@ -415,17 +415,21 @@ final class Report {
 		}
 
 		if ( in_array( (string) ( $filter['severity'] ?? '' ), self::SEVERITIES, true ) ) {
+			$minor = IncomingPackage::minor_slugs();
+
 			// Scanner::severity_of_change(), as a condition, in its order.
 			$where .= " AND (CASE WHEN change_type = 'unreadable' THEN 'low'"
+				. " WHEN change_type = 'modified' AND context <> %s AND LOWER( path ) REGEXP %s AND LOWER( path ) NOT REGEXP %s THEN 'low'"
 				. " WHEN change_type = 'removed' THEN 'medium'"
 				. ' WHEN unconfirmed_update = ' . KnownWrites::EXPLAINED . " THEN 'medium'"
+				. ( array() === $minor ? '' : " WHEN change_type = '" . IncomingPackage::CHANGE_TYPE . "' AND slug IN (" . implode( ', ', array_fill( 0, count( $minor ), '%s' ) ) . ") THEN 'low'" )
 				. " WHEN change_type = '" . IncomingPackage::CHANGE_TYPE . "' THEN 'high'"
 				. " WHEN change_type = 'added' AND context = %s THEN 'medium'"
 				. " WHEN context = %s THEN 'medium'"
 				. " WHEN change_type = 'added' AND context <> %s AND LOWER( path ) NOT REGEXP %s THEN 'medium'"
 				. " WHEN unconfirmed_update = 1 THEN 'high'"
 				. " ELSE 'critical' END) = %s";
-			$args   = array_merge( $args, array( Unpublished::CONTEXT_CONFIG, Manifest::CONTEXT_EXTRA, Manifest::CONTEXT_CORE, Packages::RUNNABLE_PATTERN, (string) $filter['severity'] ) );
+			$args   = array_merge( $args, array( Manifest::CONTEXT_EXTRA, Packages::DATA_PATTERN, Packages::INNER_PHP_PATTERN ), $minor, array( Unpublished::CONTEXT_CONFIG, Manifest::CONTEXT_EXTRA, Manifest::CONTEXT_CORE, Packages::RUNNABLE_PATTERN, (string) $filter['severity'] ) );
 		}
 
 		if ( '' !== (string) ( $filter['search'] ?? '' ) ) {
@@ -860,6 +864,11 @@ final class Report {
 	public static function loudest_open( int $limit = 3 ): array {
 		global $wpdb;
 
+		$minor    = IncomingPackage::minor_slugs();
+		$packages = array() === $minor ? '' : 'WHEN change_type = %s AND slug IN (' . implode( ', ', array_fill( 0, count( $minor ), '%s' ) ) . ') THEN 3';
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fixed SQL with placeholders, and every value is bound.
+
 		// 0 is critical, 1 high, 2 medium and 3 low. Added code is what the web server
 		// runs or reads as configuration: Scanner::can_execute(), as a pattern.
 		$rows = $wpdb->get_results(
@@ -867,6 +876,8 @@ final class Report {
 				"SELECT id, path, change_type, context, slug, unconfirmed_update FROM %i WHERE site_id = 0 AND status IN ('new','acknowledged')
 				 ORDER BY CASE
 					WHEN change_type = 'unreadable' THEN 3
+					WHEN change_type = 'modified' AND context <> %s AND LOWER( path ) REGEXP %s AND LOWER( path ) NOT REGEXP %s THEN 3
+					{$packages}
 					WHEN change_type = 'removed' OR context = %s OR unconfirmed_update = %d THEN 2
 					WHEN change_type = %s THEN 1
 					WHEN change_type = 'added' AND ( context = %s OR ( context <> %s AND LOWER( path ) NOT REGEXP %s ) ) THEN 2
@@ -875,19 +886,25 @@ final class Report {
 				 END,
 				 CASE WHEN change_type = 'added' AND LOWER( path ) REGEXP %s THEN 0 ELSE 1 END,
 				 detected_at DESC, id DESC LIMIT %d",
-				Schema::table( 'integrity_changes' ),
-				Manifest::CONTEXT_EXTRA,
-				KnownWrites::EXPLAINED,
-				IncomingPackage::CHANGE_TYPE,
-				Unpublished::CONTEXT_CONFIG,
-				Manifest::CONTEXT_CORE,
-				Packages::RUNNABLE_PATTERN,
-				// Within a grade, added code first: a root PHP file ranked with
-				// the sitemaps beside it (#1968).
-				Packages::CODE_PATTERN,
-				max( 1, min( 20, $limit ) )
+				array_merge(
+					array( Schema::table( 'integrity_changes' ), Manifest::CONTEXT_EXTRA, Packages::DATA_PATTERN, Packages::INNER_PHP_PATTERN ),
+					array() === $minor ? array() : array_merge( array( IncomingPackage::CHANGE_TYPE ), $minor ),
+					array(
+						Manifest::CONTEXT_EXTRA,
+						KnownWrites::EXPLAINED,
+						IncomingPackage::CHANGE_TYPE,
+						Unpublished::CONTEXT_CONFIG,
+						Manifest::CONTEXT_CORE,
+						Packages::RUNNABLE_PATTERN,
+						// Within a grade, added code first: a root PHP file ranked with
+						// the sitemaps beside it (#1968).
+						Packages::CODE_PATTERN,
+						max( 1, min( 20, $limit ) ),
+					)
+				)
 			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		if ( '' !== $wpdb->last_error ) {
 			throw new \RuntimeException( 'File change listing failed.' );

@@ -19,24 +19,61 @@ import { coverage, goal, scoreSplit } from '../data/overview';
 import { findingsUrl } from '../../nav';
 import { scanProgress } from '../../ui/scan';
 
+/**
+ * What fixing the serious findings reaches, naming only the severities that
+ * are open: "3 critical and high" over three high ones and no critical read
+ * as a critical the owner could not find (#3192).
+ *
+ * @param {Object} reach goal()'s answer.
+ * @return {string} The sentence, with its markup.
+ */
+function goalWords( reach ) {
+	if ( ! reach.critical ) {
+		return sprintf(
+			/* translators: 1: how many high findings are open, 2: the score fixing them would reach. */
+			_n(
+				'Fixing the <strong>%1$d high finding</strong> takes you to <em>%2$d</em>',
+				'Fixing the <strong>%1$d high findings</strong> takes you to <em>%2$d</em>',
+				reach.count,
+				'bettershield'
+			),
+			reach.count,
+			reach.target
+		);
+	}
+
+	if ( ! reach.high ) {
+		return sprintf(
+			/* translators: 1: how many critical findings are open, 2: the score fixing them would reach. */
+			_n(
+				'Fixing the <strong>%1$d critical finding</strong> takes you to <em>%2$d</em>',
+				'Fixing the <strong>%1$d critical findings</strong> takes you to <em>%2$d</em>',
+				reach.count,
+				'bettershield'
+			),
+			reach.count,
+			reach.target
+		);
+	}
+
+	return sprintf(
+		/* translators: 1: how many critical and high findings are open, at least one of each, 2: the score fixing them would reach. */
+		_n(
+			'Fixing the <strong>%1$d critical and high finding</strong> takes you to <em>%2$d</em>',
+			'Fixing the <strong>%1$d critical and high findings</strong> takes you to <em>%2$d</em>',
+			reach.count,
+			'bettershield'
+		),
+		reach.count,
+		reach.target
+	);
+}
+
 function GoalLine( { reach } ) {
 	return (
 		<div className="bs-ds-hero__goalrow">
 			<p className="bs-ds-hero__goal">
-				{ createInterpolateElement(
-					sprintf(
-						/* translators: 1: how many critical or high findings are open, 2: the score fixing them would reach. */
-						_n(
-							'Fixing the <strong>%1$d critical or high finding</strong> takes you to <em>%2$d</em>',
-							'Fixing the <strong>%1$d critical and high findings</strong> takes you to <em>%2$d</em>',
-							reach.count,
-							'bettershield'
-						),
-						reach.count,
-						reach.target
-					),
-					{ strong: <strong />, em: <em /> }
-				) }
+				{ createInterpolateElement( goalWords( reach ), { strong: <strong />, em: <em /> } ) }
 			</p>
 			<Badge tone="brand">
 				{ sprintf(

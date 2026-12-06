@@ -592,7 +592,7 @@ final class Manifest {
 				return $unreachable( __( 'The theme’s published copy couldn’t be downloaded, so it was compared with how it was when BetterShield first checked it. It is tried again on the next check.', 'bettershield' ) );
 			}
 
-			$size = (int) @filesize( $archive ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a missing file reads as zero, handled below.
+			$size = (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $archive ) ); // A missing file reads as zero, handled below.
 
 			// At the cap the transfer was cut off, and a cut archive can't be read.
 			if ( $size <= 0 || $size >= self::THEME_PACKAGE_MAX_BYTES ) {
@@ -737,7 +737,7 @@ final class Manifest {
 			return null;
 		}
 
-		$hash = @hash_file( 'md5' === $algo ? 'md5' : 'sha256', $absolute_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is a result, not a warning to print into someone's dashboard.
+		$hash = \BetterShield\Support\Quiet::run( static fn() => hash_file( 'md5' === $algo ? 'md5' : 'sha256', $absolute_path ) ); // An unreadable file is a result, not a warning to print into someone's dashboard.
 
 		return is_string( $hash ) && '' !== $hash ? $hash : null;
 	}

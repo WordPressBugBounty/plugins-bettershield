@@ -64,15 +64,15 @@ final class DiskSpace {
 			}
 
 			// The same volume, reached by two folders, is one answer.
-			$stat   = @stat( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a folder that cannot be read is simply measured.
+			$stat   = \BetterShield\Support\Quiet::run( static fn() => stat( $path ) ); // A folder that cannot be read is simply measured.
 			$device = is_array( $stat ) ? (string) $stat['dev'] : $path;
 
 			if ( isset( $seen[ $device ] ) ) {
 				continue;
 			}
 
-			$free  = function_exists( 'disk_free_space' ) ? @disk_free_space( $path ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a host that disables it is answered with "could not tell".
-			$total = function_exists( 'disk_total_space' ) ? @disk_total_space( $path ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+			$free  = function_exists( 'disk_free_space' ) ? \BetterShield\Support\Quiet::run( static fn() => disk_free_space( $path ) ) : false; // A host that disables it is answered with "could not tell".
+			$total = function_exists( 'disk_total_space' ) ? \BetterShield\Support\Quiet::run( static fn() => disk_total_space( $path ) ) : false; // As above.
 
 			if ( ! is_numeric( $free ) || ! is_numeric( $total ) || (float) $total <= 0 ) {
 				continue;

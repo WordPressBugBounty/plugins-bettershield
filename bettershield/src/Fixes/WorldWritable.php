@@ -43,7 +43,7 @@ final class WorldWritable {
 		$folders = array();
 
 		foreach ( Checks::content_folders() as $name => $path ) {
-			$perms = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is reported below as a reason.
+			$perms = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is reported below as a reason.
 
 			if ( false !== $perms && ! ( $perms & 0002 ) ) {
 				continue;
@@ -92,7 +92,7 @@ final class WorldWritable {
 			$seen[ $name ] = true;
 
 			clearstatcache( true, $path );
-			$perms = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable offers no undo.
+			$perms = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable offers no undo.
 
 			if ( false === $perms || ( $perms & 07777 ) !== (int) ( $applied['mode'] ?? -1 ) || (int) ( $prior['mode'] ?? -1 ) < 0 ) {
 				continue;
@@ -170,7 +170,7 @@ final class WorldWritable {
 		$applied = is_array( $entry->applied_state ) ? $entry->applied_state : array();
 		$name    = (string) ( $prior['name'] ?? '' );
 		$path    = Checks::content_folders()[ $name ] ?? '';
-		$perms   = '' === $path ? false : @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused below.
+		$perms   = '' === $path ? false : \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is refused below.
 
 		if ( false === $perms || ( $perms & 07777 ) !== (int) ( $applied['mode'] ?? -1 ) ) {
 			return new \WP_Error( 'bettershield_mode_changed', __( 'The folder’s permissions changed since, so undo left them alone.', 'bettershield' ), array( 'status' => 409 ) );
@@ -178,7 +178,7 @@ final class WorldWritable {
 
 		$before = (int) ( $prior['mode'] ?? -1 );
 
-		if ( $before < 0 || ! @chmod( $path, $before ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- the refusal below is the report.
+		if ( $before < 0 || ! \BetterShield\Support\Quiet::run( static fn() => chmod( $path, $before ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- the refusal below is the report.
 			Ledger::mark_revert_failed( $token, 'chmod' );
 
 			return new \WP_Error( 'bettershield_mode_unchanged', __( 'The folder’s permissions could not be put back.', 'bettershield' ), array( 'status' => 409 ) );
@@ -216,7 +216,7 @@ final class WorldWritable {
 			return new \WP_Error( 'bettershield_mode_refused', self::reason( 'windows' ) );
 		}
 
-		$perms   = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused below.
+		$perms   = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is refused below.
 		$refusal = self::refusal( $path, $perms );
 
 		if ( '' !== $refusal ) {
@@ -236,14 +236,14 @@ final class WorldWritable {
 			return new \WP_Error( 'bettershield_ledger_failed', __( 'Nothing was changed: the undo record could not be saved.', 'bettershield' ) );
 		}
 
-		$set = @chmod( $path, $after ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- a refusal is reported below.
+		$set = \BetterShield\Support\Quiet::run( static fn() => chmod( $path, $after ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- a refusal is reported below.
 
 		clearstatcache( true, $path );
 
-		$now = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable counts as not taken.
+		$now = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable counts as not taken.
 
 		if ( ! $set || false === $now || ( $now & 07777 ) !== $after || ! wp_is_writable( $path ) ) {
-			@chmod( $path, $before ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- best effort back to where it was; the refusal says so.
+			\BetterShield\Support\Quiet::run( static fn() => chmod( $path, $before ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- best effort back to where it was; the refusal says so.
 			clearstatcache( true, $path );
 			Ledger::mark_reverted( $token );
 
@@ -291,7 +291,7 @@ final class WorldWritable {
 			return self::reason( 'unresolved' );
 		}
 
-		$owner = @fileowner( $real ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused.
+		$owner = \BetterShield\Support\Quiet::run( static fn() => fileowner( $real ) ); // Unreadable is refused.
 
 		if ( ! function_exists( 'posix_geteuid' ) || false === $owner ) {
 			return self::reason( 'owner_unknown' );

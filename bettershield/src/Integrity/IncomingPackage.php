@@ -465,7 +465,7 @@ final class IncomingPackage {
 
 		Writer::instance()->record(
 			'package_unverified',
-			Writer::SEVERITY_HIGH,
+			self::only_data( $paths, (bool) $result['partial'] ) ? Writer::SEVERITY_LOW : Writer::SEVERITY_HIGH,
 			array(
 				'object_type' => 'plugin',
 				'object_id'   => $slug,
@@ -482,7 +482,7 @@ final class IncomingPackage {
 			)
 		);
 
-		self::open_finding( $slug, $version, $manifest, $result['differs'], $changed );
+		self::open_finding( $slug, $version, $manifest, $result['differs'], $changed, (bool) $result['partial'] );
 	}
 
 	/* ---- the finding the screen answers --------------------------------- */
@@ -497,8 +497,9 @@ final class IncomingPackage {
 	 * @param array{algo: string, files: array<string, mixed>, version: string} $manifest
 	 * @param array<string, string>                                             $differs Path to the hash that arrived.
 	 * @param string[]                                                          $changed Paths an adoption no longer covers.
+	 * @param bool                                                              $partial Whether some files were not compared.
 	 */
-	private static function open_finding( string $slug, string $version, array $manifest, array $differs, array $changed ): void {
+	private static function open_finding( string $slug, string $version, array $manifest, array $differs, array $changed, bool $partial ): void {
 		global $wpdb;
 
 		$files     = array();
@@ -527,6 +528,9 @@ final class IncomingPackage {
 			'truncated'       => $truncated,
 			'adopted_changed' => array() !== $changed,
 			'changed'         => array_slice( $changed, 0, self::MAX_SHOWN ),
+			'partial'         => $partial,
+			// Whose list it was compared with, for the row to name (#3194).
+			'source'          => (string) ( $manifest['source'] ?? '' ),
 		);
 
 		$open          = self::mismatches();
@@ -644,7 +648,36 @@ final class IncomingPackage {
 			'truncated'       => (bool) ( $open['truncated'] ?? false ),
 			'adopted_changed' => (bool) ( $open['adopted_changed'] ?? false ),
 			'changed'         => array_values( array_map( 'strval', (array) ( $open['changed'] ?? array() ) ) ),
+			// A difference kept before the source was is named by whose plugin it is.
+			'source'          => (string) ( $open['source'] ?? '' ) ?: ( Manifest::from_publisher( $slug ) ? Manifest::SOURCE_PUBLISHER : Manifest::SOURCE_DIRECTORY ),
 		);
+	}
+
+	/**
+	 * Whether everything that differs in a package is words or pictures, so
+	 * no code arrived that its publisher did not ship. A check that didn't
+	 * reach every file can't say so.
+	 *
+	 * @param string[] $paths
+	 */
+	private static function only_data( array $paths, bool $partial ): bool {
+		return ! $partial && array() !== $paths && array() === array_filter( $paths, static fn( $path ): bool => ! Packages::is_data( (string) $path ) );
+	}
+
+	/** Whether a slug's open difference is in files nothing runs. */
+	public static function is_minor( string $slug ): bool {
+		$open = self::mismatch( $slug );
+
+		return null !== $open && empty( $open['truncated'] ) && self::only_data( array_keys( (array) ( $open['files'] ?? array() ) ), ! empty( $open['partial'] ) );
+	}
+
+	/**
+	 * Every slug is_minor() is true of, for a query that grades many rows.
+	 *
+	 * @return string[]
+	 */
+	public static function minor_slugs(): array {
+		return array_values( array_filter( array_map( 'strval', array_keys( self::mismatches() ) ), array( self::class, 'is_minor' ) ) );
 	}
 
 	/**
@@ -1283,7 +1316,7 @@ final class IncomingPackage {
 
 			++$present;
 
-			$size   = (int) @filesize( $absolute );
+			$size   = (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) );
 			$bytes += max( 0, $size );
 
 			$actual = Manifest::hash_file( $absolute, (string) $manifest['algo'] );

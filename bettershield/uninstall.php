@@ -59,6 +59,12 @@ if ( class_exists( '\\BetterShield\\Events\\Writer' ) ) {
 	\BetterShield\Events\Writer::instance()->stand_down();
 }
 
+// The quiet-call helper the folder cleanup below uses, whether or not the
+// plugin booted.
+if ( ! class_exists( '\\BetterShield\\Support\\Quiet' ) && is_file( __DIR__ . '/src/Support/Quiet.php' ) ) {
+	require_once __DIR__ . '/src/Support/Quiet.php';
+}
+
 if ( ! function_exists( 'bettershield_uninstall_opted_in' ) ) {
 	/**
 	 * Whether a site of this network asked for its data to go.
@@ -623,7 +629,7 @@ if ( ! function_exists( 'bettershield_uninstall_hand_back_quarantine' ) ) {
 					// A link is unlinked, never followed: unlink acts on the
 					// link itself, so whatever it pointed at is left alone.
 					if ( is_link( $bettershield_path ) || is_file( $bettershield_path ) ) {
-						@unlink( $bettershield_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- a folder this plugin created, emptied at the owner's explicit request and only after its contents were packaged; what will not go leaves the folder standing, which is the report.
+						\BetterShield\Support\Quiet::run( static fn() => unlink( $bettershield_path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- a folder this plugin created, emptied at the owner's explicit request and only after its contents were packaged; what will not go leaves the folder standing, which is the report.
 					}
 				}
 
@@ -644,7 +650,7 @@ if ( ! function_exists( 'bettershield_uninstall_hand_back_quarantine' ) ) {
 		 * the one thing now listable — the seals were unlinked before the
 		 * folder was known to survive, which is the wrong order.
 		 */
-		$bettershield_entries = @scandir( $folder ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the folder was found above; one that vanished since is a result, not a defect, and a false answer keeps the seals and the folder both.
+		$bettershield_entries = \BetterShield\Support\Quiet::run( static fn() => scandir( $folder ) ); // The folder was found above; one that vanished since is a result, not a defect, and a false answer keeps the seals and the folder both.
 		$bettershield_left    = array_diff(
 			false === $bettershield_entries ? array() : $bettershield_entries,
 			array_merge( array( '.', '..' ), BetterShield\Files\Quarantine::SEALS )
@@ -658,11 +664,11 @@ if ( ! function_exists( 'bettershield_uninstall_hand_back_quarantine' ) ) {
 			$bettershield_path = $folder . '/' . $bettershield_seal;
 
 			if ( is_link( $bettershield_path ) || is_file( $bettershield_path ) ) {
-				@unlink( $bettershield_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- as above.
+				\BetterShield\Support\Quiet::run( static fn() => unlink( $bettershield_path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- as above.
 			}
 		}
 
-		@rmdir( $folder ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions -- as above; a folder that still holds something stays, and says so by still being there.
+		\BetterShield\Support\Quiet::run( static fn() => rmdir( $folder ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- as above; a folder that still holds something stays, and says so by still being there.
 
 		return ! is_dir( $folder );
 	}

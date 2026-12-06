@@ -1,10 +1,14 @@
 /**
  * The "move its jobs to BetterShield" notices after the Quick Setup: one per
- * plugin, stacked.
+ * plugin, the first shown and the rest behind one button.
  */
 
 .bs-ds-migrate {
 	display: flex;
 	flex-direction: column;
 	gap: var(--bs-ds-space-sm);
+}
+
+.bs-ds-migrate__more {
+	display: flex;
 }

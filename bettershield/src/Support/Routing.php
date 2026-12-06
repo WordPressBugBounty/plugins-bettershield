@@ -78,7 +78,7 @@ final class Routing {
 				array(
 					'pretty'     => is_array( $stored ) && isset( $stored['pretty'] ) ? (bool) $stored['pretty'] : null,
 					'checked_at' => time(),
-				),
+				) + ( is_array( $stored ) ? $stored : array() ),
 				true
 			);
 		} else {
@@ -87,10 +87,20 @@ final class Routing {
 				array(
 					'pretty'     => $answer,
 					'checked_at' => time(),
-				),
+					// A live sign-in address is one of those addresses, and
+					// the one that locks people out: asked by itself.
+				) + ( $answer ? array() : array( 'sign_in' => \BetterShield\Hardening\Item\LoginUrl::asks_open() ) ),
 				// Read wherever a REST address is built: see HotOptions.
 				true
 			);
+
+			$address = \BetterShield\Hardening\Item\LoginUrl::unreachable_address();
+
+			// Said now rather than at the next audit: nobody signed out can
+			// sign in meanwhile (#3195). The audit closes it again.
+			if ( null !== $address && false !== get_option( \BetterShield\Audit\Auditor::META_OPTION, false ) && ! \BetterShield\Audit\Auditor::is_open( 'login_url_unreachable' ) ) {
+				\BetterShield\Audit\Auditor::open_now( 'login_url_unreachable', array( 'address' => $address ) );
+			}
 		}
 
 		return null === $answer ? self::pretty_works() : $answer;
@@ -101,11 +111,12 @@ final class Routing {
 	 * reports it, where the owner is waiting for the truth. Re-check asks now.
 	 *
 	 * @param bool $now Ask whatever the age of the last answer.
+	 * @param int  $age How old an answer may be, in seconds.
 	 */
-	public static function fresh( bool $now = false ): ?bool {
+	public static function fresh( bool $now = false, int $age = self::FRESH ): ?bool {
 		$stored = get_option( self::OPTION );
 
-		if ( ! $now && is_array( $stored ) && isset( $stored['checked_at'] ) && time() - (int) $stored['checked_at'] < self::FRESH ) {
+		if ( ! $now && is_array( $stored ) && isset( $stored['checked_at'] ) && time() - (int) $stored['checked_at'] < $age ) {
 			return self::pretty_works();
 		}
 

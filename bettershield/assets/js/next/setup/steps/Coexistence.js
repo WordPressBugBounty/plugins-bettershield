@@ -279,20 +279,42 @@ export function twoFactorMove( plugin, moves, { counted = true } = {} ) {
 		parts.push( sprintf( _n( '%s account keeps its authenticator app.', '%s accounts keep their authenticator app.', move.moving, 'bettershield' ), formatCount( move.moving ) ) );
 	}
 
-	if ( move.staying > 0 ) {
-		const more = move.staying - ( move.named || [] ).length;
-		const names = more > 0 ? [ ...move.named, sprintf( /* translators: %s: how many more accounts. */ _n( '%s more', '%s more', more, 'bettershield' ), formatCount( more ) ) ] : move.named || [];
+	// The first few by name, and how many more.
+	const people = ( named, count ) => {
+		const more = count - named.length;
 
+		return listOf( more > 0 ? [ ...named, sprintf( /* translators: %s: how many more accounts. */ _n( '%s more', '%s more', more, 'bettershield' ), formatCount( more ) ) ] : named );
+	};
+	const passkeys = move.passkeys || 0;
+	const others = move.staying - passkeys;
+
+	if ( passkeys > 0 ) {
+		parts.push(
+			sprintf(
+				/* translators: 1: the names of the accounts. 2: the plugin's name. */
+				_n(
+					'%1$s uses a passkey in %2$s and must set up two-factor again, and signs in with only a password until then.',
+					'%1$s use a passkey in %2$s and must set up two-factor again, and sign in with only a password until then.',
+					passkeys,
+					'bettershield'
+				),
+				people( move.passkeys_named || [], passkeys ),
+				plugin.name
+			)
+		);
+	}
+
+	if ( others > 0 ) {
 		parts.push(
 			sprintf(
 				/* translators: %s: the names of the accounts. */
 				_n(
 					'%s must set up two-factor again, and signs in with only a password until then.',
 					'%s must set up two-factor again, and sign in with only a password until then.',
-					move.staying,
+					others,
 					'bettershield'
 				),
-				listOf( names )
+				people( move.named || [], others )
 			)
 		);
 	}
@@ -388,6 +410,8 @@ export default function Coexistence() {
 	const moves = state.coexistence?.two_factor_move || [];
 	// Another plugin's settings the step can bring over.
 	const offered = state.coexistence?.imports || [];
+	// Every plugin whose settings can be read, with or without anything left to bring.
+	const readable = state.coexistence?.readable || [];
 	// WordPress's own sign-in page, under any folder it is installed in.
 	const signInHome = state.coexistence?.sign_in_default || '/wp-login.php';
 
@@ -877,6 +901,23 @@ export default function Coexistence() {
 							{ limitsLine( source ) }
 						</span>
 					) ) }
+					{ /* A plugin on this card whose settings can't be read: said for each, not only when none can be (#3116). */ }
+					{ ( row.plugins || [] )
+						.filter( ( name ) => ! imports.some( ( source ) => source.name === name ) && ! readable.includes( name ) )
+						.map( ( name ) => (
+							<span key={ `unread:${ name }` }>
+								<strong>
+									{ sprintf(
+										/* translators: %s: a plugin's name. */
+										__( 'From %s:', 'bettershield' ),
+										name
+									) }
+								</strong>{ ' ' }
+								{ 'login_limits' === row.job
+									? __( 'nothing comes over. Its attempt numbers and address lists stay with it.', 'bettershield' )
+									: __( 'nothing comes over. Its settings stay with it.', 'bettershield' ) }
+							</span>
+						) ) }
 					<span>
 						{ 'login_url' === row.job && row.address_waits
 							? // Held for the way back in, it does not come over on continue (#3116).

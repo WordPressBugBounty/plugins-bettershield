@@ -44,7 +44,7 @@ final class SignInExtras {
 	 * long one try of them pauses the connection, and whether the way back
 	 * in is ready, which refusing them waits for.
 	 *
-	 * @return array{names: string[], minutes: int, recovery_ready: bool, recovery_receipt: string}
+	 * @return array{names: string[], minutes: int, recovery_ready: bool, recovery_receipt: string, recovery_mailed: bool}
 	 */
 	public static function names_state(): array {
 		$names = QuickSetup::common_names();
@@ -56,6 +56,9 @@ final class SignInExtras {
 			// 'pending' when the recovery email is the way back and only the
 			// owner's word that it arrived is missing.
 			'recovery_receipt' => QuickSetup::recovery_receipt(),
+			// Whether the link on record was emailed, as the Recovery tab
+			// reads it: an arrival is asked of an emailed link only (#3059).
+			'recovery_mailed'  => true === \BetterShield\Audit\Auditor::recovery_mail_result() && ! \BetterShield\Recovery\RecoveryLink::shown_only(),
 		);
 	}
 

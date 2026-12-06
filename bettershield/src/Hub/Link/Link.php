@@ -255,7 +255,7 @@ final class Link {
 
 		$pair = sodium_crypto_sign_keypair();
 
-		update_option( self::KEY_OPTION, base64_encode( sodium_crypto_sign_secretkey( $pair ) ), false );
+		update_option( self::KEY_OPTION, \BetterShield\Support\Base64::encode( sodium_crypto_sign_secretkey( $pair ) ), false );
 		update_option(
 			self::OPTION,
 			array(
@@ -521,7 +521,7 @@ final class Link {
 
 	/** The secret key, or '' when there is none or it is not one. */
 	private static function secret(): string {
-		$secret = base64_decode( (string) get_option( self::KEY_OPTION, '' ), true );
+		$secret = \BetterShield\Support\Base64::decode( (string) get_option( self::KEY_OPTION, '' ) ) ?? false;
 
 		return is_string( $secret ) && self::SECRET_BYTES === strlen( $secret ) ? $secret : '';
 	}
@@ -554,6 +554,6 @@ final class Link {
 
 	/** Base64 for a URL or a header: the alphabet's two symbols swapped, and no padding. */
 	private static function base64url( string $bytes ): string {
-		return rtrim( strtr( base64_encode( $bytes ), '+/', '-_' ), '=' );
+		return \BetterShield\Support\Base64::url( $bytes );
 	}
 }

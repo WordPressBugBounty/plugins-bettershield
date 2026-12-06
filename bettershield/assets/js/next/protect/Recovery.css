@@ -65,6 +65,14 @@
 	color: var(--bs-ds-color-text-primary);
 }
 
+/* Generate and Email side by side, wrapping on a narrow card. */
+.bs-ds-wayback__controls {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--bs-ds-space-xs);
+}
+
 .bs-ds-wayback__actions {
 	display: flex;
 	flex-wrap: wrap;

@@ -214,15 +214,15 @@ final class Certificate {
 		$errno  = 0;
 		$errstr = '';
 
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a site this server cannot reach from inside is a stored "could not check", never a warning printed into a dashboard.
-		$socket = @stream_socket_client(
+		// A site this server cannot reach from inside is a stored "could not check", never a warning printed into a dashboard.
+		$socket = \BetterShield\Support\Quiet::run( static fn() => stream_socket_client(
 			'ssl://' . $host . ':' . $port,
 			$errno,
 			$errstr,
 			self::TIMEOUT_SECONDS,
 			STREAM_CLIENT_CONNECT,
 			$context
-		);
+		) );
 
 		if ( false === $socket ) {
 			return null;

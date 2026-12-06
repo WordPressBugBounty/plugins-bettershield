@@ -335,7 +335,11 @@ export default function SafeFixes( { register, onSettled, onChosen, onAttention,
 			   short, as Ready says it again a screen later (#2840).
 			*/ }
 			<p className="bs-ds-setup__note bs-ds-setup__note--wide">
-				{ keepHyphenated( __( 'Left off for now: a custom sign-in address and Strict HTTPS (HSTS). A mistake with either can lock people out.', 'bettershield' ) ) }
+				{ keepHyphenated(
+					state.address_on
+						? __( 'Left off for now: Strict HTTPS (HSTS). A mistake with it can lock people out.', 'bettershield' )
+						: __( 'Left off for now: a custom sign-in address and Strict HTTPS (HSTS). A mistake with either can lock people out.', 'bettershield' )
+				) }
 			</p>
 		</>
 	);

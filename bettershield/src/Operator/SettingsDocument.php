@@ -220,7 +220,7 @@ final class SettingsDocument {
 		$sections   = array(
 			'hardening'           => __( 'Hardening', 'bettershield' ),
 			'password_policy'     => __( 'Password policy', 'bettershield' ),
-			'login_protection'    => __( 'Login protection', 'bettershield' ),
+			'login_protection'    => __( 'Sign-in limits', 'bettershield' ),
 			'two_factor_policy'   => __( 'Two-factor requirement', 'bettershield' ),
 			'passkey_policy'      => __( 'Passkey-only sign-in', 'bettershield' ),
 			'security_txt'        => __( 'Security contact (security.txt)', 'bettershield' ),
@@ -352,7 +352,7 @@ final class SettingsDocument {
 		if ( isset( $document['login_protection'] ) && is_array( $document['login_protection'] ) ) {
 			$settings[] = self::settings_row(
 				'login_protection',
-				__( 'Login protection', 'bettershield' ),
+				__( 'Sign-in limits', 'bettershield' ),
 				self::portable_login_protection( Protection::instance()->settings() ),
 				// A file exported before the attempt limit had a switch of its
 				// own names it `enabled`; read as the stored option of that

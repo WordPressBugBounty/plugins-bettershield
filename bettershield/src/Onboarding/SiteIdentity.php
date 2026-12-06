@@ -141,7 +141,7 @@ final class SiteIdentity {
 	private static function stored( array $record ): array {
 		foreach ( array( 'home', 'original' ) as $key ) {
 			if ( isset( $record[ $key ] ) && '' !== (string) $record[ $key ] ) {
-				$record[ $key ] = self::ENCODED . base64_encode( (string) $record[ $key ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- not obfuscation: kept out of reach of a search-replace, and read back by decoded().
+				$record[ $key ] = self::ENCODED . \BetterShield\Support\Base64::encode( (string) $record[ $key ] ); // Kept out of reach of a search-replace, and read back by decoded().
 			}
 		}
 
@@ -157,7 +157,7 @@ final class SiteIdentity {
 			return $value;
 		}
 
-		$plain = base64_decode( substr( $value, strlen( self::ENCODED ) ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- the other half of stored().
+		$plain = \BetterShield\Support\Base64::decode( substr( $value, strlen( self::ENCODED ) ) ) ?? false; // The other half of stored().
 
 		return is_string( $plain ) ? $plain : '';
 	}

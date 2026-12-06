@@ -6,6 +6,7 @@
 import { useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import Alert from '../ui/Alert';
+import Button from '../ui/Button';
 import { whenPhrase } from '../../ui/when';
 import { dismiss, isDismissed } from '../data/dismissed';
 import { awake } from '../data/overview';
@@ -17,9 +18,31 @@ import { awake } from '../data/overview';
  */
 export default function StatusAlert( { overview, onClosed } ) {
 	const audit = overview.generated_at || '';
+	// Named, and not closed while it is true: nobody signed out can sign in
+	// until it is answered, and "Do first" lists only a few (#3195).
+	const locked = awake( overview.findings || [] ).find( ( finding ) => 'login_url_unreachable' === finding.id );
 	// The audit it was closed on, so a newer audit brings it back while the
 	// screen stays open.
 	const [ closedOn, setClosedOn ] = useState( null );
+
+	if ( locked ) {
+		return (
+			<Alert
+				tone="warning"
+				layout="default"
+				title={ locked.title }
+				desc={ locked.break_note }
+				actions={
+					locked.control ? (
+						<Button type="secondary" size="sm" href={ locked.control.url }>
+							{ locked.control.label }
+						</Button>
+					) : undefined
+				}
+			/>
+		);
+	}
+
 	const hidden = closedOn === audit || isDismissed( 'status', audit );
 
 	if ( hidden || ! audit ) {

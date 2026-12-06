@@ -1510,7 +1510,7 @@ final class Command {
 			 * failed exactly when they were locked out (#2178).
 			 */
 			$url  = null;
-			$sent = RecoveryLink::issue_and_mail( $url );
+			$sent = RecoveryLink::issue_and_mail( $url, __( 'It was made on the server with WP-CLI, by someone who asked for a new link.', 'bettershield' ) );
 
 			if ( null === $sent ) {
 				\WP_CLI::error( 'The recovery link could not be stored, so none was issued; the previous one still stands.' );
@@ -1748,8 +1748,8 @@ final class Command {
 			$json = (string) wp_json_encode( SettingsDocument::export(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
 
 			if ( '' !== $path ) {
-				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- an operator's own file, at the operator's own request; the line below says what happened without a second, rawer copy of it.
-				if ( false === @file_put_contents( $path, $json . "\n" ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- an operator's own file, at the operator's own request; the line below says what happened without a second, rawer copy of it.
+				if ( false === \BetterShield\Support\Quiet::run( static fn() => file_put_contents( $path, $json . "\n" ) ) ) {
 					\WP_CLI::error( sprintf( 'Could not write %s.', $path ) );
 				}
 				\WP_CLI::success( sprintf( 'Settings written to %s.', $path ) );
@@ -1770,8 +1770,8 @@ final class Command {
 			\WP_CLI::error( 'Name a readable settings document to import.' );
 		}
 
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_get_contents -- an operator's own file, named on the command line; the error below says what happened.
-		$document = json_decode( (string) @file_get_contents( $path ), true );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_get_contents -- an operator's own file, named on the command line; the error below says what happened.
+		$document = json_decode( (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $path ) ), true );
 		if ( ! is_array( $document ) ) {
 			\WP_CLI::error( 'That file is not a JSON document.' );
 		}

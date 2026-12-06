@@ -557,8 +557,11 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 							),
 							pkg.total
 								? sprintf(
-										/* translators: %s: number of files. */
-										_n( '%s file differs from the WordPress.org download', '%s files differ from the WordPress.org download', pkg.total, 'bettershield' ),
+										'publisher' === pkg.source
+											? /* translators: %s: number of files. */
+											  _n( '%s file differs from the publisher’s download', '%s files differ from the publisher’s download', pkg.total, 'bettershield' )
+											: /* translators: %s: number of files. */
+											  _n( '%s file differs from the WordPress.org download', '%s files differ from the WordPress.org download', pkg.total, 'bettershield' ),
 										formatCount( pkg.total )
 								  )
 								: '',
@@ -568,7 +571,7 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 					</span>
 				</span>
 				<span role="cell">
-					<SeverityMeter severity="high" />
+					<SeverityMeter severity={ changeSeverity( change.change_type, change.severity || 'high' ) } />
 				</span>
 				<span className="bs-ds-fcrow__actions" role="cell">
 					{ mayChangeSharedCode() ? (

@@ -1639,7 +1639,7 @@ final class Listeners {
 			return;
 		}
 
-		$hash = @hash_file( 'sha256', $target['path'] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable file is not a save to record.
+		$hash = \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $target['path'] ) ); // An unreadable file is not a save to record.
 
 		if ( false === $hash ) {
 			return;
@@ -1664,7 +1664,7 @@ final class Listeners {
 
 		clearstatcache( true, $save['path'] );
 
-		$hash = is_file( $save['path'] ) ? @hash_file( 'sha256', $save['path'] ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the same: unreadable is nothing to record.
+		$hash = is_file( $save['path'] ) ? \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $save['path'] ) ) : false; // The same: unreadable is nothing to record.
 
 		if ( false === $hash || hash_equals( $save['hash'], $hash ) ) {
 			return;

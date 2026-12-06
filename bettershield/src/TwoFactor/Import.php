@@ -17,7 +17,7 @@
  * turning it back on finds everything as it was.
  *
  * What cannot come over is said, never skipped quietly: an account whose
- * factor there is not an authenticator app (an email code, a security key),
+ * factor there is not an authenticator app (an email code, a passkey),
  * or whose secret cannot be read, is named to the owner before the switch
  * and recorded after it, which emails the account where the site's alert
  * settings send account notices to it (administrators by default, everyone
@@ -267,12 +267,18 @@ final class Import {
 	 * before it happens: how many accounts keep their app, how many are
 	 * already set up here, and who cannot come over.
 	 *
-	 * @return array{moving: int, already: int, staying: int, named: string[], codes_moving: int}
+	 * `staying` counts everyone who can't come over. Of those, the accounts
+	 * with only a passkey there are counted in `passkeys` and named apart.
+	 *
+	 * @return array{moving: int, already: int, staying: int, named: string[], passkeys: int, passkeys_named: string[], codes_moving: int}
 	 */
 	public static function preview( string $file ): array {
 		$moving  = 0;
 		$already = 0;
 		$named   = array();
+		$keyed   = array();
+		$keys    = 0;
+		$passkey = self::passkey_only( $file );
 		$staying = 0;
 		$with    = 0;
 		$manager = Manager::instance();
@@ -280,7 +286,9 @@ final class Import {
 		$hashes  = self::hashes_of( $file );
 
 		foreach ( self::accounts( $file ) as $user_id => $secret ) {
-			if ( $manager->enabled( $user_id ) ) {
+			$by_passkey = in_array( $user_id, $passkey, true );
+
+			if ( $manager->enabled( $user_id ) || ( $by_passkey && self::has_passkey_here( $user_id ) ) ) {
 				++$already;
 			} elseif ( '' !== $secret ) {
 				++$moving;
@@ -288,18 +296,26 @@ final class Import {
 			} else {
 				++$staying;
 
-				if ( count( $named ) < self::NAMED ) {
+				if ( $by_passkey ) {
+					++$keys;
+
+					if ( count( $keyed ) < self::NAMED ) {
+						$keyed[] = self::display_name( $user_id );
+					}
+				} elseif ( count( $named ) < self::NAMED ) {
 					$named[] = self::display_name( $user_id );
 				}
 			}
 		}
 
 		return array(
-			'moving'       => $moving,
-			'already'      => $already,
-			'staying'      => $staying,
-			'named'        => $named,
-			'codes_moving' => $with,
+			'moving'         => $moving,
+			'already'        => $already,
+			'staying'        => $staying,
+			'named'          => $named,
+			'passkeys'       => $keys,
+			'passkeys_named' => $keyed,
+			'codes_moving'   => $with,
 		);
 	}
 
@@ -312,12 +328,13 @@ final class Import {
 	 */
 	public static function carry( string $file ) {
 		$accounts = self::accounts( $file );
+		$passkey  = self::passkey_only( $file );
 		$manager  = Manager::instance();
 		$moving   = array();
 		$staying  = array();
 
 		foreach ( $accounts as $user_id => $secret ) {
-			if ( $manager->enabled( $user_id ) ) {
+			if ( $manager->enabled( $user_id ) || ( in_array( $user_id, $passkey, true ) && self::has_passkey_here( $user_id ) ) ) {
 				continue;
 			}
 
@@ -381,11 +398,15 @@ final class Import {
 		$moved  = 0;
 		$codes  = self::codes_of( $file );
 		$hashes = self::hashes_of( $file );
+		$stored = self::hashes_of( $file, true );
 
 		foreach ( $moving as $user_id => $secret ) {
 			if ( $manager->adopt( $user_id, $secret ) ) {
 				++$moved;
-				self::record( 'two_factor_moved', $user_id, $name, BackupCodes::bring_over( $user_id, $codes[ $user_id ] ?? array(), $hashes[ $user_id ] ?? array() ) );
+				// Whether it had codes there at all: an account that never
+				// made any isn't told its codes "did not move" (#3116).
+				$had = array() !== ( $codes[ $user_id ] ?? array() ) || array() !== ( $stored[ $user_id ] ?? array() );
+				self::record( 'two_factor_moved', $user_id, $name, BackupCodes::bring_over( $user_id, $codes[ $user_id ] ?? array(), $hashes[ $user_id ] ?? array() ), $had );
 			} else {
 				$staying[] = $user_id;
 			}
@@ -564,6 +585,17 @@ final class Import {
 	 * @return array<int, string> User ID => secret.
 	 */
 	public static function accounts( string $file ): array {
+		// Last, so an account with another factor there is read by that one.
+		return self::factors( $file ) + array_fill_keys( self::passkey_only( $file ), '' );
+	}
+
+	/**
+	 * The accounts whose factor a plugin keeps as one, an app or otherwise,
+	 * without those that only have a passkey there.
+	 *
+	 * @return array<int, string> User ID => secret.
+	 */
+	private static function factors( string $file ): array {
 		switch ( self::SOURCES[ $file ] ?? '' ) {
 			case 'two_factor':
 				return self::from_two_factor();
@@ -574,6 +606,103 @@ final class Import {
 		}
 
 		return array();
+	}
+
+	/**
+	 * The accounts whose only factor in a plugin is a passkey. WP 2FA and
+	 * Wordfence keep those apart from their two-factor records, so reading
+	 * the records alone missed them, and they lost their second factor with
+	 * nothing said (#3196). Two Factor lists a security key's provider with
+	 * the others, so its accounts are in the records already.
+	 *
+	 * @return int[] Lowest ID first.
+	 */
+	public static function passkey_only( string $file ): array {
+		$ids = array();
+
+		switch ( self::SOURCES[ $file ] ?? '' ) {
+			case 'wp_2fa':
+				$ids = self::wp_2fa_passkeys();
+				break;
+			case 'wordfence':
+				$ids = self::wordfence_passkeys();
+				break;
+		}
+
+		if ( array() === $ids ) {
+			return array();
+		}
+
+		$ids = array_values( array_diff( $ids, array_keys( self::factors( $file ) ) ) );
+		sort( $ids );
+
+		return $ids;
+	}
+
+	/** Whether the account can already sign in with a passkey of BetterShield's own. */
+	private static function has_passkey_here( int $user_id ): bool {
+		return \BetterShield\Passkeys\Store::count_usable_for_user( $user_id ) > 0;
+	}
+
+	/**
+	 * WP 2FA's passkeys: one user meta row each, as JSON, named by the
+	 * credential. A challenge left by an unfinished setup shares the prefix
+	 * and holds no key. Read only while its passkeys are switched on, and a
+	 * key that is off or revoked signs nobody in.
+	 *
+	 * @return int[]
+	 */
+	private static function wp_2fa_passkeys(): array {
+		global $wpdb;
+
+		// Read as Migrate reads it: this site's own, else the one WP 2FA keeps
+		// for the whole network while it is network-activated.
+		$policy = get_option( 'wp_2fa_policy', null );
+
+		if ( null === $policy && is_multisite() ) {
+			$policy = get_site_option( 'wp_2fa_policy', array() );
+		}
+
+		// On for everyone, or for the roles it names.
+		if ( ! is_array( $policy ) || ( empty( $policy['enable_passkeys'] ) && empty( $policy['enable_passkeys_certain_roles'] ) ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- another plugin's passkeys, read whole in one query; the key's name ends in the credential, which no API looks up.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT m.user_id, m.meta_value FROM {$wpdb->usermeta} m INNER JOIN {$wpdb->users} u ON u.ID = m.user_id WHERE m.meta_key LIKE %s", $wpdb->esc_like( 'wp_2fa_passkey_' ) . '%' ) );
+		$ids  = array();
+
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$stored = json_decode( (string) $row->meta_value, true );
+			$key    = is_array( $stored ) && is_array( $stored['extra'] ?? null ) ? $stored['extra'] : array();
+
+			if ( ! empty( $key['public_key'] ) && ! empty( $key['enabled'] ) && empty( $key['revoked'] ) ) {
+				$ids[ (int) $row->user_id ] = true;
+			}
+		}
+
+		return array_keys( $ids );
+	}
+
+	/**
+	 * Wordfence's passkeys: a table of the network's own, one row per key,
+	 * which versions before 9 don't have. Only the accounts that may use one.
+	 *
+	 * @return int[]
+	 */
+	private static function wordfence_passkeys(): array {
+		global $wpdb;
+
+		$quiet = $wpdb->suppress_errors( true );
+
+		try {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- another plugin's own table; there is no API for it, and nothing is written to it.
+			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT p.user_id FROM %i p INNER JOIN {$wpdb->users} u ON u.ID = p.user_id", $wpdb->base_prefix . 'wfls_passkeys' ) );
+		} finally {
+			$wpdb->suppress_errors( $quiet );
+		}
+
+		return \BetterShield\Onboarding\Coexistence::wfls_passkey_users( array_map( 'intval', is_array( $ids ) ? $ids : array() ) );
 	}
 
 	/**
@@ -713,11 +842,12 @@ final class Import {
 	/**
 	 * The hashes Two Factor and WP 2FA keep of each account's unused backup
 	 * codes, made with `wp_hash_password()`; anything else in the list is
-	 * left out.
+	 * left out, unless $any asks whether the account kept any codes at all.
 	 *
+	 * @param bool $any Every code kept, in a form read here or not.
 	 * @return array<int, string[]> User ID => hashes.
 	 */
-	private static function hashes_of( string $file ): array {
+	private static function hashes_of( string $file, bool $any = false ): array {
 		$key = array(
 			'two_factor' => '_two_factor_backup_codes',
 			'wp_2fa'     => 'wp_2fa_backup_codes',
@@ -731,7 +861,8 @@ final class Import {
 
 		foreach ( array_keys( self::accounts( $file ) ) as $user_id ) {
 			$stored = get_user_meta( (int) $user_id, $key, true );
-			$kept   = array_values( array_filter( is_array( $stored ) ? $stored : array(), array( BackupCodes::class, 'is_wordpress_hash' ) ) );
+			// With $any, every code it kept, in a form read here or not.
+			$kept = array_values( array_filter( is_array( $stored ) ? $stored : array(), $any ? 'is_string' : array( BackupCodes::class, 'is_wordpress_hash' ) ) );
 
 			if ( array() !== $kept ) {
 				$out[ (int) $user_id ] = $kept;
@@ -808,7 +939,7 @@ final class Import {
 		return $secret;
 	}
 
-	private static function record( string $type, int $user_id, string $name, int $codes = 0 ): void {
+	private static function record( string $type, int $user_id, string $name, int $codes = 0, bool $had = false ): void {
 		Writer::instance()->record(
 			$type,
 			'two_factor_moved' === $type ? Writer::SEVERITY_INFO : Writer::SEVERITY_MEDIUM,
@@ -818,6 +949,7 @@ final class Import {
 				'context'     => array(
 					'name'  => $name,
 					'codes' => $codes,
+					'had'   => $had,
 				),
 			)
 		);

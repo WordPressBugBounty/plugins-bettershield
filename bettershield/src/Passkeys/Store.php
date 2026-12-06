@@ -107,7 +107,7 @@ final class Store {
 			self::challenge_key( $handle ),
 			array(
 				'purpose'   => $purpose,
-				'challenge' => base64_encode( $challenge ),
+				'challenge' => \BetterShield\Support\Base64::encode( $challenge ),
 				'user'      => $user_id,
 				'session'   => self::session_mark(),
 			),
@@ -238,7 +238,7 @@ final class Store {
 			return null;
 		}
 
-		$challenge = base64_decode( (string) ( $stored['challenge'] ?? '' ), true );
+		$challenge = \BetterShield\Support\Base64::decode( (string) ( $stored['challenge'] ?? '' ) ) ?? false;
 
 		return is_string( $challenge ) && '' !== $challenge ? $challenge : null;
 	}

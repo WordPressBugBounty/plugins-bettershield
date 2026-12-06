@@ -96,6 +96,10 @@ final class Plugin {
 		// made on activation, which an update does not run.
 		Recovery\RecoveryLink::catch_up_network();
 
+		// Before the audit below, which answers from this record: after it,
+		// the page that brought a new answer still audited the old one (#3185).
+		Support\Observed::record();
+
 		// Folders an older release guarded with index.php, which the uploads
 		// code block makes useless, are guarded properly as soon as somebody
 		// looks rather than on tomorrow's task. Two option reads otherwise.
@@ -132,8 +136,20 @@ final class Plugin {
 				}
 			}
 		}
+	}
 
-		Support\Observed::record();
+	/**
+	 * What an updated network owes whether or not anybody opens a screen: its
+	 * own recovery link. Left to the first dashboard page, a network updated
+	 * by its host had none, and a super admin who couldn't sign in couldn't
+	 * open one (#3188). Made by a cron run or a WP-CLI command, where no
+	 * visitor waits, and by the sign-in page, where that person is; one
+	 * option read in each once the link exists.
+	 */
+	public static function catch_up_without_a_screen(): void {
+		if ( wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			Recovery\RecoveryLink::catch_up_network();
+		}
 	}
 
 	/**
@@ -293,6 +309,7 @@ final class Plugin {
 		 * wp-admin/menu.php, so these hooks fire on a real screen and nowhere
 		 * else.
 		 */
+		Support\Observed::register();
 		add_action( 'admin_menu', array( self::class, 'catch_up_on_screen' ) );
 		add_action( 'upgrader_process_complete', array( self::class, 'after_upgrade' ), 10, 2 );
 		add_action( 'network_admin_menu', array( self::class, 'catch_up_on_screen' ) );
@@ -308,6 +325,8 @@ final class Plugin {
 		 * left a site with no way back in.
 		 */
 		if ( is_multisite() ) {
+			add_action( 'init', array( self::class, 'catch_up_without_a_screen' ) );
+			add_action( 'login_init', array( Recovery\RecoveryLink::class, 'catch_up_network' ) );
 			add_action(
 				'wp_initialize_site',
 				static function ( $site, $args = array() ): void {

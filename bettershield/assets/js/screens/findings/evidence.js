@@ -205,7 +205,7 @@ export function entryText( item ) {
 	if ( isHookEntry( item ) ) {
 		const said = sprintf(
 			/* translators: 1: a hook name, 2: how often it runs, e.g. "hourly" or "once", 3: when it runs next. */
-			__( '%1$s — %2$s, next run %3$s', 'bettershield' ),
+			__( '%1$s: %2$s, next run %3$s', 'bettershield' ),
 			item.hook,
 			item.schedule || __( 'once', 'bettershield' ),
 			evidenceText( item.next_run, 'next_run' )
@@ -226,7 +226,7 @@ export function entryText( item ) {
 	if ( isNamespaceEntry( item ) ) {
 		return sprintf(
 			/* translators: 1: a REST API namespace, 2: how many of its routes are open to visitors. */
-			_n( '%1$s — %2$d open route', '%1$s — %2$d open routes', item.open, 'bettershield' ),
+			_n( '%1$s: %2$d open route', '%1$s: %2$d open routes', item.open, 'bettershield' ),
 			item.namespace,
 			item.open
 		);

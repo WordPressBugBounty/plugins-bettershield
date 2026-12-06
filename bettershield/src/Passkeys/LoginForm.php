@@ -125,8 +125,8 @@ final class LoginForm {
 		// Bounded and quiet: an assertion is a few kilobytes, and an anonymous
 		// endpoint must not be a lever on memory or the error log. A body cut
 		// short does not decode, and is refused as bad input below.
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the request body, read once with a ceiling.
-		$raw  = (string) @file_get_contents( 'php://input', false, null, 0, self::MAX_BODY_BYTES );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the request body, read once with a ceiling.
+		$raw  = (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( 'php://input', false, null, 0, self::MAX_BODY_BYTES ) );
 		$body = json_decode( $raw, true );
 
 		self::send( self::sign_in_answer( is_array( $body ) ? $body : array() ) );

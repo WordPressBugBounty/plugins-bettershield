@@ -154,7 +154,89 @@ const openedBy = ( context ) => [
 		: null,
 ];
 
+/**
+ * How long a pause lasts, in words.
+ *
+ * @param {number} seconds The pause's length.
+ * @return {?string} e.g. "for 1 hour", or null when unknown.
+ */
+function pauseFor( seconds ) {
+	const total = Number( seconds ) || 0;
+
+	if ( total <= 0 ) {
+		return null;
+	}
+
+	if ( 0 === total % 3600 ) {
+		/* translators: %d: hours a pause lasts. */
+		return sprintf( _n( 'for %d hour', 'for %d hours', total / 3600, 'bettershield' ), total / 3600 );
+	}
+
+	const minutes = Math.max( 1, Math.round( total / 60 ) );
+
+	/* translators: %d: minutes a pause lasts. */
+	return sprintf( _n( 'for %d minute', 'for %d minutes', minutes, 'bettershield' ), minutes );
+}
+
+/**
+ * How safe mode started, how long for, and the printed codes left: every
+ * start read "Safe mode started" alone (#3125).
+ *
+ * @param {Object} context The row's context.
+ * @return {Array} Its phrases.
+ */
+function pauseStarted( context ) {
+	const via = {
+		recovery_link: __( 'with the recovery link', 'bettershield' ),
+		recovery_code: __( 'with a printed recovery code', 'bettershield' ),
+		'wp-cli': __( 'from WP-CLI', 'bettershield' ),
+	}[ context.via ];
+
+	return [
+		via || null,
+		pauseFor( context.duration_seconds ),
+		'remaining' in context
+			? sprintf(
+					/* translators: %d: printed recovery codes still unused. */
+					_n( '%d code left', '%d codes left', Number( context.remaining ), 'bettershield' ),
+					Number( context.remaining )
+			  )
+			: null,
+	];
+}
+
+/**
+ * How safe mode ended: early by a person, or by running out.
+ *
+ * @param {Object} context The row's context.
+ * @return {Array} Its phrases.
+ */
+function pauseEnded( context ) {
+	return [
+		{
+			manual: __( 'ended early', 'bettershield' ),
+			// The row already says it came through WP-CLI.
+			'wp-cli': __( 'ended early', 'bettershield' ),
+			expired: __( 'ran its full time', 'bettershield' ),
+		}[ context.reason ] || null,
+	];
+}
+
 const CONTEXT_PHRASES = {
+	safe_mode_entered: pauseStarted,
+	network_safe_mode_entered: pauseStarted,
+	safe_mode_exited: pauseEnded,
+	network_safe_mode_exited: pauseEnded,
+	// Tries the window held back from the log, which the row never said.
+	recovery_link_failed: ( context ) => [
+		Number( context.unlogged_attempts ) > 0
+			? sprintf(
+					/* translators: %d: failed tries counted but not listed one by one. */
+					_n( 'and %d more try', 'and %d more tries', Number( context.unlogged_attempts ), 'bettershield' ),
+					Number( context.unlogged_attempts )
+			  )
+			: null,
+	],
 	two_factor_skipped: openedBy,
 	session_without_sign_in: openedBy,
 	user_role_changed: ( context ) => [

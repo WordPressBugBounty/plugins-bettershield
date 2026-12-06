@@ -173,6 +173,8 @@ final class Manager {
 	 */
 	public function enforce(): void {
 		if ( \BetterShield\Recovery\SafeMode::is_active() ) {
+			$this->keep_sign_in_address();
+
 			return;
 		}
 
@@ -239,6 +241,19 @@ final class Manager {
 		// And the sign-in part of username privacy kept for a plugin credited with it.
 		foreach ( self::sign_in_privacy_routes() as $route ) {
 			remove_filter( $route[0], array( $this, $route[1] ), $route[2] );
+		}
+
+		$this->keep_sign_in_address();
+	}
+
+	/**
+	 * While safe mode runs, the moved sign-in address keeps answering beside
+	 * /wp-login.php. The pause is for the person who was locked out; everyone
+	 * else goes on signing in where they always have (#3195).
+	 */
+	private function keep_sign_in_address(): void {
+		if ( $this->is_active( 'login_url' ) ) {
+			Item\LoginUrl::answer_while_paused( $this->item_state( 'login_url' ) );
 		}
 	}
 

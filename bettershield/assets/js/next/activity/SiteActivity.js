@@ -654,7 +654,7 @@ function SamplingNotice( { sampling } ) {
 					<li key={ item.type }>
 						{ sprintf(
 							/* translators: 1: what happened, 2: how many are listed, 3: how many happened in total this hour. */
-							__( '%1$s — %2$d listed, of %3$d so far this hour', 'bettershield' ),
+							__( '%1$s: %2$d listed, of %3$d so far this hour', 'bettershield' ),
 							item.label,
 							item.recorded,
 							item.recorded + item.dropped
@@ -1691,7 +1691,7 @@ export default function SiteActivity( { network = false } ) {
 							{ appending
 								? __( 'Loading…', 'bettershield' )
 								: appendFailed
-								? __( 'That Did Not Load — Try Again', 'bettershield' )
+								? __( 'That Did Not Load: Try Again', 'bettershield' )
 								: __( 'Show Older Entries', 'bettershield' ) }
 						</Button>
 					) : null }

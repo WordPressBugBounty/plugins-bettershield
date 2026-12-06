@@ -479,8 +479,8 @@ final class DirectoryBrowsing {
 				continue;
 			}
 
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a directory this process may not list is one with nothing to report, not a warning to write into a log.
-			foreach ( (array) @scandir( $entry['path'] ) as $name ) {
+			// A directory this process may not list is one with nothing to report, not a warning to write into a log.
+			foreach ( (array) \BetterShield\Support\Quiet::run( static fn() => scandir( $entry['path'] ) ) as $name ) {
 				if ( '.' === $name || '..' === $name || is_link( $entry['path'] . '/' . $name ) || ! is_dir( $entry['path'] . '/' . $name ) ) {
 					continue;
 				}

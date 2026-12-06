@@ -39,7 +39,7 @@ function resultBadge( status ) {
 		{
 			applied: [ __( 'Applied', 'bettershield' ), 'brand' ],
 			refused: [ __( 'Refused', 'bettershield' ), 'neutral' ],
-			uncertain: [ __( 'Didn’t finish — check it', 'bettershield' ), 'yellow' ],
+			uncertain: [ __( 'Didn’t finish: check it', 'bettershield' ), 'yellow' ],
 			undone: [ __( 'Undone', 'bettershield' ), 'neutral' ],
 			met: [ __( 'Requirement met', 'bettershield' ), 'brand' ],
 			lifted: [ __( 'Lifted', 'bettershield' ), 'neutral' ],

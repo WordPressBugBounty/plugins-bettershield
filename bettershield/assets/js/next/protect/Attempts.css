@@ -1,6 +1,7 @@
 /**
- * Recent sign-in attempts: the total, then the networks and the names tried
- * side by side, one above the other where the card is narrow.
+ * Recent sign-in attempts: the total on one line with its links, then, once
+ * shown, the networks and the names tried side by side, one above the other
+ * where the card is narrow.
  */
 
 .bs-ds-tried {
@@ -17,6 +18,19 @@
 	font-size: var(--bs-ds-size-xsmall);
 	line-height: 1.4;
 	color: var(--bs-ds-color-text-secondary);
+}
+
+.bs-ds-tried__summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--bs-ds-space-xs) var(--bs-ds-space-md);
+}
+
+.bs-ds-tried__detail:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--bs-ds-space-md);
 }
 
 .bs-ds-tried__lists {

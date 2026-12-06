@@ -247,7 +247,9 @@ export default function SignInExtras( { finding } ) {
 						{ /* Waiting only on the owner's word that the recovery
 						     email arrived: said here too, so the fix can go
 						     ahead without leaving the panel (#2629). */ }
-						{ waitsOnRecovery && 'pending' === state.recovery_receipt ? (
+						{ /* Only for a link that was emailed, as on the Recovery
+						     tab: one shown once was never sent (#3059). */ }
+						{ waitsOnRecovery && 'pending' === state.recovery_receipt && true === state.recovery_mailed ? (
 							<Button
 								type="primary"
 								size="sm"

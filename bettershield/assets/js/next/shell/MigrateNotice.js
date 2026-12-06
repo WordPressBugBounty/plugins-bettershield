@@ -14,12 +14,14 @@
 
 import './MigrateNotice.css';
 
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { listOf } from '../../setup/format';
 import { useStore } from '../../store';
 import { announce } from '../../ui/announce';
 import Alert from '../ui/Alert';
 import Button from '../ui/Button';
+import { focusIfLost } from '../ui/focus';
 import { alsoStops } from './SwitchOffNotice';
 
 /**
@@ -114,10 +116,53 @@ export function migrateText( plugin ) {
 	return parts.join( ' ' );
 }
 
-export default function MigrateNotice() {
+/**
+ * Where the keyboard goes once a notice it pressed Migrate in is gone: the
+ * notice that took its place (switch it off now), the next plugin's, or the
+ * screen's heading. Left alone, focus fell back to the page itself (#3116).
+ *
+ * @param {Object} fallback A ref to the screen's heading.
+ */
+function focusAfterMigrate( fallback ) {
+	const next = document.querySelector( '.bs-ds-switchoff .bs-ds-alert' ) || document.querySelector( '.bs-ds-migrate .bs-ds-alert' );
+
+	if ( next ) {
+		next.setAttribute( 'tabindex', '-1' );
+		focusIfLost( next );
+		return;
+	}
+
+	focusIfLost( fallback && fallback.current );
+}
+
+export default function MigrateNotice( { fallback = null } ) {
 	const { resources, migrateFrom, dismissMigrate, reopenSetup, busy } = useStore();
 	const overview = resources.overview;
 	const plugins = overview && 'ready' === overview.status ? overview.data?.onboarding?.migrate || [] : [];
+	const files = plugins.map( ( plugin ) => plugin.file ).join( '\n' );
+	// The plugin whose Migrate was pressed, until its notice is gone.
+	const moving = useRef( '' );
+	// Past the first, the notices wait behind one button: four stacked pushed
+	// the score below the fold on a phone (#3116).
+	const [ all, setAll ] = useState( false );
+	const second = useRef( null );
+	const shown = all ? plugins : plugins.slice( 0, 1 );
+	const more = plugins.length - shown.length;
+
+	useEffect( () => {
+		if ( all ) {
+			focusIfLost( second.current );
+		}
+	}, [ all ] );
+
+	useEffect( () => {
+		if ( '' === moving.current || files.split( '\n' ).includes( moving.current ) ) {
+			return;
+		}
+
+		moving.current = '';
+		focusAfterMigrate( fallback );
+	}, [ files, fallback ] );
 
 	if ( ! plugins.length ) {
 		return null;
@@ -127,9 +172,10 @@ export default function MigrateNotice() {
 
 	return (
 		<div className="bs-ds-migrate">
-			{ plugins.map( ( plugin ) => (
+			{ shown.map( ( plugin, index ) => (
 				<Alert
 					key={ plugin.file }
+					alertRef={ 1 === index ? second : undefined }
 					tone="info"
 					layout="default"
 					title={ sprintf(
@@ -138,7 +184,10 @@ export default function MigrateNotice() {
 						plugin.name
 					) }
 					desc={ migrateText( plugin ) }
-					onDismiss={ working ? undefined : () => dismissMigrate( plugin.file ) }
+					onDismiss={ working ? undefined : () => {
+						moving.current = plugin.file;
+						dismissMigrate( plugin.file );
+					} }
 					// Several notices sit together: each control names its plugin (#3116).
 					/* translators: %s: a plugin's name. */
 					dismissLabel={ sprintf( __( 'Dismiss the notice about %s', 'bettershield' ), plugin.name ) }
@@ -164,6 +213,7 @@ export default function MigrateNotice() {
 											plugin.name
 										)
 									);
+									moving.current = plugin.file;
 									migrateFrom( plugin.file );
 								} }>
 								{ plugin.can_deactivate ? __( 'Migrate & Deactivate', 'bettershield' ) : __( 'Migrate', 'bettershield' ) }
@@ -182,6 +232,17 @@ export default function MigrateNotice() {
 					}
 				/>
 			) ) }
+			{ more > 0 ? (
+				<div className="bs-ds-migrate__more">
+					<Button type="link" size="sm" onClick={ () => setAll( true ) }>
+						{ sprintf(
+							/* translators: %d: how many more plugins could hand their jobs over. */
+							_n( 'Show %d More Plugin', 'Show %d More Plugins', more, 'bettershield' ),
+							more
+						) }
+					</Button>
+				</div>
+			) : null }
 		</div>
 	);
 }

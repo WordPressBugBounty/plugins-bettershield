@@ -171,8 +171,8 @@ final class KnownWrites {
 		}
 
 		foreach ( self::MARKED[ $relative ] ?? array() as $owner => $marker ) {
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a local file, the first few kilobytes.
-			if ( self::active( $owner ) && str_contains( (string) @file_get_contents( $file, false, null, 0, 8192 ), $marker ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local file, the first few kilobytes.
+			if ( self::active( $owner ) && str_contains( (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, 8192 ) ), $marker ) ) {
 				return 1;
 			}
 		}
@@ -268,8 +268,8 @@ final class KnownWrites {
 	 * change. Blank lines are left out, as the markers' own spacing varies.
 	 */
 	private static function htaccess_shape( string $file ): ?string {
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- the site's own server rules, hashed and never kept.
-		$contents = is_file( $file ) ? @file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) : false;
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the site's own server rules, hashed and never kept.
+		$contents = is_file( $file ) ? \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) ) : false;
 
 		if ( ! is_string( $contents ) || strlen( $contents ) > self::CONFIG_MAX_BYTES ) {
 			return null;
@@ -400,8 +400,8 @@ final class KnownWrites {
 	 * early and lets code pass as the comment.
 	 */
 	private static function config_shape( string $file ): ?string {
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- the site's own configuration, hashed and never kept.
-		$contents = is_file( $file ) ? @file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) : false;
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the site's own configuration, hashed and never kept.
+		$contents = is_file( $file ) ? \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) ) : false;
 
 		// Too big to judge is never "only cache lines": it stays critical.
 		if ( ! is_string( $contents ) || strlen( $contents ) > self::CONFIG_MAX_BYTES ) {
@@ -435,8 +435,8 @@ final class KnownWrites {
 		}
 
 		// Read one byte past the cap: a longer file is not the guard.
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a local file of a few hundred bytes, hashed and never kept.
-		$contents = @file_get_contents( $file, false, null, 0, self::GUARD_MAX_BYTES + 1 );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local file of a few hundred bytes, hashed and never kept.
+		$contents = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::GUARD_MAX_BYTES + 1 ) );
 
 		if ( ! is_string( $contents ) || strlen( $contents ) > self::GUARD_MAX_BYTES ) {
 			return false;

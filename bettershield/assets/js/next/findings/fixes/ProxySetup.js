@@ -8,8 +8,8 @@
  * forwarded header. The address this visit came through is offered to be
  * listed with a button the owner presses, never filled in for them. The
  * save is login protection's own, which asks for the password where it
- * gives something away, and Check Again says fixed once this visit, or a
- * request made since, resolved a visitor.
+ * gives something away. Check Again is itself recorded as a visit, and says
+ * fixed only where the record the finding reads says so too (#3187).
  */
 
 import apiFetch from '@wordpress/api-fetch';
@@ -106,22 +106,23 @@ export default function ProxySetup() {
 			.then( ( answer ) => {
 				setState( answer );
 
-				// This check is itself a visit, so a proxy just listed is seen
-				// working at once (#3037).
-				if ( answer.live && answer.live.resolved && answer.live.seen_as ) {
-					say(
-						sprintf(
-							/* translators: %s: the visitor's address with its last part hidden, e.g. 203.0.113.x. */
-							__( 'Fixed. This visit was told apart from everyone else: you appear as %s. BetterShield can now block repeated wrong passwords one visitor at a time.', 'bettershield' ),
-							answer.live.seen_as
-						)
-					);
-					runAudit();
-				} else if ( ! answer.current ) {
+				if ( ! answer.current ) {
 					say( __( 'Not tested yet. Open another dashboard page, wait a minute, then press Check Again.', 'bettershield' ) );
 				} else if ( answer.resolved ) {
-					say( __( 'Fixed. BetterShield can now block repeated wrong passwords.', 'bettershield' ) );
+					// This check is itself a visit, so a proxy just listed is
+					// seen working at once (#3037).
+					say(
+						answer.live && answer.live.resolved && answer.live.seen_as
+							? sprintf(
+									/* translators: %s: the visitor's address with its last part hidden, e.g. 203.0.113.x. */
+									__( 'Fixed. This visit was told apart from everyone else: you appear as %s. BetterShield can now block repeated wrong passwords one visitor at a time.', 'bettershield' ),
+									answer.live.seen_as
+							  )
+							: __( 'Fixed. BetterShield can now block repeated wrong passwords.', 'bettershield' )
+					);
 					runAudit();
+				} else if ( answer.clearing ) {
+					say( __( 'This visit was told apart from everyone else. The finding stays open until more visits agree.', 'bettershield' ) );
 				} else {
 					say( __( 'Visitors’ addresses still cannot be read.', 'bettershield' ) );
 				}
@@ -131,8 +132,14 @@ export default function ProxySetup() {
 
 	return (
 		<>
-			{ state.reason ? <p className="bs-ds-fix__text">{ CASES[ state.reason ]() }</p> : null }
-			{ 'private_address' === state.reason ? (
+			{ /* Fixed at the proxy or the host: what was wrong is no longer said of it. */ }
+			{ state.clearing ? (
+				<p className="bs-ds-fix__text">
+					{ __( 'Earlier visits couldn’t be told apart, but this one can. If it stays that way, the finding closes within a day of using the dashboard.', 'bettershield' ) }
+				</p>
+			) : null }
+			{ state.reason && ! state.clearing ? <p className="bs-ds-fix__text">{ CASES[ state.reason ]() }</p> : null }
+			{ 'private_address' === state.reason && ! state.clearing ? (
 				<>
 					<p className="bs-ds-fix__text">{ __( 'Does your site use a service like Cloudflare, or does your host put one in front of it? (Ask your host if unsure.)', 'bettershield' ) }</p>
 					<div className="bs-ds-fix__actions">

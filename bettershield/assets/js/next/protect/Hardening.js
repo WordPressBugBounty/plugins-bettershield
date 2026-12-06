@@ -302,7 +302,7 @@ export default function Hardening() {
 			   uploads listings) leave it on disk, and the server keeps
 			   applying it.
 			*/ }
-			<SafeMode note={ __( 'Three protections stored in server files stay on: blocking code in uploads, hiding private files and hiding upload folders.', 'bettershield' ) } />
+			<SafeMode note={ __( 'Those three are blocking code in uploads, hiding private files and hiding upload folders.', 'bettershield' ) } />
 
 			{ posture.data ? <PostureStrip data={ posture.data } hardening={ hardening } /> : null }
 			{ ! posture.data && 'error' !== posture.status ? <PostureStripBone /> : null }

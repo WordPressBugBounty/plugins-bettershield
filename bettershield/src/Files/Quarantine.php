@@ -360,7 +360,7 @@ final class Quarantine {
 			return $stored;
 		}
 
-		$bytes = @file_get_contents( $stored ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading a file this plugin put there itself.
+		$bytes = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $stored ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading a file this plugin put there itself.
 
 		if ( false === $bytes ) {
 			return new \WP_Error( 'bettershield_quarantine_unreadable', __( 'That copy could not be read.', 'bettershield' ), array( 'status' => 500 ) );
@@ -416,7 +416,7 @@ final class Quarantine {
 
 		$item = self::item( $token );
 
-		if ( ! @unlink( $stored ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- a file this plugin created, in a folder it owns.
+		if ( ! \BetterShield\Support\Quiet::run( static fn() => unlink( $stored ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- a file this plugin created, in a folder it owns.
 			return new \WP_Error( 'bettershield_quarantine_not_removed', __( 'That copy could not be removed.', 'bettershield' ), array( 'status' => 500 ) );
 		}
 
@@ -943,8 +943,8 @@ final class Quarantine {
 				// Read from disk only for a copy the ledger no longer names; a
 				// file that went between the walk and here is an ordinary result
 				// and is reported as a zero rather than warned about with a path.
-				'size'           => null === $item ? (int) @filesize( $path ) : (int) $item['size'], // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-				'sha256'         => null === $item ? (string) @hash_file( 'sha256', $path ) : (string) $item['sha256'], // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				'size'           => null === $item ? (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $path ) ) : (int) $item['size'],
+				'sha256'         => null === $item ? (string) \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $path ) ) : (string) $item['sha256'],
 				'quarantined_at' => null === $item ? '' : (string) $item['at'],
 				'restored'       => null !== $item && (bool) $item['restored'],
 			);
@@ -1019,7 +1019,7 @@ final class Quarantine {
 	 */
 	private static function seal( string $directory ): void {
 		if ( ! is_file( $directory . '/index.php' ) ) {
-			@file_put_contents( $directory . '/index.php', "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a folder this plugin created; a seal that could not be written is reported by the folder being listable, not by a path in a log.
+			\BetterShield\Support\Quiet::run( static fn() => file_put_contents( $directory . '/index.php', "<?php\n// Silence is golden.\n" ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a folder this plugin created; a seal that could not be written is reported by the folder being listable, not by a path in a log.
 		}
 
 		/*
@@ -1033,7 +1033,7 @@ final class Quarantine {
 			return;
 		}
 
-		@file_put_contents( $directory . '/.htaccess', self::SEAL_RULES . "\n" ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- as above.
+		\BetterShield\Support\Quiet::run( static fn() => file_put_contents( $directory . '/.htaccess', self::SEAL_RULES . "\n" ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- as above.
 	}
 
 	/**
@@ -1054,7 +1054,7 @@ final class Quarantine {
 			return array();
 		}
 
-		$names = @scandir( $folder ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable folder is an empty answer here, not a path to print into a log.
+		$names = \BetterShield\Support\Quiet::run( static fn() => scandir( $folder ) ); // An unreadable folder is an empty answer here, not a path to print into a log.
 
 		if ( false === $names ) {
 			return array();
@@ -1177,7 +1177,7 @@ final class Quarantine {
 		// the add and here fails there rather than above.
 		if ( ! $zip->close() || ! $added ) {
 			if ( is_file( $archive ) ) {
-				@unlink( $archive ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- removing a half-written archive this method just created; the refusal below is the report.
+				\BetterShield\Support\Quiet::run( static fn() => unlink( $archive ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- removing a half-written archive this method just created; the refusal below is the report.
 			}
 
 			return self::not_packaged();
@@ -1212,7 +1212,7 @@ final class Quarantine {
 
 		if ( ! is_array( $written ) || count( $written ) !== count( $list ) ) {
 			if ( is_file( $archive ) ) {
-				@unlink( $archive ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- removing a half-written archive this method just created; the refusal below is the report.
+				\BetterShield\Support\Quiet::run( static fn() => unlink( $archive ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- removing a half-written archive this method just created; the refusal below is the report.
 			}
 
 			return self::not_packaged();

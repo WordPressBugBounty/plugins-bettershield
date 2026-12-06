@@ -260,17 +260,16 @@ final class AuthLog {
 			return false;
 		}
 
-		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- a missing system log must not surface as a warning on a visitor's request.
-		if ( ! @openlog( self::IDENT, LOG_PID | LOG_NDELAY, $facility ) ) {
+		// A missing system log must not surface as a warning on a visitor's request.
+		if ( ! \BetterShield\Support\Quiet::run( static fn() => openlog( self::IDENT, LOG_PID | LOG_NDELAY, $facility ) ) ) {
 			return false;
 		}
 
-		$written = @syslog( LOG_WARNING, $line );
+		$written = \BetterShield\Support\Quiet::run( static fn() => syslog( LOG_WARNING, $line ) );
 
 		// Closed again, so the program name does not stay set for anything
 		// else in this process that writes to the system log.
-		@closelog();
-		// phpcs:enable WordPress.PHP.NoSilencedErrors.Discouraged
+		\BetterShield\Support\Quiet::run( static fn() => closelog() );
 
 		return (bool) $written;
 	}

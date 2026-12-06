@@ -82,8 +82,8 @@ final class QuarantineSeal {
 	 * The rules a seal file holds, bounded as the check reads them.
 	 */
 	private static function rules_in( string $file ): string {
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a one-line marker file; unreadable reads as somebody else's.
-		return trim( (string) @file_get_contents( $file, false, null, 0, 4096 ) );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a one-line marker file; unreadable reads as somebody else's.
+		return trim( (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, 4096 ) ) );
 	}
 
 	/**

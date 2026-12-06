@@ -58,7 +58,7 @@ final class Response {
 				);
 				// Kept by number; view() names the account for whoever reads it.
 				/* translators: 1: response action label, 2: numeric account ID. */
-				$items[ $kind . '-' . $user ] = array( 'kind' => $kind, 'target' => $user, 'action' => $labels[ $kind ], 'label' => sprintf( __( '%1$s — account #%2$d', 'bettershield' ), $labels[ $kind ], $user ), 'detail' => $details[ $kind ], 'refusal' => $refusal, 'before' => $before, 'reversible' => in_array( $kind, array( 'demote', 'reset' ), true ) );
+				$items[ $kind . '-' . $user ] = array( 'kind' => $kind, 'target' => $user, 'action' => $labels[ $kind ], 'label' => sprintf( __( '%1$s (account #%2$d)', 'bettershield' ), $labels[ $kind ], $user ), 'detail' => $details[ $kind ], 'refusal' => $refusal, 'before' => $before, 'reversible' => in_array( $kind, array( 'demote', 'reset' ), true ) );
 				if ( 'reset' === $kind ) { $items[ $kind . '-' . $user ]['note'] = __( 'Passkeys and application passwords still work; revoke them separately. On a network, this applies on every site.', 'bettershield' ); }
 			}
 		}
@@ -147,7 +147,7 @@ final class Response {
 		$items = array();
 		foreach ( $row->prior_state['items'] as $key => $item ) {
 			unset( $item['before'] );
-			if ( isset( $item['action'] ) && is_int( $item['target'] ) ) { $item['label'] = sprintf( '%1$s — %2$s', $item['action'], self::account_named( $item['target'] ) ); }
+			if ( isset( $item['action'] ) && is_int( $item['target'] ) ) { $item['label'] = sprintf( '%1$s: %2$s', $item['action'], self::account_named( $item['target'] ) ); }
 			unset( $item['action'] );
 			$items[] = array( 'id' => $key ) + $item;
 		}
@@ -525,11 +525,11 @@ final class Response {
 			$root_real = realpath( $root ); $real = realpath( $path );
 			if ( ! $root_real || ! $real || ! str_starts_with( $real, $root_real . '/' ) ) { continue; }
 			$walk = $root; foreach ( explode( '/', $relative ) as $part ) { $walk .= '/' . $part; if ( is_link( $walk ) ) { return self::error( __( 'A linked file path requires manual review.', 'bettershield' ) ); } }
-			if ( ! is_file( $real ) || @filesize( $real ) > 2 * MB_IN_BYTES || ! is_readable( $real ) ) { return self::error( __( 'The file is missing, unreadable, or larger than 2 MB.', 'bettershield' ) ); }
+			if ( ! is_file( $real ) || \BetterShield\Support\Quiet::run( static fn() => filesize( $real ) ) > 2 * MB_IN_BYTES || ! is_readable( $real ) ) { return self::error( __( 'The file is missing, unreadable, or larger than 2 MB.', 'bettershield' ) ); }
 			foreach ( array_filter( array( realpath( BETTERSHIELD_PATH ), defined( 'BETTERSHIELD_ULTRA_PATH' ) ? realpath( BETTERSHIELD_ULTRA_PATH ) : false ) ) as $protected ) { if ( str_starts_with( $real, $protected . '/' ) ) { return self::error( __( 'Recovery and protection code cannot be a response target.', 'bettershield' ) ); } }
-			$hash = @hash_file( 'sha256', $real );
+			$hash = \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $real ) );
 			if ( ! $hash ) { return self::error( __( 'The file is missing, unreadable, or larger than 2 MB.', 'bettershield' ) ); }
-			if ( ! $undo && ! hash_equals( $row->hash_after, 'md5' === $row->algo ? (string) @hash_file( 'md5', $real ) : $hash ) ) { return self::error( __( 'The file changed since the last check. Check again, then prepare a fresh plan.', 'bettershield' ) ); }
+			if ( ! $undo && ! hash_equals( $row->hash_after, 'md5' === $row->algo ? (string) \BetterShield\Support\Quiet::run( static fn() => hash_file( 'md5', $real ) ) : $hash ) ) { return self::error( __( 'The file changed since the last check. Check again, then prepare a fresh plan.', 'bettershield' ) ); }
 			return array( 'path' => $real, 'sha256' => $hash, 'change_type' => $row->change_type, 'context' => $row->context, 'registered' => (string) $row->path );
 		}
 		return self::error( __( 'The recorded file is no longer within a supported target.', 'bettershield' ) );

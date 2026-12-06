@@ -130,7 +130,7 @@ final class Restore {
 		 * for — a file padded large turned the owner's Preview click into a
 		 * memory-limit fatal, on the one file they most needed to look at.
 		 */
-		$size = is_file( $absolute ) ? (int) @filesize( $absolute ) : 0; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- absence is handled as a state.
+		$size = is_file( $absolute ) ? (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) : 0; // Absence is handled as a state.
 
 		if ( $size > self::MAX_BYTES ) {
 			return new \WP_Error(
@@ -145,7 +145,7 @@ final class Restore {
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading the file on this site to show what differs.
-		$current = is_file( $absolute ) ? (string) @file_get_contents( $absolute, false, null, 0, self::MAX_BYTES ) : ''; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- absence is handled as a state, not a warning.
+		$current = is_file( $absolute ) ? (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $absolute, false, null, 0, self::MAX_BYTES ) ) : ''; // Absence is handled as a state, not a warning.
 
 		return array(
 			'change_id'   => (int) $change->id,
@@ -377,7 +377,7 @@ final class Restore {
 		 * read, rather than by truncating it: an altered file padded past this
 		 * would otherwise exhaust memory in the middle of the write.
 		 */
-		$size = is_file( $absolute ) ? (int) @filesize( $absolute ) : 0; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- absence is handled by the writer.
+		$size = is_file( $absolute ) ? (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) : 0; // Absence is handled by the writer.
 
 		if ( $size > self::MAX_BYTES ) {
 			return new \WP_Error(

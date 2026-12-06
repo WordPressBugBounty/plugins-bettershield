@@ -33,7 +33,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Auditor {
 
-	private const META_OPTION = 'bettershield_audit_meta';
+	public const META_OPTION = 'bettershield_audit_meta';
 
 	/** How long after closing a finding that comes back is still the same news. */
 	private const REPEAT_DAYS = 14;
@@ -202,9 +202,21 @@ final class Auditor {
 		// so the next screen does not run it a second time.
 		\BetterShield\Plugin::audit_paid();
 
+		// The PHP findings answer for the PHP that serves the site as it is
+		// now, whichever process this audit is (#3186).
+		\BetterShield\Support\Observed::refresh();
+
 		// The headers findings read what the server was last seen sending;
 		// one credited to it is asked about again in the background (#2998).
 		\BetterShield\Hardening\Manager::recheck_credited_headers();
+
+		// A live sign-in address is only as good as the host's routing, which
+		// a server change can end at any time (#3195). Asked where it is on,
+		// and at most once a minute.
+		if ( \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) ) {
+			\BetterShield\Support\Routing::fresh( false, MINUTE_IN_SECONDS );
+		}
+
 		$now   = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'UTC' ) ) )->format( 'Y-m-d H:i:s.v' );
 
 		$open       = 0;

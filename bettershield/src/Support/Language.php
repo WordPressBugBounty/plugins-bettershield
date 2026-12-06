@@ -90,8 +90,8 @@ final class Language {
 				continue;
 			}
 
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local catalog, read as load_script_translations() reads it, capped; one that cannot be read is passed over as WordPress passes it over, and nothing is stored or echoed.
-			$json = (string) @file_get_contents( $dir . '/' . $file, false, null, 0, self::CATALOG_READ_BYTES );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local catalog, read as load_script_translations() reads it, capped; one that cannot be read is passed over as WordPress passes it over, and nothing is stored or echoed.
+			$json = (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $dir . '/' . $file, false, null, 0, self::CATALOG_READ_BYTES ) );
 
 			if ( '' !== $json ) {
 				return strlen( $json ) >= self::CATALOG_READ_BYTES || self::json_translates( $json );

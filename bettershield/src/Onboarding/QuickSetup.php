@@ -1710,8 +1710,12 @@ final class QuickSetup {
 		$returning = self::awaiting_hub();
 		$finishing = self::finishing();
 
-		if ( '' === $step || ( 'done' === $state['status'] && ! $finishing && ( 'ready' === $step || ( 'hub' === $step && ! $returning ) ) ) ) {
+		if ( '' === $step ) {
 			$step = 'welcome';
+		} elseif ( 'done' === $state['status'] && ! $finishing && ( 'ready' === $step || ( 'hub' === $step && ! $returning ) ) ) {
+			// A run again opens where the choices are, with the saved
+			// answers: the other plugins first when there are any (#3116).
+			$step = Coexistence::applies() ? 'coexistence' : 'welcome';
 		}
 
 		$payload = array(
@@ -1731,6 +1735,9 @@ final class QuickSetup {
 				// What the step can bring over from each other plugin, read
 				// only where it has another plugin to share a job with.
 				'imports'    => Coexistence::applies() ? Coexistence::imports() : array(),
+				// The plugins whose settings can be read at all, so one with
+				// nothing left to bring is not called unreadable (#3116).
+				'readable'   => Coexistence::applies() ? Coexistence::readable() : array(),
 				// What stops with each plugin because it cannot come over.
 				'not_carried' => Coexistence::applies() ? Coexistence::not_carried() : array(),
 				// What a save here already brought over, by plugin, so a
@@ -1810,6 +1817,8 @@ final class QuickSetup {
 			),
 			'common_names' => self::common_names(),
 			'fixes'       => SafeFixes::describe(),
+			// So Protect doesn't say a custom address is left off either.
+			'address_on'  => self::address_on(),
 			// The score now and what Protect's choices would make it.
 			'score'       => self::score_preview(),
 			// Offered on Protect beside the fixes: off by default, and saved
@@ -1833,6 +1842,16 @@ final class QuickSetup {
 		}
 
 		return $payload;
+	}
+
+	/**
+	 * Whether the sign-in page is at a custom address: BetterShield's own, or
+	 * another plugin's, which stays until its address has come over. Read as
+	 * BetterShield's alone, one that waits for recovery was said to be left
+	 * off beside the line that says it is handled (#3193).
+	 */
+	private static function address_on(): bool {
+		return \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) || array() !== Coexistence::doing( 'login_url' );
 	}
 
 	/**
@@ -2110,9 +2129,9 @@ final class QuickSetup {
 				'grace_days' => $require['grace_days'],
 				'roles'      => $require['roles'],
 			),
-			// Whether a custom sign-in address answers now, brought over or set:
+			// Whether a custom sign-in address answers now, whoever serves it:
 			// the summary said it was left off while it was live (#3118).
-			'address_on'  => \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ),
+			'address_on'  => self::address_on(),
 			'fixes'       => array(
 				'on'      => count( array_filter( $fixes, static fn( array $fix ): bool => (bool) $fix['on'] ) ),
 				'total'   => count( $fixes ),

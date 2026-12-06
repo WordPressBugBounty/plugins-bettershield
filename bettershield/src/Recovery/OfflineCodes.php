@@ -72,6 +72,9 @@ final class OfflineCodes {
 	/** Whether the last refusal was the guessing cap rather than the code. */
 	private static bool $paused = false;
 
+	/** This request's code was good, but another request spent it first. */
+	private static bool $taken = false;
+
 	/**
 	 * Issue a fresh set, replacing whatever was there.
 	 *
@@ -196,6 +199,43 @@ final class OfflineCodes {
 	}
 
 	/**
+	 * Hold the spend, waiting a moment for another request that holds it:
+	 * a second press of the same code arrives while the first is spending.
+	 */
+	private static function hold_spend(): bool {
+		for ( $waited = 0; $waited < 3000000; $waited += 100000 ) {
+			if ( Claim::claim( self::SPEND_CLAIM, self::SPEND_SECONDS ) ) {
+				return true;
+			}
+
+			usleep( 100000 );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Drop this request's copies of the options a spend changes, so the next
+	 * read is what another request wrote while this one waited.
+	 */
+	private static function read_fresh(): void {
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+
+		foreach ( array( self::OPTION, self::SPENT_OPTION, 'bettershield_safe_mode_until' ) as $name ) {
+			wp_cache_delete( $name, 'options' );
+		}
+	}
+
+	/**
+	 * Whether this request's code was good but spent by another request
+	 * pressing it at the same moment.
+	 */
+	public static function taken(): bool {
+		return self::$taken;
+	}
+
+	/**
 	 * Whether a value is the code that started the safe mode now running,
 	 * posted again by a reload or a second press. Asked before attempt(), so
 	 * a code that worked is not counted as a guess. Only while that safe mode
@@ -282,6 +322,7 @@ final class OfflineCodes {
 	public static function attempt( string $submitted ): bool {
 		$submitted    = self::normalize( $submitted );
 		self::$paused = false;
+		self::$taken  = false;
 
 		// Every code this plugin issues is sixteen hex characters, so anything
 		// else was never one and is refused before it can reach the log.
@@ -353,8 +394,38 @@ final class OfflineCodes {
 		 * released on every path out, so a genuine retry a moment later is not
 		 * held off by a window it has no way to see.
 		 */
-		if ( ! Claim::claim( self::SPEND_CLAIM, self::SPEND_SECONDS ) ) {
+		$held = self::hold_spend();
+
+		/*
+		 * Whatever this request read before it waited is older than the press
+		 * it waited on: that press may have started the pause and spent this
+		 * code since. Read both again, or the second of two presses at once
+		 * is told its good code did not work (#3059).
+		 */
+		self::read_fresh();
+
+		if ( ! $held ) {
+			/*
+			 * The same code pressed twice: the first press holds the spend,
+			 * and this one finds it spent once that press lets go. It worked,
+			 * so it is not a failure, and the page says the pause is on
+			 * (#3059).
+			 */
+			if ( self::just_spent( $submitted ) ) {
+				self::$taken = true;
+
+				return false;
+			}
+
 			RecoveryLink::record_failure();
+
+			return false;
+		}
+
+		// The first press let go having spent this very code.
+		if ( self::just_spent( $submitted ) ) {
+			Claim::release( self::SPEND_CLAIM );
+			self::$taken = true;
 
 			return false;
 		}

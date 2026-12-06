@@ -284,6 +284,18 @@ final class SafeMode {
 	}
 
 	/**
+	 * One site's own pause on a network, read from Network Admin: its expiry
+	 * while it runs, null otherwise. The network's pause is said apart.
+	 *
+	 * @param int $blog_id The site.
+	 */
+	public static function site_until( int $blog_id ): ?int {
+		$until = is_multisite() ? (int) get_blog_option( $blog_id, self::OPTION, 0 ) : (int) get_option( self::OPTION, 0 );
+
+		return $until > time() ? $until : null;
+	}
+
+	/**
 	 * Expiry timestamp while active, null otherwise.
 	 *
 	 * The later of the two on a network, because it is what a reader is told
@@ -499,11 +511,16 @@ final class SafeMode {
 			delete_option( self::OPTION );
 			delete_option( self::MARK_OPTION );
 
+			// At its real end and by nobody: whichever request noticed it
+			// was credited with ending it, at its own time (#3125).
 			Writer::instance()->record(
 				'safe_mode_exited',
 				Writer::SEVERITY_INFO,
 				array(
 					'object_type' => 'safe_mode',
+					'actor_type'  => 'system',
+					'actor_id'    => 0,
+					'occurred_at' => $until,
 					'context'     => array( 'reason' => 'expired' ),
 				)
 			);
@@ -520,6 +537,9 @@ final class SafeMode {
 				Writer::SEVERITY_INFO,
 				array(
 					'object_type' => 'safe_mode',
+					'actor_type'  => 'system',
+					'actor_id'    => 0,
+					'occurred_at' => $network,
 					'context'     => array( 'reason' => 'expired' ),
 				)
 			);

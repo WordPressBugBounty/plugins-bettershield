@@ -96,8 +96,8 @@ final class ServerRules {
 			foreach ( $files as $key => $extension ) {
 				$path = $dir . '/' . $name . '.' . $extension;
 
-				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a throwaway file of this plugin's own, removed below; a refused write is answered by leaving, without the path in a warning.
-				if ( false === @file_put_contents( $path, $text ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a throwaway file of this plugin's own, removed below; a refused write is answered by leaving, without the path in a warning.
+				if ( false === \BetterShield\Support\Quiet::run( static fn() => file_put_contents( $path, $text ) ) ) {
 					return;
 				}
 

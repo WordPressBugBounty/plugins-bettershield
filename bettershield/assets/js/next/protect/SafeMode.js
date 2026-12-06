@@ -1,5 +1,6 @@
 /**
- * Safe mode is on: every protection is paused until it ends.
+ * Safe mode is on: most protections are paused until it ends, and what keeps
+ * running is said.
  *
  * The notice at the top of the Overview and of each Protect tab, so they
  * cannot disagree about when the pause ends or how to end it: the same
@@ -63,10 +64,13 @@ export default function SafeMode( { note = null, safeMode: given } ) {
 					{ safeMode.until
 						? sprintf(
 								/* translators: %s: date and time. */
-								__( 'BetterShield’s protections are paused until %s so you can get back in. No settings were changed.', 'bettershield' ),
+								__( 'Most of BetterShield’s protections are paused until %s so you can get back in. No settings were changed.', 'bettershield' ),
 								formatTime( safeMode.until )
 						  )
-						: __( 'BetterShield’s protections are paused so you can get back in. No settings were changed.', 'bettershield' ) }
+						: __( 'Most of BetterShield’s protections are paused so you can get back in. No settings were changed.', 'bettershield' ) }{ ' ' }
+					{ /* What keeps running, said the same on every screen: the
+					     Hardening tab alone said some of it (#3125). */ }
+					{ __( 'Two-factor and the sign-in limits stay on, except in the browser that used the recovery link or a code. So do the three protections kept in server files.', 'bettershield' ) }
 					{ note ? <> { note }</> : null }
 					{ safeMode.by_network
 						? ' ' + __( 'This pause is network-wide. Only a network administrator can end it, from Network Admin › BetterShield.', 'bettershield' )

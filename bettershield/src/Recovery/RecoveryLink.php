@@ -385,7 +385,7 @@ final class RecoveryLink {
 	 * @return bool|null Whether the mail was accepted for sending, or null when
 	 *                   no link could be issued at all.
 	 */
-	public static function issue_and_mail( ?string &$url = null ): ?bool {
+	public static function issue_and_mail( ?string &$url = null, string $why = '' ): ?bool {
 		$url = self::generate();
 
 		if ( null === $url ) {
@@ -398,7 +398,9 @@ final class RecoveryLink {
 			self::keep_heading(),
 			'',
 			$url,
-			self::mail_lines( array( __( 'Any recovery link sent before this one no longer works.', 'bettershield' ) ) ),
+			// Why a new one came, where the person asking said it elsewhere
+			// than on a screen of this site (#3059).
+			self::mail_lines( array_values( array_filter( array( $why, __( 'Any recovery link sent before this one no longer works.', 'bettershield' ) ) ) ) ),
 			self::not_asked_line()
 		);
 
@@ -467,8 +469,17 @@ final class RecoveryLink {
 		);
 	}
 
+	/**
+	 * How long a pause lasts, in words, from the filter the pause itself
+	 * reads: the emails said "one hour" whatever it was set to (#3059, #3125).
+	 */
+	public static function pause_length(): string {
+		return human_time_diff( 0, max( MINUTE_IN_SECONDS, (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) ) );
+	}
+
 	public static function pauses_line(): string {
-		return __( 'When you use it, BetterShield’s protections pause for one hour so you can sign in from that browser. No settings change.', 'bettershield' );
+		/* translators: %s: how long, e.g. "1 hour". */
+		return sprintf( __( 'When you use it, BetterShield’s protections pause for %s so you can sign in from that browser. No settings change.', 'bettershield' ), self::pause_length() );
 	}
 
 	public static function works_once_line(): string {
@@ -1071,7 +1082,8 @@ final class RecoveryLink {
 			(string) get_option( 'admin_email' ),
 			\BetterShield\Alerts\Mailer::subject( __( 'Important: your emergency sign-in link for BetterShield was used (keep this email)', 'bettershield' ) ),
 			// What happened first, then why to keep the new link (#2843).
-			__( 'Your recovery link was used. Protection is paused for one hour.', 'bettershield' ),
+			/* translators: %s: how long, e.g. "1 hour". */
+			sprintf( __( 'Your recovery link was used. Protection is paused for %s.', 'bettershield' ), self::pause_length() ),
 			// Where from, so an owner can tell whether it was them.
 			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . self::keep_heading(),
 			$url,
@@ -1349,7 +1361,8 @@ final class RecoveryLink {
 				$named
 			),
 			// What happened first, then why to keep the new link (#2843).
-			__( 'Your network’s recovery link was used. Protection is paused on every site for one hour.', 'bettershield' ),
+			/* translators: %s: how long, e.g. "1 hour". */
+			sprintf( __( 'Your network’s recovery link was used. Protection is paused on every site for %s.', 'bettershield' ), self::pause_length() ),
 			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . sprintf(
 				/* translators: %s: the network's name, or its address. */
 				__( 'Save this email. If you’re ever locked out of the %s network, this link lets you back in.', 'bettershield' ),
@@ -1357,7 +1370,8 @@ final class RecoveryLink {
 			),
 			$url,
 			array(
-				__( 'Using it pauses BetterShield on every site for one hour and keeps every setting.', 'bettershield' ),
+				/* translators: %s: how long, e.g. "1 hour". */
+				sprintf( __( 'Using it pauses BetterShield on every site for %s and keeps every setting.', 'bettershield' ), self::pause_length() ),
 				self::works_once_line(),
 				self::expiry_sentence( self::network_expires_at(), true ),
 			),
@@ -1386,7 +1400,7 @@ final class RecoveryLink {
 	 * The same for a network that updated: an update runs no activation, so
 	 * one that was already running BetterShield would never get its link. The
 	 * mail goes out after the response, so a slow mail server never holds up
-	 * the screen that happened to be opened first.
+	 * the screen, sign-in page or scheduled run that happened to come first.
 	 */
 	public static function catch_up_network(): void {
 		if ( ! is_multisite() || self::network_link_exists() ) {
@@ -1472,7 +1486,8 @@ final class RecoveryLink {
 			),
 			$url,
 			array(
-				__( 'Using it pauses BetterShield on every site for one hour and keeps every setting.', 'bettershield' ),
+				/* translators: %s: how long, e.g. "1 hour". */
+				sprintf( __( 'Using it pauses BetterShield on every site for %s and keeps every setting.', 'bettershield' ), self::pause_length() ),
 				self::works_once_line(),
 				self::expiry_sentence( self::network_expires_at(), true ),
 			),
@@ -1645,7 +1660,7 @@ final class RecoveryLink {
 		 */
 		$replacement = null;
 
-		if ( OfflineCodes::attempt( $token ) ) {
+		if ( OfflineCodes::attempt( $token ) || OfflineCodes::taken() ) {
 			self::show_entered( SafeMode::until(), null, OfflineCodes::remaining() );
 
 			return;
@@ -1811,7 +1826,7 @@ final class RecoveryLink {
 		// in words, from the same filter the pause itself reads: "briefly"
 		// stood in for a number the email gives (#2843).
 		$network = ! OfflineCodes::shaped_like_code( $token ) && self::network_matches( $token );
-		$length  = human_time_diff( 0, max( MINUTE_IN_SECONDS, (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) ) );
+		$length  = self::pause_length();
 		$whose   = $network
 			/* translators: %s: how long, e.g. "1 hour". */
 			? sprintf( __( 'This pauses BetterShield protection on every site of this network for %s so you can sign in. No settings change.', 'bettershield' ), $length )

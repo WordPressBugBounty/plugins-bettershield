@@ -140,25 +140,29 @@
  * A narrow card. Group by and the 260px search held the whole tab row, so
  * the status tabs were squeezed to no width. The controls take the row's
  * second line instead, the search sharing it with Group by, and the tabs
- * have the first line to themselves, scrolling where they do not all fit.
+ * have the first line to themselves, the ones that do not fit under More.
  * The five tabs and the two controls need about 960px side by side: at a
  * 1100px window, Fixed, Not applicable and All were hidden (#2483).
  */
 @container bs-ds-content (max-width: 960px) {
 
-	.bs-ds-fcard-body > .bs-ds-tabs {
+	.bs-ds-fcard-body > .bs-ds-fittabs > .bs-ds-tabs {
 		flex-wrap: wrap;
 	}
 
-	.bs-ds-fcard-body > .bs-ds-tabs > .bs-ds-tabs__list {
+	.bs-ds-fcard-body > .bs-ds-fittabs > .bs-ds-tabs > .bs-ds-tabs__list {
 		flex: 1 1 100%;
 	}
 
-	.bs-ds-fcard-body > .bs-ds-tabs > .bs-ds-tabs__actions {
+	.bs-ds-fcard-body > .bs-ds-fittabs > .bs-ds-tabs > .bs-ds-tabs__actions {
 		flex: 1 1 100%;
 		flex-wrap: wrap;
 		min-width: 0;
 		padding: var(--bs-ds-space-sm) 0 var(--bs-ds-space-sm) var(--bs-ds-space-xs);
+	}
+
+	.bs-ds-fcard-body .bs-ds-fittabs__end {
+		display: contents;
 	}
 
 	.bs-ds-fsearch {

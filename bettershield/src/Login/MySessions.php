@@ -320,8 +320,15 @@ final class MySessions {
 			) . '</p></div>';
 		}
 
-		// Its own box scrolls on a narrow screen, so the page does not.
-		echo '<div style="max-width:60em;overflow-x:auto"><table class="widefat striped"><thead><tr>';
+		/*
+		 * On a phone each sign-in is a stack of its own lines, so Sign Out
+		 * and This Was Not Me are on screen rather than past the edge of a
+		 * box that scrolls (#3192). Printed here, as the store's account page
+		 * loads none of this plugin's styles.
+		 */
+		echo '<style>@media (max-width:600px){.bettershield-sessions thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.bettershield-sessions table,.bettershield-sessions tbody,.bettershield-sessions tr,.bettershield-sessions td{display:block;width:auto}.bettershield-sessions td[data-label]::before{content:attr(data-label);display:block;font-weight:600}.bettershield-sessions .button{margin:4px 4px 0 0}}</style>';
+		// Its own box scrolls on a wider screen that is still too narrow.
+		echo '<div class="bettershield-sessions" style="max-width:60em;overflow-x:auto"><table class="widefat striped"><thead><tr>';
 		echo '<th>' . esc_html__( 'Device', 'bettershield' ) . '</th>';
 		echo '<th>' . esc_html__( 'IP address', 'bettershield' ) . '</th>';
 		// When each signed in, always there: while idle sign-out is off no
@@ -332,7 +339,7 @@ final class MySessions {
 		echo '<th><span class="screen-reader-text">' . esc_html__( 'Actions', 'bettershield' ) . '</span></th></tr></thead><tbody>';
 
 		foreach ( $sessions as $session ) {
-			echo '<tr><td>';
+			echo '<tr><td data-label="' . esc_attr__( 'Device', 'bettershield' ) . '">';
 			if ( '' !== $session['device'] ) {
 				echo '<span title="' . esc_attr( $session['browser'] ) . '">' . esc_html( $session['device'] ) . '</span>';
 			} else {
@@ -340,16 +347,16 @@ final class MySessions {
 			}
 
 			if ( $session['is_current'] ) {
-				echo ' <strong>' . esc_html__( '— this device', 'bettershield' ) . '</strong>';
+				echo ' <strong>' . esc_html__( '(this device)', 'bettershield' ) . '</strong>';
 			}
 
-			echo '</td><td>' . esc_html( '' !== $session['network'] ? ( Ip::address_label( Ip::from_label( $session['network'] ) ) ?? $session['network'] ) : __( 'Not recorded', 'bettershield' ) ) . '</td>';
-			echo '<td>' . ( $session['signed_in_at'] > 0 ? self::when( (int) $session['signed_in_at'] ) : esc_html__( 'Not recorded', 'bettershield' ) ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- when() escapes what it prints.
+			echo '</td><td data-label="' . esc_attr__( 'IP address', 'bettershield' ) . '">' . esc_html( '' !== $session['network'] ? ( Ip::address_label( Ip::from_label( $session['network'] ) ) ?? $session['network'] ) : __( 'Not recorded', 'bettershield' ) ) . '</td>';
+			echo '<td data-label="' . esc_attr__( 'Signed in', 'bettershield' ) . '">' . ( $session['signed_in_at'] > 0 ? self::when( (int) $session['signed_in_at'] ) : esc_html__( 'Not recorded', 'bettershield' ) ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- when() escapes what it prints.
 			// Not recorded while idle sign-out is off, rather than the sign-in
 			// time read as the last activity (#2068). A dash in the cell and
 			// the reason once under the table, as the Login & access screen
 			// says it: the same sentence in every row read as clutter (#2842).
-			echo '<td>' . ( $session['last_seen_at'] > 0 ? self::when( (int) $session['last_seen_at'] ) : '<span aria-hidden="true">—</span><span class="screen-reader-text">' . esc_html__( 'Not recorded', 'bettershield' ) . '</span>' ) . '</td><td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- when() escapes what it prints.
+			echo '<td data-label="' . esc_attr__( 'Last active', 'bettershield' ) . '">' . ( $session['last_seen_at'] > 0 ? self::when( (int) $session['last_seen_at'] ) : '<span aria-hidden="true">—</span><span class="screen-reader-text">' . esc_html__( 'Not recorded', 'bettershield' ) . '</span>' ) . '</td><td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- when() escapes what it prints.
 
 			if ( ! $session['is_current'] && $this->per_session_supported() ) {
 				// Which device, in the name: up to ninety rows each read

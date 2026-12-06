@@ -48,7 +48,7 @@ final class ConfigMode {
 	public static function state(): array {
 		$windows = ! Checks::mode_bits_describe_access( PHP_OS_FAMILY );
 		$path    = self::path();
-		$perms   = null === $path ? false : @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is reported below as a reason.
+		$perms   = null === $path ? false : \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is reported below as a reason.
 		$mode    = false === $perms ? 0 : ( $perms & 07777 );
 		$open    = self::open_change();
 
@@ -82,7 +82,7 @@ final class ConfigMode {
 			return new \WP_Error( 'bettershield_mode_refused', self::reason( 'missing' ), array( 'status' => 409 ) );
 		}
 
-		$perms   = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused below.
+		$perms   = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is refused below.
 		$refusal = self::refusal( $path, $perms );
 
 		if ( '' !== $refusal ) {
@@ -103,14 +103,14 @@ final class ConfigMode {
 			return new \WP_Error( 'bettershield_ledger_failed', __( 'Nothing was changed: the undo record could not be saved.', 'bettershield' ), array( 'status' => 500 ) );
 		}
 
-		$set = @chmod( $path, $after ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- a refusal is reported below.
+		$set = \BetterShield\Support\Quiet::run( static fn() => chmod( $path, $after ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- a refusal is reported below.
 
 		clearstatcache( true, $path );
 
-		$now = @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable counts as not taken.
+		$now = \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable counts as not taken.
 
 		if ( ! $set || false === $now || ( $now & 07777 ) !== $after || ! is_readable( $path ) ) {
-			@chmod( $path, $before ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- best effort back to where it was; the refusal says so.
+			\BetterShield\Support\Quiet::run( static fn() => chmod( $path, $before ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- best effort back to where it was; the refusal says so.
 			clearstatcache( true, $path );
 			Ledger::mark_reverted( $token );
 
@@ -159,7 +159,7 @@ final class ConfigMode {
 		$prior   = is_array( $entry->prior_state ) ? $entry->prior_state : array();
 		$applied = is_array( $entry->applied_state ) ? $entry->applied_state : array();
 		$path    = self::path();
-		$perms   = null === $path ? false : @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused below.
+		$perms   = null === $path ? false : \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable is refused below.
 
 		if ( false === $perms || ( $perms & 07777 ) !== (int) ( $applied['mode'] ?? -1 ) ) {
 			return new \WP_Error( 'bettershield_mode_changed', __( 'The file’s permissions changed since, so undo left them alone.', 'bettershield' ), array( 'status' => 409 ) );
@@ -167,7 +167,7 @@ final class ConfigMode {
 
 		$before = (int) ( $prior['mode'] ?? -1 );
 
-		if ( $before < 0 || ! @chmod( (string) $path, $before ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- the refusal below is the report.
+		if ( $before < 0 || ! \BetterShield\Support\Quiet::run( static fn() => chmod( (string) $path, $before ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- the refusal below is the report.
 			Ledger::mark_revert_failed( $token, 'chmod' );
 
 			return new \WP_Error( 'bettershield_mode_unchanged', __( 'The file’s permissions could not be put back.', 'bettershield' ), array( 'status' => 409 ) );
@@ -201,7 +201,7 @@ final class ConfigMode {
 	 */
 	public static function open_change(): ?array {
 		$path  = self::path();
-		$perms = null === $path ? false : @fileperms( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable offers no undo.
+		$perms = null === $path ? false : \BetterShield\Support\Quiet::run( static fn() => fileperms( $path ) ); // Unreadable offers no undo.
 
 		if ( false === $perms ) {
 			return null;
@@ -239,7 +239,7 @@ final class ConfigMode {
 			return self::reason( 'unreadable' );
 		}
 
-		$owner = @fileowner( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- unreadable is refused.
+		$owner = \BetterShield\Support\Quiet::run( static fn() => fileowner( $path ) ); // Unreadable is refused.
 
 		if ( ! function_exists( 'posix_geteuid' ) || false === $owner ) {
 			return self::reason( 'owner_unknown' );

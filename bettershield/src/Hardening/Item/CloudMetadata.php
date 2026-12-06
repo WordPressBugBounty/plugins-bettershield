@@ -459,11 +459,11 @@ final class CloudMetadata {
 	 * @return string[]
 	 */
 	private static function resolve( string $host ): array {
-		$found = function_exists( 'gethostbynamel' ) ? @gethostbynamel( $host ) : false; // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a name that does not resolve is answered as no address, not as a warning.
+		$found = function_exists( 'gethostbynamel' ) ? \BetterShield\Support\Quiet::run( static fn() => gethostbynamel( $host ) ) : false; // A name that does not resolve is answered as no address, not as a warning.
 		$found = is_array( $found ) ? array_map( 'strval', $found ) : array();
 
 		if ( array() === $found && function_exists( 'dns_get_record' ) ) {
-			$records = @dns_get_record( $host, DNS_AAAA ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the same.
+			$records = \BetterShield\Support\Quiet::run( static fn() => dns_get_record( $host, DNS_AAAA ) ); // The same.
 
 			foreach ( is_array( $records ) ? $records : array() as $record ) {
 				if ( is_array( $record ) && isset( $record['ipv6'] ) ) {
@@ -528,7 +528,7 @@ final class CloudMetadata {
 	 * compatible form) is that IPv4 address.
 	 */
 	private static function unwrapped( string $address ): string {
-		$packed = @inet_pton( $address ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an address that will not parse is answered as written.
+		$packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( $address ) ); // An address that will not parse is answered as written.
 
 		if ( false === $packed || 16 !== strlen( $packed ) ) {
 			return $address;
@@ -609,7 +609,7 @@ final class CloudMetadata {
 		if ( str_contains( $typed, '/' ) ) {
 			list( $base, $bits ) = explode( '/', $typed, 2 );
 
-			$packed = @inet_pton( trim( $base, '[]' ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- what is not an address is refused below, not warned about.
+			$packed = \BetterShield\Support\Quiet::run( static fn() => inet_pton( trim( $base, '[]' ) ) ); // What is not an address is refused below, not warned about.
 
 			if ( false === $packed || 1 !== preg_match( '/^\d{1,3}$/', $bits ) ) {
 				return null;

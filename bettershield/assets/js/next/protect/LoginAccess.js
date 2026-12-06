@@ -39,7 +39,8 @@ import { Resource } from '../ui/States';
 import ListEditor from './AccessLists';
 import Attempts from './Attempts';
 import Door, { CONNECTION_CARD, runningCount, sharedProxy } from './Door';
-import HardeningCards from './HardeningCards';
+import HardeningCards, { groupId } from './HardeningCards';
+import SectionNav from '../ui/SectionNav';
 import SafeMode from './SafeMode';
 import ActiveSessions from './Sessions';
 
@@ -722,7 +723,17 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 
 	return (
 		<>
+			{ /* The screen's rule cards, held under the admin bar (#3123). */ }
+			<SectionNav
+				label={ __( 'Login & Access sections', 'bettershield' ) }
+				sections={ [
+					{ id: 'bs-ds-la-signin', label: __( 'Sign-in protection', 'bettershield' ) },
+					{ id: groupId( 'sign_in' ), label: __( 'Signing in', 'bettershield' ) },
+					{ id: 'bs-ds-la-requests', label: __( 'Request protection', 'bettershield' ) },
+				] }
+			/>
 			<SettingsCard
+				id="bs-ds-la-signin"
 				icon="key-round"
 				title={ __( 'Sign-in protection', 'bettershield' ) }
 				// Counted as saved, as the tile above counts: an unsaved switch
@@ -930,6 +941,7 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 			<HardeningCards screen="login" />
 
 			<SettingsCard
+				id="bs-ds-la-requests"
 				icon="hourglass"
 				title={ __( 'Request protection', 'bettershield' ) }
 				trailing={

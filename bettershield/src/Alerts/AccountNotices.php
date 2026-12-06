@@ -127,6 +127,7 @@ final class AccountNotices {
 				'browser' => '' === $agent ? '' : Sessions::device_label( $agent ),
 				'name'    => \BetterShield\Support\Text::clip( (string) ( $context['label'] ?? $context['name'] ?? '' ), 100 ),
 				'codes'   => (int) ( $context['codes'] ?? 0 ),
+				'had'     => ! empty( $context['had'] ),
 				'by'      => 'cli' === ( $context['by'] ?? '' ) ? 'cli' : '',
 			);
 		}
@@ -241,11 +242,13 @@ final class AccountNotices {
 		);
 
 		foreach ( $queue as $item ) {
-			$lines[] = '- ' . ( 'cli' === ( $item['by'] ?? '' ) ? self::from_terminal( (string) ( $item['type'] ?? '' ) ) : self::what( (string) ( $item['type'] ?? '' ), (string) ( $item['name'] ?? '' ), (int) ( $item['codes'] ?? 0 ) ) );
+			$lines[] = '- ' . ( 'cli' === ( $item['by'] ?? '' ) ? self::from_terminal( (string) ( $item['type'] ?? '' ) ) : self::what( (string) ( $item['type'] ?? '' ), (string) ( $item['name'] ?? '' ), (int) ( $item['codes'] ?? 0 ), ! empty( $item['had'] ) ) );
 
 			// A change from the server's command line has no visitor's address
 			// or browser to name: the line above already says where it came from.
-			$terminal = 'cli' === ( $item['by'] ?? '' );
+			// Nor has a two-factor move, one administrator's action for every
+			// account: their address read as somebody else in this one (#3116).
+			$terminal = 'cli' === ( $item['by'] ?? '' ) || 'two_factor_moved' === ( $item['type'] ?? '' );
 
 			$where = array_filter(
 				array(
@@ -266,7 +269,10 @@ final class AccountNotices {
 		}
 
 		$lines[] = '';
-		$lines[] = __( 'Wasn’t you? Sign in, change your password, and check your sign-in settings on your profile:', 'bettershield' );
+		// A move an administrator made for everyone is nothing to dispute.
+		$lines[] = array() === array_filter( $queue, static fn( $item ): bool => 'two_factor_moved' !== ( $item['type'] ?? '' ) )
+			? __( 'Review your sign-in settings on your profile:', 'bettershield' )
+			: __( 'Wasn’t you? Sign in, change your password, and check your sign-in settings on your profile:', 'bettershield' );
 		$lines[] = \BetterShield\Login\AccountPage::front_end_url( $user ) ?? admin_url( 'profile.php' );
 
 		return implode( "\n", $lines ) . "\n";
@@ -280,7 +286,7 @@ final class AccountNotices {
 	}
 
 	/** One change, as the account holder reads it. */
-	private static function what( string $type, string $name, int $codes = 0 ): string {
+	private static function what( string $type, string $name, int $codes = 0, bool $had = false ): string {
 		switch ( $type ) {
 			case 'two_factor_enabled':
 				return __( 'Two-factor sign-in was turned on.', 'bettershield' );
@@ -295,17 +301,27 @@ final class AccountNotices {
 			case 'two_factor_backup_reissued':
 				return __( 'New backup codes were made. The old ones no longer work.', 'bettershield' );
 			case 'two_factor_moved':
+				// Said as the administrator's move it was (#3116).
 				if ( $codes > 0 ) {
 					return sprintf(
 						/* translators: %s: the name of the plugin two-factor was set up with. */
-						__( 'Two-factor sign-in moved here from %s. Your authenticator app and your unused backup codes keep working as before.', 'bettershield' ),
+						__( 'An administrator moved two-factor sign-in here from %s. Your authenticator app and your unused backup codes keep working as before.', 'bettershield' ),
+						'' === $name ? __( 'another plugin', 'bettershield' ) : $name
+					);
+				}
+
+				// Codes that didn't come over are named only where there were some.
+				if ( $had ) {
+					return sprintf(
+						/* translators: %s: the name of the plugin two-factor was set up with. */
+						__( 'An administrator moved two-factor sign-in here from %s. Your authenticator app keeps working. Your backup codes did not move: make a new set on your profile.', 'bettershield' ),
 						'' === $name ? __( 'another plugin', 'bettershield' ) : $name
 					);
 				}
 
 				return sprintf(
 					/* translators: %s: the name of the plugin two-factor was set up with. */
-					__( 'Two-factor sign-in moved here from %s. Your authenticator app keeps working as before. Your backup codes did not move: make a new set on your profile.', 'bettershield' ),
+					__( 'An administrator moved two-factor sign-in here from %s. Your authenticator app keeps working as before.', 'bettershield' ),
 					'' === $name ? __( 'another plugin', 'bettershield' ) : $name
 				);
 			case 'two_factor_not_moved':

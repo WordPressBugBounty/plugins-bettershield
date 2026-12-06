@@ -104,9 +104,9 @@ final class Observed {
 		if ( ! function_exists( 'get_plugins' ) ) { require_once ABSPATH . 'wp-admin/includes/plugin.php'; }
 		if ( ! isset( get_plugins()[ $file ] ) || 0 !== validate_file( $file ) ) { return ''; }
 		$root = realpath( WP_PLUGIN_DIR ); $path = realpath( WP_PLUGIN_DIR . '/' . $file );
-		if ( ! $root || ! $path || ! str_starts_with( $path, $root . '/' ) || @filesize( $path ) > 2 * MB_IN_BYTES ) { return ''; }
+		if ( ! $root || ! $path || ! str_starts_with( $path, $root . '/' ) || \BetterShield\Support\Quiet::run( static fn() => filesize( $path ) ) > 2 * MB_IN_BYTES ) { return ''; }
 		foreach ( array_filter( array( realpath( BETTERSHIELD_PATH ), defined( 'BETTERSHIELD_ULTRA_PATH' ) ? realpath( BETTERSHIELD_ULTRA_PATH ) : false ) ) as $protected ) { if ( str_starts_with( $path, $protected . '/' ) ) { return ''; } }
-		return (string) @hash_file( 'sha256', $path );
+		return (string) \BetterShield\Support\Quiet::run( static fn() => hash_file( 'sha256', $path ) );
 	}
 	private static function current( array $r ) {
 		if ( 'option' === $r['kind'] ) { return (string) get_option( $r['target'], '' ); }

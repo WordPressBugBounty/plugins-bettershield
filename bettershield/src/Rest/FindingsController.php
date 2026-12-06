@@ -213,6 +213,13 @@ final class FindingsController {
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
 				'callback'            => static function (): \WP_REST_Response {
+					// Asked from the person's own browser, this is a visit like
+					// any other, so the panel and the finding answer from the
+					// same record. A connected tool comes its own way.
+					if ( true === Permissions::interactive() ) {
+						\BetterShield\Support\Observed::note_visit();
+					}
+
 					return rest_ensure_response( ProxySetup::state() );
 				},
 				'permission_callback' => static function (): bool {

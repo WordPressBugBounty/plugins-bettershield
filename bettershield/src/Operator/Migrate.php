@@ -265,6 +265,7 @@ final class Migrate {
 				return is_array( $storage ) ? array(
 					'storage' => $storage,
 					'modules' => (array) get_site_option( 'itsec_active_modules', array() ),
+					'bans'    => self::solid_bans(),
 				) : null;
 
 			case 'aios':
@@ -463,7 +464,7 @@ final class Migrate {
 		}
 
 		// Read to a ceiling: a file cut short by it decodes to nothing.
-		$contents = @file_get_contents( $file, false, null, 0, 512 * KB_IN_BYTES ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- another plugin's local settings file, read as text when the owner asks what can be brought over; one that cannot be read is no setting found.
+		$contents = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, 512 * KB_IN_BYTES ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- another plugin's local settings file, read as text when the owner asks what can be brought over; one that cannot be read is no setting found.
 
 		if ( ! is_string( $contents ) || ! preg_match( '/\{.*\}/s', $contents, $json ) ) {
 			return null;
@@ -523,7 +524,35 @@ final class Migrate {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above: a count of another plugin's own table, read on request.
 		$out['_two_factor_enrolled'] = null !== $secrets && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $secrets ) ) > 0 ? '1' : '0';
 
+		// Whether it holds any blocked addresses: a count, never a row. They
+		// are stored packed, in its own records, and named rather than read.
+		$blocks = self::existing_table( array( $wpdb->base_prefix . 'wfblocks7', $wpdb->base_prefix . 'wfBlocks7' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above.
+		$out['_blocks'] = null !== $blocks && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $blocks ) ) > 0 ? '1' : '0';
+
 		return $out;
+	}
+
+	/**
+	 * The addresses Solid Security bans, from its own table: the first 500,
+	 * which is more than any list here may hold.
+	 *
+	 * @return string[]
+	 */
+	private static function solid_bans(): array {
+		global $wpdb;
+
+		$table = self::existing_table( array( $wpdb->base_prefix . 'itsec_bans' ) );
+
+		if ( null === $table ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- another plugin's own table, read once when the owner asks what can be brought over.
+		$hosts = $wpdb->get_col( $wpdb->prepare( 'SELECT host FROM %i ORDER BY id LIMIT 500', $table ) );
+
+		return array_values( array_filter( array_map( 'strval', is_array( $hosts ) ? $hosts : array() ) ) );
 	}
 
 	/**
@@ -777,6 +806,28 @@ final class Migrate {
 				$unmapped[] = self::two_factor();
 			}
 
+			// Its leaked-password check is a password requirement.
+			// Solid 10 turns the check on per user group (its own
+			// is_requirement_enabled() reads the groups); the older switch
+			// stays false when it is set that way.
+			$hibp_groups = $storage['password-requirements']['requirement_settings']['hibp']['group'] ?? array();
+			self::flag( $items, 'breached_passwords', ( is_array( $hibp_groups ) && array() !== $hibp_groups ) || self::on( $storage['password-requirements']['enabled_requirements']['hibp'] ?? null ) );
+
+			// Its second limit counts by username, which has no equivalent
+			// here and was dropped without a word (#3116).
+			if ( is_array( $login ) && (int) ( $brute['max_attempts_user'] ?? 10 ) > 0 ) {
+				$unmapped[] = self::per_username_limit();
+			}
+
+			// The addresses it bans from the whole site (#3116).
+			$blocked = self::blocked_list( (array) ( $raw['bans'] ?? array() ) );
+
+			if ( array() !== $blocked['blocklist'] ) {
+				$unmapped[] = self::sign_in_only_block();
+			}
+
+			$unmapped = array_merge( $unmapped, $blocked['unmapped'] );
+
 			// The addresses it never locks out, which its numbers carried here
 			// without: an office it exempted could be locked out after the
 			// switch, and nothing said so.
@@ -793,8 +844,27 @@ final class Migrate {
 				$unmapped[] = self::pingbacks_only();
 			}
 
+			// Its leaked-password check on a profile update is the same job.
+			self::flag( $items, 'breached_passwords', $raw['aiowps_hibp_user_profile_update'] ?? null );
+
 			if ( self::on( $raw['aiowps_enable_login_lockdown'] ?? null ) ) {
 				$login = self::numbers( $raw['aiowps_max_login_attempts'] ?? null, $raw['aiowps_retry_time_period'] ?? null, $raw['aiowps_lockout_time_length'] ?? null );
+
+				// What its lockdown does beyond the numbers, each named (#3116).
+				$names = $raw['aiowps_instantly_lockout_specific_usernames'] ?? array();
+				$names = is_array( $names ) ? $names : preg_split( '/[\s,]+/', (string) $names );
+
+				if ( array() !== array_filter( array_map( static fn( $name ): string => is_scalar( $name ) ? trim( (string) $name ) : '', (array) $names ) ) ) {
+					$unmapped[] = self::usernames_locked_at_once();
+				}
+
+				if ( self::on( $raw['aiowps_enable_invalid_username_lockdown'] ?? null ) ) {
+					$unmapped[] = self::unknown_username_locked_at_once();
+				}
+
+				if ( is_numeric( $raw['aiowps_max_lockout_time_length'] ?? null ) && (int) $raw['aiowps_max_lockout_time_length'] > (int) ( $raw['aiowps_lockout_time_length'] ?? 0 ) ) {
+					$unmapped[] = self::longer_lockout();
+				}
 			}
 
 			if ( self::on( $raw['aiowps_enable_rename_login_page'] ?? null ) ) {
@@ -814,8 +884,15 @@ final class Migrate {
 			 * here, and were dropped without a word: an owner switching it
 			 * off could think those addresses were still refused (#2150).
 			 */
+			// Carried into the blocklist as other plugins' are (#3116).
 			if ( self::on( $raw['aiowps_enable_blacklisting'] ?? null ) && '' !== trim( (string) ( $raw['aiowps_banned_ip_addresses'] ?? '' ) ) ) {
-				$unmapped[] = self::blocked_addresses( preg_split( '/[\s,]+/', trim( (string) $raw['aiowps_banned_ip_addresses'] ) ) ?: array() );
+				$blocked = self::blocked_list( preg_split( '/[\s,]+/', trim( (string) $raw['aiowps_banned_ip_addresses'] ) ) ?: array() );
+
+				if ( array() !== $blocked['blocklist'] ) {
+					$unmapped[] = self::sign_in_only_block();
+				}
+
+				$unmapped = array_merge( $unmapped, $blocked['unmapped'] );
 			}
 
 			if ( self::on( $raw['aiowps_enable_whitelisting'] ?? null ) ) {
@@ -1317,9 +1394,14 @@ final class Migrate {
 		}
 
 		if ( self::on( $raw['loginSec_lockInvalidUsers'] ?? null ) ) {
+			$out[] = self::unknown_username_locked_at_once();
+		}
+
+		// Its blocked addresses were not mentioned at all (#3116).
+		if ( self::on( $raw['_blocks'] ?? null ) ) {
 			$out[] = array(
-				'setting' => __( 'Locking out a username that does not exist at once', 'bettershield' ),
-				'reason'  => __( 'A wrong username already counts toward the sign-in attempt limit, like any other failure.', 'bettershield' ),
+				'setting' => __( 'Blocked addresses', 'bettershield' ),
+				'reason'  => __( 'Kept in the other plugin’s own records, which aren’t read here. Add any you still want refused to the blocklist under Login & Access.', 'bettershield' ),
 			);
 		}
 
@@ -1683,6 +1765,51 @@ final class Migrate {
 			'reason'  => sprintf(
 				/* translators: %s: the plugin's name, or the label the site owner gave it. */
 				__( '%s does this its own way: each lockout of the same address within a day lasts twice as long as the one before, up to a day.', 'bettershield' ),
+				\BetterShield\Support\Branding::name()
+			),
+		);
+	}
+
+	/** @return array{setting: string, reason: string} */
+	private static function unknown_username_locked_at_once(): array {
+		return array(
+			'setting' => __( 'Locking out a username that does not exist at once', 'bettershield' ),
+			'reason'  => __( 'A wrong username already counts toward the sign-in attempt limit, like any other failure.', 'bettershield' ),
+		);
+	}
+
+	/** @return array{setting: string, reason: string} */
+	private static function usernames_locked_at_once(): array {
+		return array(
+			'setting' => __( 'Usernames that lock an address out at once', 'bettershield' ),
+			'reason'  => __( 'Here a wrong username already counts toward the attempt limit, and blocking a name would lock out any account later given it.', 'bettershield' ),
+		);
+	}
+
+	/** @return array{setting: string, reason: string} */
+	private static function per_username_limit(): array {
+		return array(
+			'setting' => __( 'An attempt limit per username', 'bettershield' ),
+			'reason'  => sprintf(
+				/* translators: %s: the plugin's name, or the label the site owner gave it. */
+				__( '%s counts failed sign-ins by address, not by username.', 'bettershield' ),
+				\BetterShield\Support\Branding::name()
+			),
+		);
+	}
+
+	/**
+	 * Addresses another plugin refused everywhere come over to a list that
+	 * refuses them at sign-in only, and the owner is told the difference.
+	 *
+	 * @return array{setting: string, reason: string}
+	 */
+	private static function sign_in_only_block(): array {
+		return array(
+			'setting' => __( 'Blocking these addresses from the whole site', 'bettershield' ),
+			'reason'  => sprintf(
+				/* translators: %s: the plugin's name, or the label the site owner gave it. */
+				__( '%s refuses them at sign-in only. The rest of the site stays open to them.', 'bettershield' ),
 				\BetterShield\Support\Branding::name()
 			),
 		);

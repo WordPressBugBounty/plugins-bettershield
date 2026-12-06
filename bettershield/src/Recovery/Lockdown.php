@@ -635,6 +635,90 @@ final class Lockdown {
 
 		// On every dashboard screen, not only the one with the switch.
 		add_action( 'admin_notices', array( $this, 'notice' ) );
+
+		/*
+		 * A screen the freeze closes says why. Without this, Add Plugins
+		 * answered with WordPress's bare "Sorry, you are not allowed to access
+		 * this page." and nothing about the lockdown (#3192). The menu check
+		 * refuses the screens a menu lists. update.php, Add Themes and Add
+		 * Plugins check their own capability after their load action, so they
+		 * are explained there: Add Themes is not in the menu, and answered
+		 * with WordPress's bare refusal.
+		 */
+		add_action( 'admin_page_access_denied', array( $this, 'explain_frozen_screen' ) );
+		add_action( 'load-update.php', array( $this, 'explain_frozen_screen' ) );
+		add_action( 'load-theme-install.php', array( $this, 'explain_frozen_screen' ) );
+		add_action( 'load-plugin-install.php', array( $this, 'explain_frozen_screen' ) );
+	}
+
+	/**
+	 * The capability a dashboard screen needs that the freeze takes away.
+	 *
+	 * @param string $page   The screen's file, as `$pagenow` names it.
+	 * @param string $action update.php's `action`.
+	 * @return ?string The capability, or null when the freeze does not close the screen.
+	 */
+	public static function frozen_cap_for( string $page, string $action = '' ): ?string {
+		$screens = array(
+			'plugin-install.php' => 'install_plugins',
+			'theme-install.php'  => 'install_themes',
+			'plugin-editor.php'  => 'edit_plugins',
+			'theme-editor.php'   => 'edit_themes',
+		);
+
+		if ( isset( $screens[ $page ] ) ) {
+			return $screens[ $page ];
+		}
+
+		if ( 'update.php' !== $page ) {
+			return null;
+		}
+
+		$kind = false !== strpos( $action, 'theme' ) ? 'themes' : 'plugins';
+
+		if ( 0 === strpos( $action, 'install-' ) || 0 === strpos( $action, 'upload-' ) ) {
+			return 'install_' . $kind;
+		}
+
+		return 0 === strpos( $action, 'upgrade-' ) || 0 === strpos( $action, 'update-selected' ) ? 'update_' . $kind : null;
+	}
+
+	/**
+	 * Refuse a frozen screen with the lockdown's reason and where it ends,
+	 * for somebody the freeze is what stops; anybody else gets WordPress's
+	 * own refusal, as they would without a lockdown.
+	 */
+	public function explain_frozen_screen(): void {
+		global $pagenow;
+
+		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read to name the refusal, nothing is changed.
+		$cap    = self::frozen_cap_for( (string) $pagenow, $action );
+
+		if ( null === $cap || ! self::is_active() ) {
+			return;
+		}
+
+		// Whether the account would have it with the lockdown off.
+		remove_filter( 'map_meta_cap', array( $this, 'freeze_caps' ), 10 );
+		$would = current_user_can( $cap );
+		add_filter( 'map_meta_cap', array( $this, 'freeze_caps' ), 10, 2 );
+
+		if ( ! $would ) {
+			return;
+		}
+
+		$message = '<p>' . esc_html__( 'This site is in lockdown, so plugins, themes and code can’t be added or changed from the dashboard.', 'bettershield' ) . '</p>';
+
+		if ( current_user_can( \BetterShield\Capabilities::MANAGE ) ) {
+			$message .= sprintf(
+				'<p><a href="%s">%s</a> (%s)</p>',
+				esc_url( admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ) ),
+				esc_html__( 'End lockdown', 'bettershield' ),
+				esc_html__( 'BetterShield › Protection › Recovery', 'bettershield' )
+			);
+		}
+
+		wp_die( $message, esc_html__( 'This site is in lockdown', 'bettershield' ), array( 'response' => 403 ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped where it is built.
 	}
 
 	/**

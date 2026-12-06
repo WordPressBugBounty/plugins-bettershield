@@ -527,7 +527,8 @@ function VulnerabilityChecks() {
 							? sprintf(
 									/* translators: 1: date, 2: how many items were checked, e.g. "12 items checked"; 3: how many need a review, e.g. "2 items for review". */
 									__( 'Last checked %1$s: %2$s, %3$s.', 'bettershield' ),
-									formatTime( feed.published_at || feed.fetched_at ),
+									// When this site checked, not when the list was published (#3197).
+									formatTime( feed.fetched_at || feed.published_at ),
 									sprintf(
 										/* translators: %d: how many installed items the feed was checked against. */
 										_n( '%d item checked', '%d items checked', feed.checked, 'bettershield' ),
@@ -1223,7 +1224,7 @@ function RunSetupAgain( { url } ) {
 				'Go through setup again: other security plugins, recommended protections and the hub.',
 				'bettershield'
 			) }
-			tip={ __( 'It opens with your current settings and changes only what you change. Usage sharing is set under Privacy & sharing.', 'bettershield' ) }
+			tip={ __( 'It opens at your other security plugins, if any, with your current settings, and changes only what you change. Usage sharing is set under Privacy & sharing.', 'bettershield' ) }
 			control={
 				<Button type="secondary" size="sm" isBusy={ 'setup-reopen' === busy } disabled={ null !== busy } onClick={ reopenSetup }>
 					{ __( 'Run Quick Setup Again', 'bettershield' ) }

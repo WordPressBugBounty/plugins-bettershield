@@ -737,8 +737,8 @@ final class Manager {
 		 * is answered below as a body that is not JSON, which is the same
 		 * answer said properly.
 		 */
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions -- an unreadable body is answered below rather than warned about.
-		$request->set_body( (string) @file_get_contents( 'php://input', false, null, 0, Server::MAX_BODY_BYTES + 1 ) );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions -- an unreadable body is answered below rather than warned about.
+		$request->set_body( (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( 'php://input', false, null, 0, Server::MAX_BODY_BYTES + 1 ) ) );
 
 		$this->emit( Server::handle( $request ) );
 	}
@@ -1429,6 +1429,7 @@ final class Manager {
 				exit;
 
 			case 'deny':
+				Hub::settle_writes( (string) ( $outcome['request']['hub_ticket'] ?? '' ), get_current_user_id(), false );
 				$this->send_back( (string) $outcome['request']['redirect_uri'], array( 'error' => 'access_denied' ), (string) $outcome['request']['state'] );
 
 				return;
@@ -1436,6 +1437,8 @@ final class Manager {
 			case 'approve':
 				$request = $outcome['request'];
 				$code    = OAuth::issue_code( $request, get_current_user_id() );
+
+				Hub::settle_writes( (string) ( $request['hub_ticket'] ?? '' ), get_current_user_id(), Scopes::allows_write( (string) $request['scope'] ) );
 
 				/*
 				 * Recorded high, and its revocation low. An approved

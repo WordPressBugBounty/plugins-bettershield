@@ -103,7 +103,7 @@ final class SettingsLedger {
 	private static function surfaces(): array {
 		$surfaces = array(
 			'login_protection' => array(
-				'label' => __( 'Login protection', 'bettershield' ),
+				'label' => __( 'Sign-in limits', 'bettershield' ),
 				'read'  => static fn(): array => \BetterShield\Login\Protection::instance()->settings(),
 				'write' => static fn( array $v ) => \BetterShield\Login\Protection::instance()->update_settings( $v ),
 				// A record written before the attempt limit had a switch of

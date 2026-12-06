@@ -234,7 +234,7 @@ final class InactiveExtensions {
 
 		if ( is_wp_error( $packed ) ) {
 			Ledger::mark_reverted( $token );
-			@unlink( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- an archive this request made and could not complete.
+			\BetterShield\Support\Quiet::run( static fn() => unlink( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- an archive this request made and could not complete.
 
 			return $packed;
 		}
@@ -312,7 +312,7 @@ final class InactiveExtensions {
 		}
 
 		// Back in place, so the copy kept while it was away is not needed.
-		@unlink( (string) $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- the archive this made, unpacked and in place again.
+		\BetterShield\Support\Quiet::run( static fn() => unlink( (string) $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- the archive this made, unpacked and in place again.
 
 		Ledger::mark_reverted( $token );
 
@@ -429,7 +429,7 @@ final class InactiveExtensions {
 		$bytes = 0;
 
 		foreach ( $files as $file ) {
-			$bytes += (int) @filesize( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unreadable size counts as nothing; the archive is checked after.
+			$bytes += (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $file ) ); // An unreadable size counts as nothing; the archive is checked after.
 		}
 
 		if ( count( $files ) > self::MAX_FILES || $bytes > self::MAX_BYTES ) {

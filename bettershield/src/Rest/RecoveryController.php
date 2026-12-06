@@ -121,6 +121,46 @@ final class RecoveryController {
 			)
 		);
 
+		/*
+		 * A new link, emailed to the administration address, so the Recovery
+		 * tab can send one as the setup can (#3059). A send that was not
+		 * accepted has still retired the old link, so the new one comes back
+		 * to be shown once.
+		 */
+		register_rest_route(
+			'bettershield/v1',
+			'/recovery/email',
+			array(
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'callback'            => static function () {
+					$url  = null;
+					$sent = RecoveryLink::issue_and_mail( $url );
+
+					if ( null === $sent ) {
+						return new \WP_Error(
+							'bettershield_recovery_link_failed',
+							__( 'The recovery link could not be stored, so none was sent. The link you had still works.', 'bettershield' ),
+							array( 'status' => 503 )
+						);
+					}
+
+					if ( ! $sent ) {
+						RecoveryLink::mark_shown();
+					}
+
+					return rest_ensure_response(
+						array(
+							'sent'     => $sent,
+							'url'      => $sent ? '' : (string) $url,
+							'link_id'  => RecoveryLink::fingerprint(),
+							'overview' => OverviewController::screen_payload(),
+						)
+					);
+				},
+				'permission_callback' => $fresh,
+			)
+		);
+
 		register_rest_route(
 			'bettershield/v1',
 			'/recovery/saved',

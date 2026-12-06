@@ -192,7 +192,7 @@ const onePress = ( finding ) => isOneClick( finding ) || ONE_PRESS.includes( fin
  * @param {Array<Object>} findings The open findings.
  * @param {number}        score    The score now.
  * @param {number}        reached  `serious_fixed_score` from the overview.
- * @return {{count: number, target: number, gain: number, oneClick: number}} How many, the score after, the points gained, and how many of them are one-click.
+ * @return {{count: number, critical: number, high: number, target: number, gain: number, oneClick: number}} How many, of each severity, the score after, the points gained, and how many of them are one-click.
  */
 export function goal( findings, score, reached ) {
 	const serious = awake( findings ).filter( ( finding ) => 'critical' === finding.severity || 'high' === finding.severity );
@@ -200,6 +200,9 @@ export function goal( findings, score, reached ) {
 
 	return {
 		count: serious.length,
+		// Each severity's own count, so the hero names only those present.
+		critical: serious.filter( ( finding ) => 'critical' === finding.severity ).length,
+		high: serious.filter( ( finding ) => 'high' === finding.severity ).length,
 		target,
 		gain: Math.max( 0, target - ( Number( score ) || 0 ) ),
 		oneClick: serious.filter( isOneClick ).length,

@@ -224,9 +224,10 @@ final class HubController {
 			);
 		}
 
-		// A connection always reads and makes fixes that can be undone; what
-		// agents may do is changed under Agents afterwards.
-		$access = Hub::ACCESS_WRITE;
+		// A connection may read and make fixes that can be undone. Fixes go
+		// back off if the owner approves it for reading only (#3197).
+		$access    = Hub::ACCESS_WRITE;
+		$writes_on = false;
 
 		if ( ! Registrar::is_enabled() ) {
 			$read = Registrar::set_enabled( true );
@@ -242,13 +243,15 @@ final class HubController {
 			if ( is_wp_error( $written ) ) {
 				return $written;
 			}
+
+			$writes_on = true;
 		}
 
 		if ( ! Manager::is_enabled() ) {
 			Manager::set_enabled( true );
 		}
 
-		$ticket = Hub::mint_ticket( get_current_user_id(), $access );
+		$ticket = Hub::mint_ticket( get_current_user_id(), $access, $writes_on );
 		$from   = 'setup' === (string) $request['from'] ? 'setup' : '';
 
 		if ( 'setup' === $from ) {

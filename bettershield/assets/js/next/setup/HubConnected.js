@@ -10,7 +10,7 @@
 import './HubConnected.css';
 
 import { Modal } from '@wordpress/components';
-import { useId, useState } from '@wordpress/element';
+import { useEffect, useId, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import Button from '../ui/Button';
 import Icon from '../ui/Icon';
@@ -19,6 +19,7 @@ import { pageModel } from './api';
 import leave from './leave';
 import viaCore from './core';
 import { announce } from '../../ui/announce';
+import { focusIfLost } from '../ui/focus';
 import { listOf } from '../../setup/format';
 
 export function HubLink() {
@@ -117,6 +118,39 @@ function changedRows( summary ) {
 		} );
 	}
 
+	// Where the sign-in address stands, when it was given to this plugin:
+	// moved, waiting for a way back in, or unable to come over (#3116).
+	const address = ( summary.coexistence || [] ).find( ( row ) => 'login_url' === row.job && 'bettershield' === row.choice );
+
+	if ( address ) {
+		const from = listOf( address.plugins || [] );
+		let line = null;
+
+		if ( address.ours_on ) {
+			line = {
+				title: __( 'Sign-in address moved', 'bettershield' ),
+				/* translators: %s: the plugin's name. */
+				about: sprintf( __( '%s serves it now', 'bettershield' ), brand() ),
+			};
+		} else if ( address.address_waits ) {
+			line = {
+				title: __( 'Sign-in address waiting', 'bettershield' ),
+				/* translators: %s: one or more plugin names. */
+				about: sprintf( __( 'It moves from %s once recovery works', 'bettershield' ), from ),
+			};
+		} else if ( false === address.address_carried ) {
+			line = {
+				title: __( 'Sign-in address not moved', 'bettershield' ),
+				/* translators: %s: one or more plugin names. */
+				about: sprintf( __( 'It can’t come over from %s. Set one on Login & Access.', 'bettershield' ), from ),
+			};
+		}
+
+		if ( line ) {
+			rows.push( { icon: 'log-in', ...line } );
+		}
+	}
+
 	if ( summary.first_scan ) {
 		const running = Boolean( summary.first_scan.running );
 
@@ -163,6 +197,13 @@ export function SetupDoneDialog( { onClose, doneLabel = '', findings = '', summa
 	const [ turning, setTurning ] = useState( '' );
 
 	const [ failed, setFailed ] = useState( [] );
+	// The line that replaces a Turn It Back On button takes the keyboard, so
+	// it doesn't fall back to the page when the button goes (#3116).
+	const said = useRef( null );
+
+	useEffect( () => {
+		focusIfLost( said.current );
+	}, [ backOn, failed ] );
 
 	const turnBackOn = ( entry ) => {
 		setTurning( entry.file );
@@ -220,11 +261,11 @@ export function SetupDoneDialog( { onClose, doneLabel = '', findings = '', summa
 									{ row.about ? <span className="bs-ds-setup-done__change-about">{ row.about }</span> : null }
 									{ ( row.reactivate || [] ).map( ( entry ) =>
 										backOn.includes( entry.file ) ? (
-											<span key={ entry.file } className="bs-ds-setup-done__change-about" role="status">
+											<span key={ entry.file } ref={ said } tabIndex={ -1 } className="bs-ds-setup-done__change-about" role="status">
 												{ sprintf( /* translators: %s: a plugin's name. */ __( '%s is on again.', 'bettershield' ), entry.name ) }
 											</span>
 										) : failed.includes( entry.file ) ? (
-											<span key={ entry.file } className="bs-ds-setup-done__change-about" role="status">
+											<span key={ entry.file } ref={ said } tabIndex={ -1 } className="bs-ds-setup-done__change-about" role="status">
 												{ sprintf( /* translators: %s: a plugin's name. */ __( '%s could not be turned back on here. Activate it from the Plugins screen.', 'bettershield' ), entry.name ) }
 											</span>
 										) : (

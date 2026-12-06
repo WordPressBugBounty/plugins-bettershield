@@ -35,7 +35,7 @@ function shortNames() {
 }
 
 /** The id of a group's card heading, for the section links to reach. */
-const groupId = ( key ) => `bs-ds-hgroup-${ key }`;
+export const groupId = ( key ) => `bs-ds-hgroup-${ key }`;
 
 /** Each group's tile, by its key in the registry. */
 const GROUP_ICONS = {

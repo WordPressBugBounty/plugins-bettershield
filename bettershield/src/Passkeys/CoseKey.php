@@ -261,14 +261,14 @@ final class CoseKey {
 	/** The raw key bytes back out of the PEM this class produced. */
 	private static function raw_from_pem( string $pem ): string {
 		$body = preg_replace( '/-----[A-Z ]+-----|\s+/', '', $pem );
-		$der  = (string) base64_decode( (string) $body, true );
+		$der  = (string) \BetterShield\Support\Base64::decode( (string) $body );
 
 		// The Ed25519 header is a fixed twelve bytes; the key is the rest.
 		return strlen( $der ) > 12 ? substr( $der, 12 ) : '';
 	}
 
 	private static function pem( string $der ): string {
-		return "-----BEGIN PUBLIC KEY-----\n" . chunk_split( base64_encode( $der ), 64, "\n" ) . "-----END PUBLIC KEY-----\n";
+		return "-----BEGIN PUBLIC KEY-----\n" . chunk_split( \BetterShield\Support\Base64::encode( $der ), 64, "\n" ) . "-----END PUBLIC KEY-----\n";
 	}
 
 	/** One DER element: tag, length, contents. */
