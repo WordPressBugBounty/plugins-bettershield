@@ -21,6 +21,29 @@ import { releaseUnsaved } from './next/ui/useUnsaved';
  * layer keeps rather than presentation, and testing a rule should not mean
  * mounting a screen.
  */
+/**
+ * Use the REST nonce an answer brings, when it brings one: signing everybody
+ * out hands this browser a new session, and the nonce the page held belongs
+ * to the one that ended, so the reload after it was refused once (#3220).
+ *
+ * @param {*} result An action's answer.
+ */
+export function takeNonce( result ) {
+	const nonce = result && 'string' === typeof result.nonce ? result.nonce : '';
+
+	if ( '' === nonce ) {
+		return;
+	}
+
+	if ( apiFetch.nonceMiddleware ) {
+		apiFetch.nonceMiddleware.nonce = nonce;
+	}
+
+	if ( 'undefined' !== typeof window && window.wpApiSettings ) {
+		window.wpApiSettings.nonce = nonce;
+	}
+}
+
 export const StoreContext = createContext( null );
 
 const IDLE = { status: 'idle', data: null };
@@ -283,6 +306,7 @@ export function StoreProvider( { children } ) {
 
 			return apiFetch( { path, method, ...( data ? { data } : {} ) } )
 				.then( ( result ) => {
+					takeNonce( result );
 					absorb( result );
 
 					// A fresh object every time, so flipping the same control
@@ -406,7 +430,9 @@ export function StoreProvider( { children } ) {
 		 * again what has been read at all, so the row catches up.
 		 */
 		const caughtUp = ( error ) => {
-			if ( ! error || ! [ 'bettershield_already_active', 'bettershield_not_active' ].includes( error.code ) ) {
+			// The HTTPS redirect's self-check can find the host already
+			// redirecting, which changes the row to "Set by your host" (#3217).
+			if ( ! error || ! [ 'bettershield_already_active', 'bettershield_not_active', 'bettershield_https_redirect_failed' ].includes( error.code ) ) {
 				return;
 			}
 
@@ -720,12 +746,15 @@ export function StoreProvider( { children } ) {
 					},
 				} ),
 
-			itemAction: ( item, action, args ) =>
+			// `onRefused` lets the row say a refusal beside itself: true when
+			// it did, and the banner at the top is not raised too (#3217).
+			itemAction: ( item, action, args, onRefused ) =>
 				act( {
 					path: `/bettershield/v1/hardening/${ item }/action/${ action }`,
 					key: item,
 					...( args ? { data: args } : {} ),
 					then: () => load( 'hardening', { force: true } ),
+					refused: ( error ) => onRefused?.( error ),
 				} ),
 
 			// `refuseWhenBusy` for a caller that waits on one of the two answers
@@ -1414,8 +1443,9 @@ export function StoreProvider( { children } ) {
 					},
 				} ),
 
-			undoSettingsChange: ( token, accept ) =>
-				act( { path: undoPath( `/bettershield/v1/settings/undo/${ token }` ), key: token, then: ( data ) => {
+			// `onRefused` as above: the history row says it (#3217).
+			undoSettingsChange: ( token, accept, onRefused ) =>
+				act( { path: undoPath( `/bettershield/v1/settings/undo/${ token }` ), key: token, refused: ( error ) => onRefused?.( error ), then: ( data ) => {
 					if ( data ) {
 						put( 'settingsUndo', { status: 'ready', data } );
 						// The surfaces this may have rewritten are re-read

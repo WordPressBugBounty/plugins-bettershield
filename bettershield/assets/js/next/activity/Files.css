@@ -310,6 +310,14 @@
 	color: var(--bs-ds-color-text-primary);
 }
 
+/* Why that file could not be compared, on its own line under it. The
+   line's 80ch cap would otherwise let it sit beside the file name and pull
+   Show Difference off the row's end. */
+.bs-ds-app .bs-ds-files__pkgfile > .bs-ds-files__line {
+	flex-basis: 100%;
+	max-width: none;
+}
+
 .bs-ds-files__pkgfile + .bs-ds-files__pkgfile {
 	border-top: 1px solid var(--bs-ds-color-border-primary);
 }
@@ -439,6 +447,14 @@
 	/* The filters take a line of their own under the tabs. */
 	.bs-ds-files__changes .bs-ds-tabs__actions {
 		flex: 1 1 100%;
+	}
+
+	/* And the tabs no wider than the card: kept at their own width they ran
+	   past it at 390 and 320px, cut off at "In", and never scrolled, as
+	   every other tab row here does (#3218). */
+	.bs-ds-files__changes .bs-ds-tabs__list {
+		flex: 0 1 auto;
+		max-width: 100%;
 	}
 
 	.bs-ds-files__filters {

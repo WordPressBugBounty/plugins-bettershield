@@ -297,8 +297,16 @@ function Coexistence( { state, draft } ) {
 
 function Protect( { state, draft } ) {
 	const fixes = state.fixes || [];
+	/*
+	 * On as the step's own row says it: BetterShield's unless the job was
+	 * kept with another plugin, and running only while visits can be told
+	 * apart. `score.lockouts` is the finding that they cannot, so counting
+	 * it as on drew a working limit as off (#3219).
+	 */
+	const limits = ( state.coexistence?.rows || [] ).find( ( row ) => 'login_limits' === row.job && 'choice' === row.kind );
+	const limitsElsewhere = Boolean( limits ) && Boolean( state.coexistence?.saved ) && 'bettershield' !== limits.choice;
 	const rows = [
-		{ id: 'sign_in_limits', title: __( 'Limit sign-in attempts', 'bettershield' ), on: Boolean( state.score?.lockouts ) },
+		{ id: 'sign_in_limits', title: __( 'Limit sign-in attempts', 'bettershield' ), on: ! limitsElsewhere && 'private' !== state.site?.proxy?.detected && ! state.score?.lockouts },
 		...fixes.map( ( fix ) => ( { id: fix.id, title: fix.title, on: Boolean( fix.on ) } ) ),
 	];
 

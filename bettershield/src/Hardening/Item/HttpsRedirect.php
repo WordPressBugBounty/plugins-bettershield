@@ -50,6 +50,13 @@ final class HttpsRedirect {
 	private const PROBE_TRANSIENT = 'bettershield_https_redirect_probe';
 
 	/**
+	 * Where the self-check keeps that the host already redirects plain HTTP,
+	 * so the row says so without asking again on every read. A week, then
+	 * the next attempt asks again (#3217).
+	 */
+	private const HOST_TRANSIENT = 'bettershield_https_redirect_host';
+
+	/**
 	 * Offered once the address is HTTPS, and not where every request reaches
 	 * WordPress looking plain: behind a proxy that hides the encryption the
 	 * redirect would send each request back to itself.
@@ -80,6 +87,15 @@ final class HttpsRedirect {
 				'available' => false,
 				'reason'    => 'https',
 				'note'      => __( 'The switch to HTTPS is still waiting for Keep HTTPS. Keep it first, then turn this on.', 'bettershield' ),
+			);
+		}
+
+		if ( self::host_redirects() ) {
+			return array(
+				'available' => false,
+				'reason'    => 'server_enforced',
+				'tone'      => 'success',
+				'note'      => __( 'Your host already redirects plain HTTP to HTTPS, so this stays off.', 'bettershield' ),
 			);
 		}
 
@@ -176,6 +192,21 @@ final class HttpsRedirect {
 
 		$http  = set_url_scheme( home_url( '/' ), 'http' );
 		$https = set_url_scheme( home_url( '/' ), 'https' );
+
+		/*
+		 * Asked first without the token: a redirect to HTTPS then comes from
+		 * in front of WordPress, which already does what this would, and
+		 * turning it on would claim visitors get a redirect this plugin never
+		 * sends them (#3217).
+		 */
+		if ( self::redirected_before_wordpress( $http, $https ) ) {
+			set_transient( self::HOST_TRANSIENT, 1, WEEK_IN_SECONDS );
+
+			return __( 'Your host already redirects plain HTTP to HTTPS, so this stays off. Nothing was changed.', 'bettershield' );
+		}
+
+		delete_transient( self::HOST_TRANSIENT );
+
 		$token = wp_generate_password( 32, false );
 
 		// The item is not on yet, so the request carries a one-time token
@@ -191,6 +222,31 @@ final class HttpsRedirect {
 		} finally {
 			delete_transient( self::PROBE_TRANSIENT );
 		}
+	}
+
+	/**
+	 * Whether the self-check last found the host redirecting plain HTTP to
+	 * HTTPS on its own. Read without a request.
+	 */
+	public static function host_redirects(): bool {
+		return ! Manager::instance()->is_active( self::ITEM ) && false !== get_transient( self::HOST_TRANSIENT );
+	}
+
+	/**
+	 * Whether the http:// front page, asked with nothing that turns this
+	 * plugin's redirect on, already answers with a redirect to HTTPS.
+	 */
+	private static function redirected_before_wordpress( string $http, string $https ): bool {
+		$answer = \BetterShield\Support\Http::same_site_at( $http, array( 'headers' => array( 'Cache-Control' => 'no-cache' ) ) );
+
+		if ( is_wp_error( $answer ) ) {
+			return false;
+		}
+
+		$code     = (int) wp_remote_retrieve_response_code( $answer );
+		$location = (string) wp_remote_retrieve_header( $answer, 'location' );
+
+		return in_array( $code, array( 301, 302, 307, 308 ), true ) && str_starts_with( $location, $https );
 	}
 
 	/**

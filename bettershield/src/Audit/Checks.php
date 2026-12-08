@@ -3051,11 +3051,17 @@ final class Checks {
 			),
 
 			'cron_events_unanswered' => array(
-				'group'          => Areas::EXPOSURE,
-				'title'          => __( 'Some background jobs belong to plugins that are no longer installed', 'bettershield' ),
+				/*
+				 * About plugins, and said only as far as it is known: no code
+				 * running here answers these jobs, which a deactivated plugin
+				 * and a deleted one look the same for. "No longer installed"
+				 * was said of plugins still on the Plugins screen (#3218).
+				 */
+				'group'          => Areas::EXTENSIONS,
+				'title'          => __( 'Some background jobs have no active plugin behind them', 'bettershield' ),
 				'severity'       => 'low',
-				'why'            => __( 'Usually a deleted plugin left them behind. Rarely, malicious code uses a job like this to reinstall itself.', 'bettershield' ),
-				'break_note'     => __( 'Check before removing. Some working plugins show up here by mistake. Undo restores any job you remove.', 'bettershield' ),
+				'why'            => __( 'Usually a plugin that was deactivated or deleted left them behind. Rarely, malicious code uses a job like this to reinstall itself.', 'bettershield' ),
+				'break_note'     => __( 'Check before removing: a deactivated plugin you turn back on may need its jobs, and some working plugins show up here by mistake. Undo restores any job you remove.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): array|\WP_Error|null {
 					$report = \BetterShield\Audit\Cron::report();
@@ -3812,14 +3818,16 @@ final class Checks {
 							'altered'    => $open['modified'],
 							'added'      => $open['added'],
 							'missing'    => $open['removed'],
+							// Named so the reader can see why the grade is what
+							// it is, rather than having to take the number on
+							// trust. Beside the parts of the total it counts
+							// across: under the plugins line it read as a part
+							// of that one (#3218).
+							'clutter'    => $open['clutter'],
 							// The rest of the total, named where there is any,
 							// so the parts add up to it (#1817).
 							'unreadable' => $open['unreadable'] ?? 0,
 							'packages'   => $open['packages'] ?? 0,
-							// Named so the reader can see why the grade is what
-							// it is, rather than having to take the number on
-							// trust.
-							'clutter'    => $open['clutter'],
 						),
 						static fn( $value, string $key ): bool => ! in_array( $key, array( 'unreadable', 'packages' ), true ) || $value > 0,
 						ARRAY_FILTER_USE_BOTH
@@ -4043,7 +4051,9 @@ final class Checks {
 				'group'          => Areas::EXTENSIONS,
 				'title'          => __( 'Deactivated plugins or themes are still installed', 'bettershield' ),
 				'severity'       => 'low',
-				'why'            => __( 'Their files can still be opened from the web, and they often miss updates.', 'bettershield' ),
+				// Deactivating one by hand reopened this, and the score fell, with
+				// nothing saying that deactivating leaves the files in place.
+				'why'            => __( 'Deactivating leaves the files in place, open from the web and missing updates. Delete the ones you won’t use, or let Fix quarantine them.', 'bettershield' ),
 				'break_note'     => __( 'Fix moves those you will not use again into quarantine, with Put back, and keeps their settings. Deleting one instead can remove its settings.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {

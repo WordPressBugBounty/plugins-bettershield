@@ -210,9 +210,19 @@ final class ProfilePanel {
 
 			// Drawn and driven by assets/js/profile.js, which asks for a
 			// current code before the route will issue anything.
+			// In the browser that recovered, the password turns the factor
+			// off, as on the dashboard: the codes and the phone may both be
+			// gone, and this page asked for one of them only (#3125).
+			// A role or account the site requires it of is not offered a
+			// turn-off the route then refuses. Somebody who manages
+			// BetterShield is told to lift the requirement first: sent to "an
+			// administrator", a site's only one was sent to nobody (#1794).
 			printf(
-				'<div id="bettershield-2fa-backup-codes" class="bs-profile-2fa" data-remaining="%s"></div>',
-				esc_attr( (string) $remaining )
+				'<div id="bettershield-2fa-backup-codes" class="bs-profile-2fa" data-remaining="%s" data-password-off="%s" data-turn-off="%s" data-manages="%s"></div>',
+				esc_attr( (string) $remaining ),
+				Manager::instance()->status( (int) $user->ID )['password_turn_off'] ? '1' : '',
+				Manager::instance()->self_disable_allowed( $user ) ? '1' : '0',
+				user_can( $user, Capabilities::MANAGE ) ? '1' : ''
 			);
 			echo '<noscript><p>' . esc_html__( 'Issuing new backup codes needs JavaScript. Without it, ask an administrator to turn two-factor off for you.', 'bettershield' ) . '</p></noscript>';
 
@@ -243,7 +253,17 @@ final class ProfilePanel {
 		$state = Policy::instance()->state_for( $user );
 
 		if ( Policy::OVERDUE === $state['status'] ) {
-			return __( 'Your role requires two-factor sign-in. Set it up to use the rest of the dashboard.', 'bettershield' );
+			// An account required by name may hold no required role at all,
+			// so it is told the site asks it of the account (#3220).
+			$policy  = Policy::instance();
+			$held    = (array) $user->roles;
+			$by_role = array() !== array_intersect( $held, \BetterShield\Network\Policies::two_factor()['roles'] )
+				|| ( ! in_array( (int) $user->ID, $policy->settings()['excluded'], true )
+					&& array() !== array_intersect( $held, \BetterShield\Network\Policies::effective_two_factor_roles( $policy->settings()['roles'] ) ) );
+
+			return $by_role
+				? __( 'Your role requires two-factor sign-in. Set it up to use the rest of the dashboard.', 'bettershield' )
+				: __( 'Your site requires two-factor sign-in for your account. Set it up to use the rest of the dashboard.', 'bettershield' );
 		}
 
 		if ( Policy::IN_GRACE === $state['status'] ) {

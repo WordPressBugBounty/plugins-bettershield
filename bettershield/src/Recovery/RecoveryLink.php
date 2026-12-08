@@ -474,7 +474,23 @@ final class RecoveryLink {
 	 * reads: the emails said "one hour" whatever it was set to (#3059, #3125).
 	 */
 	public static function pause_length(): string {
-		return human_time_diff( 0, max( MINUTE_IN_SECONDS, (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) ) );
+		$seconds = max( MINUTE_IN_SECONDS, (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) );
+		$minutes = (int) ceil( $seconds / MINUTE_IN_SECONDS );
+		$hours   = intdiv( $minutes, 60 );
+		$minutes = $minutes % 60;
+
+		// Exact, not rounded: human_time_diff() turned 90 minutes into "2 hours".
+		/* translators: %d: number of hours. */
+		$h = sprintf( _n( '%d hour', '%d hours', $hours, 'bettershield' ), $hours );
+		/* translators: %d: number of minutes. */
+		$m = sprintf( _n( '%d minute', '%d minutes', $minutes, 'bettershield' ), $minutes );
+
+		if ( 0 === $hours ) {
+			return $m;
+		}
+
+		/* translators: 1: hours, e.g. "1 hour"; 2: minutes, e.g. "30 minutes". */
+		return 0 === $minutes ? $h : sprintf( __( '%1$s and %2$s', 'bettershield' ), $h, $m );
 	}
 
 	public static function pauses_line(): string {
@@ -1499,7 +1515,12 @@ final class RecoveryLink {
 		return $sent;
 	}
 
-	public static function record_failure(): void {
+	/**
+	 * @param array<string, mixed> $context What was refused: `kind` code or
+	 *                                      link, and `paused` for the pause on
+	 *                                      guessing, so the row says which (#3124).
+	 */
+	public static function record_failure( array $context = array() ): void {
 		/**
 		 * Filters how long failed recovery attempts are coalesced into one
 		 * logged event.
@@ -1519,7 +1540,7 @@ final class RecoveryLink {
 			Writer::SEVERITY_MEDIUM,
 			array(
 				'object_type' => 'safe_mode',
-				'context'     => $suppressed > 0 ? array( 'unlogged_attempts' => $suppressed ) : array(),
+				'context'     => array_merge( $context, $suppressed > 0 ? array( 'unlogged_attempts' => $suppressed ) : array() ),
 			)
 		);
 	}
@@ -1666,6 +1687,15 @@ final class RecoveryLink {
 			return;
 		}
 
+		// This browser already holds the pause: the code was left unspent.
+		if ( OfflineCodes::already() ) {
+			// The browser holds the site's mark, so the site's own end, not
+			// a later network pause that doesn't spare it.
+			self::show_already( SafeMode::site_until( get_current_blog_id() ) );
+
+			return;
+		}
+
 		/*
 		 * The site's own link first, then the network's. Nothing but the
 		 * matching hash tells them apart, which is what lets one address
@@ -1722,9 +1752,12 @@ final class RecoveryLink {
 			);
 		}
 
+		// A mistyped code was called a link (#3124).
+		$code = OfflineCodes::meant_as_code( $token );
+
 		wp_die(
-			wp_kses_post( self::invalid_page() ),
-			esc_html__( 'Invalid recovery link', 'bettershield' ),
+			wp_kses_post( self::invalid_page( false, $code ) ),
+			$code ? esc_html__( 'Invalid recovery code', 'bettershield' ) : esc_html__( 'Invalid recovery link', 'bettershield' ),
 			array( 'response' => 403 )
 		);
 	}
@@ -1742,8 +1775,9 @@ final class RecoveryLink {
 	 *
 	 * @param bool $paused Whether codes were refused for the pause on
 	 *                     guessing rather than for the code itself.
+	 * @param bool $code   Whether what was given was meant as a printed code.
 	 */
-	private static function invalid_page( bool $paused = false ): string {
+	private static function invalid_page( bool $paused = false, bool $code = false ): string {
 		$ways = array(
 			'<li>' . esc_html__( 'Have recovery codes? Open the address in your codes file or printout, with an unused code.', 'bettershield' ) . '</li>',
 		);
@@ -1759,6 +1793,13 @@ final class RecoveryLink {
 		if ( $paused ) {
 			return '<h1>' . esc_html__( 'Recovery codes are paused for now', 'bettershield' ) . '</h1>'
 				. '<p>' . esc_html__( 'Too many wrong codes were tried here, so codes are paused for up to an hour. Your code was not used. Try it again later.', 'bettershield' ) . '</p>'
+				. '<p>' . esc_html__( 'What you can try next:', 'bettershield' ) . '</p>'
+				. '<ul>' . implode( '', array_slice( $ways, 1 ) ) . '</ul>';
+		}
+
+		if ( $code ) {
+			return '<h1>' . esc_html__( 'This recovery code did not work', 'bettershield' ) . '</h1>'
+				. '<p>' . esc_html__( 'It may be mistyped or already used. Check each character against your printout, and try another unused code. Each code works once.', 'bettershield' ) . '</p>'
 				. '<p>' . esc_html__( 'What you can try next:', 'bettershield' ) . '</p>'
 				. '<ul>' . implode( '', array_slice( $ways, 1 ) ) . '</ul>';
 		}
@@ -1818,14 +1859,16 @@ final class RecoveryLink {
 		 * set of their own — so what pressing the button costs is said for the
 		 * credential in hand. Told apart by shape, as handle_request() does.
 		 */
-		$spent = OfflineCodes::shaped_like_code( $token )
+		$spent = OfflineCodes::meant_as_code( $token ) && SafeMode::is_site_active() && SafeMode::holds_mark( false ) && SafeMode::stands_aside_here()
+			? __( 'Protection is already paused for this browser, so pressing the button keeps this code unused. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' )
+			: ( OfflineCodes::meant_as_code( $token )
 			? __( 'Pressing the button uses up this code, not your others. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' )
-			: __( 'Pressing the button uses up this link and shows a new one. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' );
+			: __( 'Pressing the button uses up this link and shows a new one. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' ) );
 
 		// The network's link pauses every site of it, and says so. How long,
 		// in words, from the same filter the pause itself reads: "briefly"
 		// stood in for a number the email gives (#2843).
-		$network = ! OfflineCodes::shaped_like_code( $token ) && self::network_matches( $token );
+		$network = ! OfflineCodes::meant_as_code( $token ) && self::network_matches( $token );
 		$length  = self::pause_length();
 		$whose   = $network
 			/* translators: %s: how long, e.g. "1 hour". */
@@ -1834,7 +1877,7 @@ final class RecoveryLink {
 			: sprintf( __( 'This pauses BetterShield protection for %s so you can sign in. No settings change.', 'bettershield' ), $length );
 
 		// A site's link leaves a network administrator's checks in place.
-		if ( ! $network && ! OfflineCodes::shaped_like_code( $token ) && '' !== self::network_admins_line() ) {
+		if ( ! $network && ! OfflineCodes::meant_as_code( $token ) && '' !== self::network_admins_line() ) {
 			$whose .= ' ' . self::network_admins_line();
 		}
 
@@ -1860,6 +1903,33 @@ final class RecoveryLink {
 		wp_die(
 			wp_kses( $page, self::CONFIRM_HTML ),
 			esc_html__( 'Recovery', 'bettershield' ),
+			array( 'response' => 200 )
+		);
+	}
+
+	/**
+	 * The page a printed code gets from the browser that already holds the
+	 * pause now running: the code was not used and the end did not move
+	 * (#3124).
+	 *
+	 * @param int|null $until When safe mode ends.
+	 */
+	private static function show_already( ?int $until ): void {
+		$said = null !== $until
+			? sprintf(
+				/* translators: 1: date, time and time zone, 2: how long from now, e.g. "1 hour". */
+				__( 'BetterShield protection is already paused for this browser until %1$s, %2$s from now. Your code was not used, so keep it for another time.', 'bettershield' ),
+				\BetterShield\Support\Time::said( $until ),
+				human_time_diff( time(), $until )
+			)
+			: __( 'BetterShield protection is already paused for this browser. Your code was not used, so keep it for another time.', 'bettershield' );
+
+		$page = '<h1>' . esc_html__( 'Protection is already paused', 'bettershield' ) . '</h1><p>' . esc_html( $said ) . '</p>'
+			. '<p><a href="' . esc_url( SafeMode::fresh_sign_in_url() ) . '">' . esc_html__( 'Go to sign-in', 'bettershield' ) . '</a></p>';
+
+		wp_die(
+			wp_kses( $page, self::ENTERED_HTML ),
+			esc_html__( 'Protection is already paused', 'bettershield' ),
 			array( 'response' => 200 )
 		);
 	}
@@ -1953,7 +2023,10 @@ final class RecoveryLink {
 			$page .= '<p>' . esc_html( $said ) . '</p>';
 		}
 
-		if ( null !== $remaining ) {
+		if ( 0 === $remaining ) {
+			// "You have 0 recovery codes left. When they run out…" (#3124).
+			$page .= '<p>' . esc_html__( 'That code no longer works, and it was your last one. Sign in and issue a new set from the Recovery screen.', 'bettershield' ) . '</p>';
+		} elseif ( null !== $remaining ) {
 			$page .= '<p>' . esc_html(
 				sprintf(
 					/* translators: %d: how many printed codes are left. */

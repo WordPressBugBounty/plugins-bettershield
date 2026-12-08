@@ -2089,7 +2089,22 @@ final class Query {
 		// A set of printed codes shares the link's type, and its row read as
 		// the link made again, once per set (#1916).
 		if ( 'recovery_link_generated' === $type && is_array( $context ) && 'offline_codes' === ( $context['kind'] ?? '' ) ) {
-			return __( 'Printed recovery codes issued', 'bettershield' );
+			// A new set turns every unused code of the old one off (#3124).
+			return (int) ( $context['replaced'] ?? 0 ) > 0
+				? __( 'Printed recovery codes replaced: the old ones no longer work', 'bettershield' )
+				: __( 'Printed recovery codes issued', 'bettershield' );
+		}
+
+		// A refused code read as a refused link, and a pause on guessing as a
+		// wrong one (#3124).
+		if ( 'recovery_link_failed' === $type && is_array( $context ) ) {
+			if ( ! empty( $context['paused'] ) ) {
+				return __( 'Recovery codes paused after too many wrong tries', 'bettershield' );
+			}
+
+			if ( 'code' === ( $context['kind'] ?? '' ) ) {
+				return __( 'Recovery code rejected', 'bettershield' );
+			}
 		}
 
 		/*

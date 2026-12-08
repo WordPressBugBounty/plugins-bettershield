@@ -110,6 +110,20 @@ final class IntegrityController {
 		);
 
 		$filtered = static fn( \WP_REST_Request $request ): array => Report::filter_of( $request->get_params() );
+		// The same, and one of the screen's groups where the request names
+		// one, for a decision about every change in it.
+		$grouped = static fn( \WP_REST_Request $request ): array => Report::filter_of( $request->get_params(), true );
+		$group   = array(
+			'group' => array(
+				'type'              => 'string',
+				'maxLength'         => Report::GROUP_MAX,
+				'default'           => '',
+				'validate_callback' => 'rest_validate_request_arg',
+				// The key carries a reason in words and must arrive as the
+				// screen sent it, so it is only cast to a string.
+				'sanitize_callback' => 'rest_sanitize_request_arg',
+			),
+		);
 
 		register_rest_route(
 			'bettershield/v1',
@@ -564,9 +578,9 @@ final class IntegrityController {
 			'/integrity/changes/matching',
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
-				'callback'            => static fn( \WP_REST_Request $request ): \WP_REST_Response => rest_ensure_response( Report::matching( $filtered( $request ) ) ),
+				'callback'            => static fn( \WP_REST_Request $request ): \WP_REST_Response => rest_ensure_response( Report::matching( $grouped( $request ) ) ),
 				'permission_callback' => $may_manage,
-				'args'                => $filter_args,
+				'args'                => array_merge( $filter_args, $group ),
 			)
 		);
 
@@ -581,14 +595,15 @@ final class IntegrityController {
 			'/integrity/changes/matching/expect',
 			array(
 				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => static function ( \WP_REST_Request $request ) use ( $filtered ) {
-					$filter = $filtered( $request );
-					$result = Packages::expect_matching( $filter, (int) $request['seen'], (int) $request['through'] );
+				'callback'            => static function ( \WP_REST_Request $request ) use ( $filtered, $grouped ) {
+					$result = Packages::expect_matching( $grouped( $request ), (int) $request['seen'], (int) $request['through'] );
 
+					// The list as the screen's filter shows it, which a group
+					// never narrows.
 					return is_wp_error( $result ) ? $result : rest_ensure_response(
 						array(
 							'expected'  => $result,
-							'integrity' => Report::all( '', $filter ),
+							'integrity' => Report::all( '', $filtered( $request ) ),
 						)
 					);
 				},
@@ -597,6 +612,7 @@ final class IntegrityController {
 				},
 				'args'                => array_merge(
 					$filter_args,
+					$group,
 					array(
 						'seen'    => array(
 							'type'              => 'integer',

@@ -171,6 +171,18 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 		// are KEPT rather than dropped: a rule left in a file with no record
 		// of it would outlive every way of removing it.
 		$keep_undo = false;
+		/*
+		 * Deleting runs this file without the plugin loaded, so the constants
+		 * its main file defines are missing. An item that names the plugin's
+		 * own file (the auto-updates fix) threw on the missing constant, and
+		 * every item after it was left applied with its undo record kept.
+		 */
+		if ( ! defined( 'BETTERSHIELD_FILE' ) ) {
+			define( 'BETTERSHIELD_FILE', __DIR__ . '/bettershield.php' );
+		}
+		if ( ! defined( 'BETTERSHIELD_PATH' ) ) {
+			define( 'BETTERSHIELD_PATH', __DIR__ );
+		}
 		if ( is_file( __DIR__ . '/src/Autoloader.php' ) && ! class_exists( 'BetterShield\\Autoloader' ) ) {
 			require_once __DIR__ . '/src/Autoloader.php';
 			BetterShield\Autoloader::register();
@@ -179,7 +191,13 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 			try {
 				$manager = BetterShield\Hardening\Manager::instance();
 				foreach ( BetterShield\Hardening\Items::ids() as $item ) {
-					if ( $manager->is_active( $item ) && is_wp_error( $manager->revert( $item ) ) ) {
+					// Each on its own: one that cannot be put back keeps the
+					// records, and the rest are still put back.
+					try {
+						if ( $manager->is_active( $item ) && is_wp_error( $manager->revert( $item ) ) ) {
+							$keep_undo = true;
+						}
+					} catch ( \Throwable $e ) {
 						$keep_undo = true;
 					}
 				}
@@ -463,6 +481,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 		delete_transient( 'bettershield_observed_recent' );
 		delete_transient( 'bettershield_schema_retry' );
 		delete_transient( 'bettershield_https_redirect_probe' );
+		delete_transient( 'bettershield_https_redirect_host' );
 		delete_transient( 'bettershield_intelligence_retry' );
 		delete_transient( 'bettershield_first_run_redirect' );
 		delete_option( 'bettershield_first_run_redirect' );
@@ -786,6 +805,8 @@ if ( is_multisite() ) {
 		delete_site_option( 'bettershield_network_two_factor_policy' );
 		delete_site_option( 'bettershield_network_two_factor_roles_since' );
 		delete_site_option( 'bettershield_network_passkey_policy' );
+		// The sign-in address the network set for sites without their own.
+		delete_site_option( 'bettershield_network_sign_in_default' );
 
 		// The usage-data answer, which a network gives once for all of its sites.
 		delete_site_option( 'bettershield_usage' );

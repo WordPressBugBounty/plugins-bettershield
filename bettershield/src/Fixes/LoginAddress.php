@@ -91,9 +91,12 @@ final class LoginAddress {
 			return Preflight::refusal( $failure );
 		}
 
-		$done = $manager->revert( self::ITEM, Manager::CAUSE_RECONFIGURE );
+		// On the network's sign-in address there is nothing of the site's to
+		// undo first: the new address becomes its own.
+		$following = $manager->follows_network( self::ITEM );
+		$done      = $following ? $manager->apply( self::ITEM, $valid ) : $manager->revert( self::ITEM, Manager::CAUSE_RECONFIGURE );
 
-		if ( ! is_wp_error( $done ) ) {
+		if ( ! $following && ! is_wp_error( $done ) ) {
 			$done = $manager->apply( self::ITEM, $valid );
 
 			if ( is_wp_error( $done ) ) {

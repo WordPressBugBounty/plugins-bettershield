@@ -93,8 +93,9 @@ function GoalLine( { reach } ) {
  * @param {Function} props.onUnknown Shows the checks that could not run.
  * @param {Object}   props.heroRef   Takes the score card's element, for focus.
  * @param {?Object}  props.progress  How far the first file check has got.
+ * @param {Function} props.actsInPlace Whether a finding has a fix that changes the site in place.
  */
-export default function Hero( { overview, running, onUnknown, heroRef, progress = null } ) {
+export default function Hero( { overview, running, onUnknown, heroRef, progress = null, actsInPlace = () => false } ) {
 	const audited = Boolean( overview && overview.generated_at );
 	const marked = Number( overview && overview.marked_findings ) || 0;
 	const findings = audited ? overview.findings || [] : [];
@@ -102,7 +103,9 @@ export default function Hero( { overview, running, onUnknown, heroRef, progress 
 	const grade = audited ? overview.grade : '';
 	// The first file check can move this score, so it waits for the check.
 	const waiting = audited && Boolean( overview.first_scan && overview.first_scan.running );
-	const state = gaugeState( { grade, audited, running: running || waiting } );
+	const paused = waiting && ! running && Boolean( progress && progress.paused );
+	// One state at a time: the line beside it says the scan paused (#3219).
+	const state = paused ? 'paused' : gaugeState( { grade, audited, running: running || waiting } );
 	// The grade keeps the last run's color while the next one reads: the
 	// gauge's "scanning" state has no grade, and a failing F drew in the
 	// green kept for good grades (#2572).
@@ -195,7 +198,10 @@ export default function Hero( { overview, running, onUnknown, heroRef, progress 
 							{ split ? <p className="bs-ds-t12 bs-ds-r bs-ds-c2">{ split }</p> : null }
 							<div className="bs-ds-hero__stack">
 								{ reach.count > 0 ? <GoalLine reach={ reach } /> : null }
-								{ reach.count > 0 && 0 === reach.oneClick ? (
+								{ /* Only where none of them has a fix that acts in place:
+								     a finding with a Fix panel that changes the site was
+								     called one that needs a manual fix (#3219). */ }
+								{ reach.count > 0 && 0 === reach.oneClick && ! reach.serious.some( actsInPlace ) ? (
 									<p className="bs-ds-hero__para">
 										{ _n(
 											'It needs a manual fix. It explains what could break before you change anything.',

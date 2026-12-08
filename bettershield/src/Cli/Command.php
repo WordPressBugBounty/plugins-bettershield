@@ -499,7 +499,7 @@ final class Command {
 	}
 
 	/**
-	 * Applies, previews or undoes a hardening item — or lists them all.
+	 * Applies, previews or undoes a hardening item, or lists them all.
 	 *
 	 * ## OPTIONS
 	 *
@@ -692,7 +692,11 @@ final class Command {
 
 		$reconfigure = is_array( $next );
 
-		if ( $reconfigure ) {
+		// A site on the network's sign-in address has nothing of its own to
+		// undo first: its own address is applied over the network's.
+		if ( $reconfigure && $manager->follows_network( $item ) ) {
+			$done = $manager->apply( $item, $next );
+		} elseif ( $reconfigure ) {
 			$previous = $manager->item_state( $item )['options'] ?? array();
 			$done     = $manager->revert( $item, Manager::CAUSE_RECONFIGURE );
 
@@ -1385,7 +1389,7 @@ final class Command {
 	}
 
 	/**
-	 * Pauses every protection for a while, so a locked-out owner can sign in.
+	 * Pauses most protections for a while, so a locked-out owner can sign in.
 	 *
 	 * Runs without --user on purpose: this is for the moment the site's
 	 * administrator cannot get in. Nothing is deactivated and no setting is
@@ -1683,7 +1687,11 @@ final class Command {
 
 		\WP_CLI::success(
 			'on' === $action
-				? 'The site is locked down, and every dashboard session was signed out. Lift it with `wp bettershield lockdown off' . self::as_someone() . '`.'
+				? 'The site is locked down, and every dashboard session was signed out.'
+					// In a pause it waits, as `status` says: the screens are
+					// open until safe mode ends (#3125).
+					. ( SafeMode::is_active() ? ' It is paused while safe mode lasts, and takes hold when safe mode ends.' : '' )
+					. ' Lift it with `wp bettershield lockdown off' . self::as_someone() . '`.'
 				: 'The lockdown is lifted.'
 		);
 	}

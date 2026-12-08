@@ -183,6 +183,7 @@ final class Writer {
 		// may thin on its own behalf.
 		'network_2fa_policy_changed',
 		'network_passkey_policy_changed',
+		'network_sign_in_default_changed',
 		'canary_disarmed',
 		'plugin_activated',
 		'plugin_deactivated',

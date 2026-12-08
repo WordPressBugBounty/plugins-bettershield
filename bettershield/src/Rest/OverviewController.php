@@ -612,6 +612,10 @@ final class OverviewController {
 				'added'      => (int) $counts['added'],
 				'removed'    => (int) $counts['removed'],
 				'unreadable' => (int) $counts['unreadable'],
+				// A whole plugin or theme that doesn't match its official
+				// download is a row of the total too, so the parts add up to
+				// the count beside them (#3219).
+				'packages'   => (int) $counts['packages'],
 				'added_code' => (int) $counts['total'] > 0 ? \BetterShield\Integrity\Report::open_added_code() : 0,
 			),
 			// WordPress core first, where its own files changed (#2118), then

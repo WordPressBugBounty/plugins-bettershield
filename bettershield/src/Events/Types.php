@@ -368,6 +368,7 @@ final class Types {
 			// would find no label and print its own identifier at the reader.
 			'network_2fa_policy_changed' => __( 'Two-factor requirement changed for the network', 'bettershield' ),
 			'network_passkey_policy_changed' => __( 'Passkey-only requirement changed for the network', 'bettershield' ),
+			'network_sign_in_default_changed' => __( 'Sign-in address changed for the network', 'bettershield' ),
 			'security_txt_published'  => __( 'Security contact file (security.txt) published', 'bettershield' ),
 			'security_txt_withdrawn'  => __( 'Disclosure contact withdrawn', 'bettershield' ),
 			'session_ended_by_owner'  => __( 'Signed out of a device', 'bettershield' ),
@@ -858,6 +859,7 @@ final class Types {
 			'two_factor_policy_changed' => Areas::ACCESS,
 			'network_2fa_policy_changed' => Areas::ACCESS,
 			'network_passkey_policy_changed' => Areas::ACCESS,
+			'network_sign_in_default_changed' => Areas::ACCESS,
 			'security_txt_published'  => Areas::EXPOSURE,
 			'security_txt_withdrawn'  => Areas::EXPOSURE,
 			'session_ended_by_owner'  => Areas::ACCESS,

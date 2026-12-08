@@ -339,6 +339,23 @@ final class Policy {
 	}
 
 	/**
+	 * Whether this site names the account among those it requires, and no
+	 * required role here or on the network reaches it.
+	 */
+	public function required_by_name_only( \WP_User $user ): bool {
+		$settings = $this->settings();
+		$id       = (int) $user->ID;
+		$held     = (array) $user->roles;
+
+		if ( ! in_array( $id, $settings['users'], true ) || in_array( $id, $settings['excluded'], true ) ) {
+			return false;
+		}
+
+		return array() === array_intersect( $held, NetworkPolicies::two_factor()['roles'] )
+			&& array() === array_intersect( $held, NetworkPolicies::effective_two_factor_roles( $settings['roles'] ) );
+	}
+
+	/**
 	 * Forget the clocks of accounts a save took out of the requirement, or
 	 * named into it from outside any covered role, so a clock this
 	 * requirement did not start never decides their deadline: one left from

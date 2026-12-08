@@ -76,7 +76,9 @@ export default function RecoveryPreflight() {
 					</Button>
 				) : null }
 				{ ! preflight.can_check_now && preflight.url ? (
-					<Button variant="primary" href={ preflight.url }>
+					// The dashboard opens Recovery in place, so the dialog is
+					// closed on the way or it stayed over the Recovery tab.
+					<Button variant="primary" href={ preflight.url } onClick={ close }>
 						{ __( 'Open Recovery', 'bettershield' ) }
 					</Button>
 				) : null }

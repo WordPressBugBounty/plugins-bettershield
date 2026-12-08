@@ -18,7 +18,20 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { whenPhrase } from './ui/when';
 import { copyToClipboard } from './ui/copy';
 import { download } from './ui/download';
-import { PROMPT_HINT_AFTER_MS, PROMPT_TIMEOUT_MS, promptClosedWords, promptHint, promptStoppedWords, promptWait } from './ui/passkey-prompt';
+import {
+	PROMPT_HINT_AFTER_MS,
+	PROMPT_TIMEOUT_MS,
+	SAVE_ELSEWHERE,
+	SAVE_ON_DEVICE,
+	deviceSavesPasskeys,
+	elsewhereLabel,
+	promptClosedWords,
+	promptHint,
+	promptStoppedWords,
+	promptWait,
+	savePromptWords,
+	savedOn,
+} from './ui/passkey-prompt';
 import { signalAccepted } from './ui/passkey-signal';
 import '../css/tokens.css';
 import './profile.css';
@@ -651,25 +664,46 @@ function adminReset() {
 			} );
 	};
 
-	go.addEventListener( 'click', () => {
-		if (
-			// eslint-disable-next-line no-alert
-			! window.confirm(
-				__(
-					'Turn off two-factor for this account? They will use only a password until they set it up again.',
-					'bettershield'
-				)
-			)
-		) {
-			return;
-		}
+	// Asked in place, as removing their passkeys is, not with confirm() (#3220).
+	const confirmRow = el( 'p', 'bs-profile-2fa__row' );
+	const warning = el(
+		'span',
+		'bs-profile-2fa__note',
+		__( 'They will use only a password until they set it up again.', 'bettershield' )
+	);
+	const yes = button( __( 'Yes, Turn Off Two-Factor', 'bettershield' ) );
+	const cancel = button( __( 'Cancel', 'bettershield' ) );
 
+	confirmRow.append( yes, cancel, warning );
+
+	// Shown and hidden by style: the row's own display outranks `hidden`.
+	const show = ( node, on ) => {
+		node.style.display = on ? '' : 'none';
+	};
+
+	show( confirmRow, false );
+
+	go.addEventListener( 'click', () => {
+		show( go, false );
+		show( confirmRow, true );
+		yes.focus();
+	} );
+
+	cancel.addEventListener( 'click', () => {
+		show( confirmRow, false );
+		show( go, true );
+		go.focus();
+	} );
+
+	yes.addEventListener( 'click', () => {
+		show( confirmRow, false );
+		show( go, true );
 		send();
 	} );
 
 	const row = el( 'p', 'bs-profile-2fa__row' );
 	row.append( go, note );
-	resetHolder.append( row );
+	resetHolder.append( row, confirmRow );
 }
 
 /**
@@ -775,14 +809,32 @@ function reissue() {
 	clear( codesHolder );
 
 	const go = button( __( 'Create New Backup Codes', 'bettershield' ) );
-	const off = button( __( 'Turn Off Two-Factor or Switch Phones', 'bettershield' ) );
 
 	go.addEventListener( 'click', () => ask() );
-	off.addEventListener( 'click', () => askOff() );
 
 	const row = el( 'p', 'bs-profile-2fa__row' );
-	row.append( go, off );
+	row.append( go );
 	codesHolder.append( row );
+
+	// The site requires two-factor of this account: the route refuses a
+	// turn-off, so none is offered, and the way to switch phones is said.
+	// Somebody who manages BetterShield lifts the requirement themselves:
+	// sent to "an administrator", a site's only one was sent to nobody.
+	if ( '0' === codesHolder.dataset.turnOff ) {
+		const how =
+			'1' === codesHolder.dataset.manages
+				? __( 'To switch phones, first take your account out of the two-factor requirement in BetterShield, then turn it off and set it up again.', 'bettershield' )
+				: __( 'To switch phones, ask an administrator to turn it off for you, then set it up again.', 'bettershield' );
+
+		codesHolder.append( el( 'p', 'description', __( 'Your site requires two-factor for your account, so you can’t turn it off here.', 'bettershield' ) + ' ' + how ) );
+
+		return;
+	}
+
+	const off = button( __( 'Turn Off Two-Factor or Switch Phones', 'bettershield' ) );
+
+	off.addEventListener( 'click', () => askOff() );
+	row.append( off );
 }
 
 /**
@@ -795,27 +847,40 @@ function reissue() {
 function askOff() {
 	clear( codesHolder );
 
+	// The recovery link is in use in this browser: the password turns the
+	// factor off, as on the dashboard, for when the phone and the codes are
+	// both gone (#3125).
+	const byPassword = '1' === codesHolder.dataset.passwordOff;
+
 	codesHolder.append(
 		el(
 			'p',
 			'',
-			__(
-				'Enter a code from your app, or a backup code, to turn off two-factor. Your backup codes stop working. Switching phones? Set it up again afterward.',
-				'bettershield'
-			)
+			byPassword
+				? __( 'Your recovery link is in use, so your password alone can turn two-factor off. Your backup codes stop working, and an alert email is sent.', 'bettershield' )
+				: __(
+						'Enter a code from your app, or a backup code, to turn off two-factor. Your backup codes stop working. Switching phones? Set it up again afterward.',
+						'bettershield'
+				  )
 		)
 	);
 
-	const label = el( 'label', '', __( 'Authenticator app code or backup code', 'bettershield' ) );
+	const label = el( 'label', '', byPassword ? __( 'Your password', 'bettershield' ) : __( 'Authenticator app code or backup code', 'bettershield' ) );
 	label.setAttribute( 'for', 'bettershield-2fa-off-code' );
 
 	const field = el( 'input' );
-	field.type = 'text';
 	field.id = 'bettershield-2fa-off-code';
 	field.className = 'regular-text';
-	field.autocomplete = 'one-time-code';
-	field.inputMode = 'numeric';
 	field.spellcheck = false;
+
+	if ( byPassword ) {
+		field.type = 'password';
+		field.autocomplete = 'current-password';
+	} else {
+		field.type = 'text';
+		field.autocomplete = 'one-time-code';
+		field.inputMode = 'numeric';
+	}
 
 	const go = button( __( 'Turn Off Two-Factor', 'bettershield' ), true );
 	const cancel = button( __( 'Cancel', 'bettershield' ) );
@@ -831,11 +896,15 @@ function askOff() {
 		apiFetch( {
 			path: '/bettershield/v1/two-factor/disable',
 			method: 'POST',
-			data: { code: field.value.trim() },
+			data: byPassword ? { password: field.value } : { code: field.value.trim() },
 		} )
 			.then( () => turnedOff() )
 			.catch( ( error ) => {
 				go.disabled = false;
+				// Never kept past the request.
+				if ( byPassword ) {
+					field.value = '';
+				}
 				fail( error, codesHolder );
 				field.focus();
 			} );
@@ -1274,7 +1343,8 @@ function fillPasskeys( state ) {
 		return;
 	}
 
-	passkeyHolder.append( el( 'p', 'description', __( 'Next, your browser asks where to save the passkey: this device, your phone or a password manager.', 'bettershield' ) ) );
+	const lead = el( 'p', 'description', savePromptWords( false ) );
+	passkeyHolder.append( lead );
 	const label = el( 'label', '', __( 'Passkey name (optional)', 'bettershield' ) );
 	label.setAttribute( 'for', 'bettershield-passkey-label' );
 
@@ -1287,14 +1357,22 @@ function fillPasskeys( state ) {
 	field.maxLength = 191;
 
 	const add = button( __( 'Add a Passkey', 'bettershield' ), true );
-	const submit = () => {
+	// A security key or a phone, offered once the device says it keeps
+	// passkeys itself and Add a Passkey goes straight to its prompt.
+	const elsewhere = button( elsewhereLabel() );
+	let onDevice = false;
+
+	const submit = ( where = onDevice ? SAVE_ON_DEVICE : '' ) => {
 		// A second Enter while the device is asking would start a second prompt.
 		if ( add.disabled ) {
 			return;
 		}
 
+		const pressed = SAVE_ELSEWHERE === where ? elsewhere : add;
+
 		const start = ( proved = {} ) => {
 			add.disabled = true;
+			elsewhere.disabled = true;
 			add.textContent = __( 'Waiting for Your Device…', 'bettershield' );
 			passkeyHolder.querySelector( '.bs-profile-2fa__stopped' )?.remove();
 
@@ -1320,7 +1398,7 @@ function fillPasskeys( state ) {
 				return refocus;
 			};
 
-			return enrollPasskey( field.value.trim(), proved, asked.signal )
+			return enrollPasskey( field.value.trim(), proved, asked.signal, where )
 				.then( ( next ) => {
 					settled();
 
@@ -1330,10 +1408,20 @@ function fillPasskeys( state ) {
 					const refocus = settled();
 
 					add.disabled = false;
+					elsewhere.disabled = false;
 					add.textContent = __( 'Add a Passkey', 'bettershield' );
 
 					if ( refocus ) {
 						add.focus();
+					} else if ( pressed.isConnected ) {
+						// The pressed control was held while the device asked, so
+						// focus fell to the page; it goes back to that control,
+						// Add a Passkey as much as the security key button.
+						const now = pressed.ownerDocument.activeElement;
+
+						if ( ! now || now === pressed.ownerDocument.body || now.disabled ) {
+							pressed.focus();
+						}
 					}
 
 					if ( asked.stopped() ) {
@@ -1350,7 +1438,8 @@ function fillPasskeys( state ) {
 		withCode( state, start, __( 'To add a passkey, confirm it’s you.', 'bettershield' ) );
 	};
 
-	add.addEventListener( 'click', submit );
+	add.addEventListener( 'click', () => submit() );
+	elsewhere.addEventListener( 'click', () => submit( SAVE_ELSEWHERE ) );
 	field.addEventListener( 'keydown', ( event ) => {
 		if ( 'Enter' === event.key ) {
 			// Never let Enter fall through to the profile form around us.
@@ -1362,6 +1451,17 @@ function fillPasskeys( state ) {
 	const row = el( 'p', 'bs-profile-2fa__row' );
 	row.append( label, field, add );
 	passkeyHolder.append( row );
+
+	deviceSavesPasskeys().then( ( yes ) => {
+		if ( ! yes || ! add.isConnected ) {
+			return;
+		}
+
+		onDevice = true;
+		lead.textContent = savePromptWords( true );
+		elsewhere.disabled = add.disabled;
+		add.after( elsewhere );
+	} );
 }
 
 /**
@@ -1418,12 +1518,12 @@ function discoverableOf( credential ) {
 	return rk ? '1' : '0';
 }
 
-function enrollPasskey( label, proved = {}, signal = undefined ) {
+function enrollPasskey( label, proved = {}, signal = undefined, where = '' ) {
 	return apiFetch( { path: '/bettershield/v1/passkeys/register-options', method: 'POST', data: proved } )
 		.then( ( options ) =>
 			navigator.credentials
 				.create( {
-					publicKey: {
+					publicKey: savedOn( {
 						challenge: fromBase64Url( options.challenge ),
 						rp: { id: options.rp.id, name: options.rp.name },
 						user: {
@@ -1454,7 +1554,7 @@ function enrollPasskey( label, proved = {}, signal = undefined ) {
 						// Asks the browser to say whether it stored the key, so one
 						// that cannot sign in is refused rather than saved.
 						extensions: { credProps: true },
-					},
+					}, where ),
 					signal,
 				} )
 				.then( ( credential ) =>

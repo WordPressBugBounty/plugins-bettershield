@@ -154,8 +154,16 @@ final class Requests {
 		$source = $this->source();
 		$policy = Protection::instance()->surface_policy( Surfaces::COMMENT );
 
-		$this->held = Gate::closed( Surfaces::COMMENT, $source )
-			|| null !== Gate::note_failure( Surfaces::COMMENT, $source, $policy );
+		/*
+		 * The limit is how many get through: the comment that reaches it is
+		 * counted and closes the surface for the next one. Held only once it
+		 * is closed, or a limit of 3 held the third (#3220).
+		 */
+		$this->held = Gate::closed( Surfaces::COMMENT, $source );
+
+		if ( ! $this->held ) {
+			Gate::note_failure( Surfaces::COMMENT, $source, $policy );
+		}
 
 		return $data;
 	}
@@ -259,10 +267,12 @@ final class Requests {
 		$source = $this->source();
 		$policy = Protection::instance()->surface_policy( Surfaces::RESET );
 
+		// Refused once closed. The request that reaches the limit still goes
+		// out, and closes it for the next (#3220).
 		$closed = Gate::closed( Surfaces::RESET, $source );
-		$now    = null !== Gate::note_failure( Surfaces::RESET, $source, $policy );
+		Gate::note_failure( Surfaces::RESET, $source, $policy );
 
-		if ( ! $closed && ! $now ) {
+		if ( ! $closed ) {
 			return;
 		}
 
@@ -381,10 +391,12 @@ final class Requests {
 		$source = $this->source();
 		$policy = Protection::instance()->surface_policy( Surfaces::REGISTER );
 
+		// Refused once closed. The sign-up that reaches the limit still goes
+		// through, and closes it for the next (#3220).
 		$closed = Gate::closed( Surfaces::REGISTER, $source );
-		$now    = null !== Gate::note_failure( Surfaces::REGISTER, $source, $policy );
+		Gate::note_failure( Surfaces::REGISTER, $source, $policy );
 
-		if ( ! $closed && ! $now ) {
+		if ( ! $closed ) {
 			return $errors;
 		}
 

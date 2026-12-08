@@ -86,7 +86,7 @@ function Tick( { index, on, opacity } ) {
 
 /**
  * @param {Object} props
- * @param {string} props.state good, fair, poor, scanning or nodata.
+ * @param {string} props.state good, fair, poor, scanning, paused or nodata.
  * @param {number} props.score 0 to 100.
  * @param {string} props.grade The letter grade.
  */
@@ -111,6 +111,11 @@ export default function ScoreGauge( { state, score, grade } ) {
 	if ( 'scanning' === state ) {
 		numeral = '—';
 		caption = __( 'Scanning…', 'bettershield' );
+	} else if ( 'paused' === state ) {
+		// A first scan that stopped for now: still no score, and no sweep
+		// beside a line saying it paused (#3219).
+		numeral = '—';
+		caption = __( 'Scan paused', 'bettershield' );
 	} else if ( 'nodata' === state ) {
 		numeral = '--';
 		caption = __( 'No scan yet', 'bettershield' );

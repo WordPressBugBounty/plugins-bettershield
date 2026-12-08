@@ -977,6 +977,7 @@ final class Auditor {
 			// The way back that does not need email to arrive.
 			'recovery_codes_left'  => \BetterShield\Recovery\OfflineCodes::remaining(),
 			'recovery_codes_issued' => \BetterShield\Recovery\OfflineCodes::ever_issued(),
+			'recovery_codes_older'  => \BetterShield\Recovery\OfflineCodes::from_older_version(),
 			'recovery_readiness'   => \BetterShield\Recovery\Readiness::report(),
 			// Tri-state on purpose: null means nothing was ever recorded — a
 			// link generated from the dashboard is read on screen and never

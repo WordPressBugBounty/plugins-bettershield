@@ -293,8 +293,9 @@ function confidenceTip( resolution ) {
  * @param {Object}   props.resolution The request's resolution.
  * @param {Object}   props.settings   The saved settings.
  * @param {Function} props.onRecheck  Reads the screen again.
+ * @param {boolean}  props.lockedOut  Whether a running lockout covers this visit's address.
  */
-function SeenAs( { resolution, settings, onRecheck } ) {
+function SeenAs( { resolution, settings, onRecheck, lockedOut } ) {
 	const { saveLoginProtection, busy } = useStore();
 	const saving = isWorking( busy, 'login-protection' );
 	const unconfirmed = 'cloudflare-unconfirmed' === resolution.method;
@@ -375,6 +376,17 @@ function SeenAs( { resolution, settings, onRecheck } ) {
 					}
 				/>
 			) }
+
+			{ lockedOut ? (
+				<Alert
+					layout="default"
+					tone="warning"
+					desc={ __(
+						'A lockout covers your own address. You stay signed in, but signing in again from here is refused until it ends or you release it below.',
+						'bettershield'
+					) }
+				/>
+			) : null }
 
 			{ checkNote ? (
 				<p className="bs-ds-seenas__said" role="status">
@@ -579,6 +591,12 @@ function Lockouts( { lockouts, total, running } ) {
 				</Cell>
 				<Cell>
 					<Badge tone={ lockout.active ? 'yellow' : 'neutral' }>{ status }</Badge>
+					{ lockout.yours ? (
+						<>
+							{ ' ' }
+							<Badge tone="blue">{ __( 'Your address', 'bettershield' ) }</Badge>
+						</>
+					) : null }
 				</Cell>
 				<Cell align="end">
 					{ lockout.active ? (
@@ -736,7 +754,17 @@ export default function Door( { data, onRecheck } ) {
 
 	return (
 		<SettingsCard icon="door-open" id={ CONNECTION_CARD } title={ __( 'Your connection and lockouts', 'bettershield' ) } trailing={ <Badge tone={ running ? 'yellow' : 'neutral' }>{ lockoutNote( data ) }</Badge> }>
-			<SeenAs resolution={ data.resolution || {} } settings={ data.settings || {} } onRecheck={ onRecheck } />
+			<SeenAs
+				resolution={ data.resolution || {} }
+				settings={ data.settings || {} }
+				onRecheck={ onRecheck }
+				lockedOut={ ( data.lockouts || [] ).some(
+					// Only a sign-in lockout refuses signing in. One on comments,
+					// sign-ups or resets covers the address too, and is marked
+					// on its row, but the warning would not be true of it.
+					( lockout ) => lockout.active && lockout.yours && ( ! lockout.surface || 'signin' === lockout.surface )
+				) }
+			/>
 			<Lockouts lockouts={ data.lockouts || [] } total={ data.lockouts_total || 0 } running={ running } />
 		</SettingsCard>
 	);

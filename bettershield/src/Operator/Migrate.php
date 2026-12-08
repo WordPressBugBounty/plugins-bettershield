@@ -1326,6 +1326,28 @@ final class Migrate {
 		return $start . '-' . $end;
 	}
 
+	/**
+	 * Of what does not come over, the sign-in rules whose loss changes who
+	 * may sign in or how freely: the setup names these beside the attempt
+	 * numbers before another plugin is switched off. The rest are listed by
+	 * Settings › Import only.
+	 *
+	 * @param array<int, array{setting: string, reason: string}> $left What does not come over.
+	 * @return string[] Those rows' settings, in the order given.
+	 */
+	public static function sign_in_rules_left( array $left ): array {
+		$rules = array(
+			self::only_listed_addresses()['setting'],
+			__( 'Usernames that are never locked out', 'bettershield' ),
+			__( 'A challenge on the sign-in form', 'bettershield' ),
+			self::per_username_limit()['setting'],
+			self::usernames_locked_at_once()['setting'],
+			__( 'Blocked usernames', 'bettershield' ),
+		);
+
+		return array_values( array_unique( array_intersect( array_map( static fn( array $row ): string => (string) ( $row['setting'] ?? '' ), $left ), $rules ) ) );
+	}
+
 	/** @return array{setting: string, reason: string} */
 	private static function only_listed_addresses(): array {
 		return array(

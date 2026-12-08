@@ -406,11 +406,26 @@ export default function Ready() {
 		);
 	}
 
-	const fixes = summary.fixes;
+	/*
+	 * Run again, the summary is what is true now, so it listed the first
+	 * run's changes as this run's: "Setup made 6 changes" after a run that
+	 * changed nothing (#3219). What was in place when this run began is left
+	 * out, each line by the mark the server took of it.
+	 */
+	const earlier = new Set( summary.earlier || [] );
+	const fresh = ( mark ) => ! earlier.has( mark );
+	const rerun = earlier.size > 0;
+	const fixes = {
+		...summary.fixes,
+		applied: Array.isArray( summary.fixes.applied ) ? summary.fixes.applied.filter( ( id ) => fresh( `fix:${ id }` ) ) : summary.fixes.applied,
+		set: summary.fixes.set_at && ! fresh( `set:${ summary.fixes.set_at }` ) ? [] : summary.fixes.set,
+	};
 	// A job kept with the other plugin is not something the setup changed,
 	// so only the jobs handed to BetterShield are listed (#2997).
 	// A job with no words of its own is left out rather than shown as an empty line.
-	const choices = ( summary.coexistence || [] ).filter( ( row ) => 'choice' === row.kind && 'bettershield' === row.choice && '' !== coexistenceWords( row ) );
+	const choices = ( summary.coexistence || [] ).filter(
+		( row ) => 'choice' === row.kind && 'bettershield' === row.choice && '' !== coexistenceWords( row ) && fresh( `choice:${ row.job }` )
+	);
 
 	/*
 	 * Every step skipped, or left as it was: no fix on, no way back in
@@ -418,14 +433,27 @@ export default function Ready() {
 	 * site protected and the line under it pointed at what setup turned on,
 	 * above "Safe fixes applied: 0 of 5".
 	 */
-	const refused = summary.common_names || [];
+	const refused = fresh( `names:${ ( summary.common_names || [] ).join( ',' ) }` ) ? summary.common_names || [] : [];
 	// A choice that hands a job to BetterShield, and a plugin the Ecosystem
 	// step installed, are things the setup did too (#2117).
 	const installed = summary.installed || [];
 	// What Coexistence brought over from another plugin, and the plugins
 	// switched off from its Deactivate that are still off (#1964).
-	const imported = summary.imported || [];
-	const deactivated = summary.deactivated || [];
+	// The counts add up across saves, so a run again says what it brought
+	// over itself: "3 settings" after one more came over read as all three.
+	const before = new Map(
+		[ ...earlier ]
+			.filter( ( mark ) => mark.startsWith( 'imported:' ) )
+			.map( ( mark ) => {
+				const cut = mark.lastIndexOf( ':' );
+				return [ mark.slice( 9, cut ), Number( mark.slice( cut + 1 ) ) || 0 ];
+			} )
+	);
+	const imported = ( summary.imported || [] )
+		.filter( ( row ) => fresh( `imported:${ row.name }:${ row.count }` ) )
+		.map( ( row ) => ( { ...row, count: Math.max( 0, row.count - ( before.get( row.name ) || 0 ) ) } ) )
+		.filter( ( row ) => row.count > 0 );
+	const deactivated = ( summary.deactivated || [] ).filter( ( name ) => fresh( `deactivated:${ name }` ) );
 	const reactivate = summary.reactivate || [];
 	const handedOver = choices.some( ( row ) => 'bettershield' === row.choice );
 	// The other plugins two-factor is left with, as the summary lists them.
@@ -435,7 +463,11 @@ export default function Ready() {
 	// A fix that was on before setup ran is not one setup turned on: the
 	// heading claimed it, and "0 of 5" carried a check (#2248).
 	const { applied } = fixCounts( fixes );
-	const nothing = ! applied && ! summary.recovery && ! ( summary.two_factor || {} ).enrolled && ! refused.length && ! handedOver && ! installed.length && ! imported.length && ! deactivated.length;
+	const twoFactor = summary.two_factor || {};
+	const recoveryNew = Boolean( summary.recovery ) && fresh( 'recovery' );
+	const enrolledNew = Boolean( twoFactor.enrolled ) && fresh( 'enrolled' );
+	const requiredNew = Boolean( twoFactor.required ) && fresh( `required:${ ( twoFactor.roles || [] ).join( ',' ) }:${ twoFactor.grace_days }` );
+	const nothing = ! applied && ! recoveryNew && ! enrolledNew && ! refused.length && ! handedOver && ! installed.length && ! imported.length && ! deactivated.length;
 
 	// The first file check can still move the score, so the figure waits.
 	const scanning = Boolean( summary.first_scan && summary.first_scan.running );
@@ -457,7 +489,14 @@ export default function Ready() {
 
 	// A plugin switched off took its protections with it, which the score the
 	// setup counts from already reflects: said, so it matches what came before.
-	let subtitle = nothing ? __( 'Nothing was turned on. See the Overview for your score and next steps.', 'bettershield' ) : null;
+	let subtitle = null;
+
+	if ( nothing ) {
+		// Run again with nothing changed, it says so of this run (#3219).
+		subtitle = rerun
+			? __( 'Nothing was changed this time. See the Overview for your score and next steps.', 'bettershield' )
+			: __( 'Nothing was turned on. See the Overview for your score and next steps.', 'bettershield' );
+	}
 
 	// What happened, why, then the next action, with the plugins named as
 	// the Deactivated line below names them (#2841).
@@ -547,7 +586,7 @@ export default function Ready() {
 				) }
 			</Line>
 		) : null,
-		summary.recovery ? <Line key="recovery">{ __( 'Account recovery is set up', 'bettershield' ) }</Line> : null,
+		recoveryNew ? <Line key="recovery">{ __( 'Account recovery is set up', 'bettershield' ) }</Line> : null,
 		refused.length ? (
 			<Line key="names">
 				{ sprintf(
@@ -564,7 +603,7 @@ export default function Ready() {
 		 * Beside the owner's own enrollment it is said on that one line, so the
 		 * two do not read as disagreeing about who asks for codes.
 		 */
-		summary.two_factor.enrolled ? (
+		enrolledNew ? (
 			<Line key="enrolled">
 				{ elsewhere.length
 					? sprintf(
@@ -580,7 +619,7 @@ export default function Ready() {
 					: __( 'Two-factor set up for your account', 'bettershield' ) }
 			</Line>
 		) : null,
-		summary.two_factor.required ? (
+		requiredNew ? (
 			<Line key="required">
 				{ ( summary.two_factor.roles || [] ).length > 0
 					? // Every role it is required of, by name: not administrators alone,

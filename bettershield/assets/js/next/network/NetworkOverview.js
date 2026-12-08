@@ -20,9 +20,10 @@ import NetworkHubConnect from './NetworkHubConnect';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { pauseLength } from '../data/recovery';
 import useMutationFocus from '../../ui/useMutationFocus';
 import { formatTime, isWorking, useStore } from '../../store';
-import { graceDaysProblem } from '../../ui/validate';
+import { graceDaysProblem, patternProblem } from '../../ui/validate';
 import Alert from '../ui/Alert';
 import Armed from '../ui/Armed';
 import Badge, { kindTone } from '../ui/Badge';
@@ -464,10 +465,11 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 	const { saveNetworkPolicy, busy } = useStore();
 	const [ draft, setDraft ] = useState( null );
 	const seen = useRef( revision );
-	const headings = { two_factor: useRef( null ), passkey: useRef( null ) };
+	const headings = { two_factor: useRef( null ), passkey: useRef( null ), sign_in: useRef( null ) };
 	const afterSave = {
 		two_factor: useMutationFocus( headings.two_factor ),
 		passkey: useMutationFocus( headings.passkey ),
+		sign_in: useMutationFocus( headings.sign_in ),
 	};
 
 	/*
@@ -485,7 +487,7 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 		reload();
 	}, [ revision, reload ] );
 
-	const saving = isWorking( busy, 'network-policies-two_factor', 'network-policies-passkey' );
+	const saving = isWorking( busy, 'network-policies-two_factor', 'network-policies-passkey', 'network-policies-sign_in' );
 
 	const card = ( children ) => (
 		<SettingsCard icon="users" title={ <FocusTitle headingRef={ headingRef }>{ __( 'Set once, for every site', 'bettershield' ) }</FocusTitle> }>
@@ -510,7 +512,12 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 	}
 
 	const roles = data.roles || [];
-	const current = draft || { two_factor: data.two_factor, passkey: data.passkey };
+	const signIn = data.sign_in || { slug: '' };
+	const current = draft || { two_factor: data.two_factor, passkey: data.passkey, sign_in: { slug: signIn.slug } };
+	const address = String( current.sign_in?.slug ?? '' )
+		.trim()
+		.toLowerCase();
+	const addressProblem = address ? patternProblem( address, signIn.pattern, signIn.pattern_note, true ) : '';
 
 	/*
 	 * The grace field is read as its text, as the site's own screen reads it.
@@ -527,8 +534,13 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 	 * whether the network has chosen anything at all — and sending that back
 	 * would be the screen posting a fact the server derives.
 	 */
-	const payload = ( section ) =>
-		'two_factor' === section ? { roles: current.two_factor.roles || [], grace_days: Number( grace ) } : { roles: current.passkey.roles || [] };
+	const payload = ( section ) => {
+		if ( 'sign_in' === section ) {
+			return { slug: address };
+		}
+
+		return 'two_factor' === section ? { roles: current.two_factor.roles || [], grace_days: Number( grace ) } : { roles: current.passkey.roles || [] };
+	};
 
 	// A landed save leaves nothing to save, so its button is disabled under
 	// the reader; focus goes to the row's title rather than the page.
@@ -550,6 +562,10 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 
 		// Compared as the number it will be sent as, so typing the saved
 		// value back leaves nothing to save.
+		if ( 'sign_in' === section ) {
+			return address !== ( signIn.slug || '' );
+		}
+
 		const mine = 'two_factor' === section && ! graceProblem ? { ...draft.two_factor, grace_days: Number( grace ) } : draft[ section ];
 
 		return JSON.stringify( mine ) !== JSON.stringify( data[ section ] );
@@ -664,8 +680,71 @@ function PoliciesCard( { revision, onSaved, headingRef } ) {
 					<Saved forKey="network-policies-passkey" />
 				</div>
 			</SettingRow>
+
+			<SettingRow
+				className="bs-ds-netpolicy"
+				id="bs-ds-netpolicy-sign-in-title"
+				title={ <FocusTitle headingRef={ headings.sign_in }>{ __( 'Sign-in address for every site', 'bettershield' ) }</FocusTitle> }
+				badge={ signIn.slug ? <Badge tone={ kindTone( 'good' ) }>{ __( 'Set', 'bettershield' ) }</Badge> : <Badge tone={ kindTone( 'muted' ) }>{ __( 'Not set', 'bettershield' ) }</Badge> }
+				about={ __( 'Sites without an address of their own answer at this one, new sites included. A site’s own address always wins.', 'bettershield' ) }
+				tip={ __( 'On the sites that follow it, the usual sign-in page stops working. Setting it needs a working recovery link or recovery codes on every site.', 'bettershield' ) }
+			>
+				<Field
+					width="md"
+					label={ __( 'Sign-in address', 'bettershield' ) }
+					placeholder="sign-in"
+					help={ sitesFollowing( signIn ) }
+					error={ addressProblem || '' }
+					disabled={ saving }
+					value={ String( current.sign_in?.slug ?? '' ) }
+					onChange={ ( value ) => change( 'sign_in', { slug: value } ) }
+				/>
+
+				<div className="bs-ds-netpolicy__save">
+					<Button
+						type={ dirty( 'sign_in' ) ? 'primary' : 'secondary' }
+						size="sm"
+						isBusy={ isWorking( busy, 'network-policies-sign_in' ) }
+						disabled={ saving || ! dirty( 'sign_in' ) || Boolean( addressProblem ) }
+						onClick={ () => save( 'sign_in' ) }
+					>
+						{ __( 'Save', 'bettershield' ) }
+					</Button>
+					<Saved forKey="network-policies-sign_in" />
+				</div>
+			</SettingRow>
 		</>
 	);
+}
+
+/**
+ * How many sites answer at the network's sign-in address, and how many keep
+ * their own, so a network administrator knows how many sites a save moves.
+ *
+ * @param {Object} signIn The read's `sign_in`: `slug`, `following`, `own`, `capped`.
+ * @return {string} One sentence.
+ */
+export function sitesFollowing( signIn ) {
+	const following = Number( signIn.following ) || 0;
+	const own = Number( signIn.own ) || 0;
+	const more = signIn.capped ? __( 'More sites than these were not counted.', 'bettershield' ) : '';
+	const lines = [
+		sprintf(
+			/* translators: %d: how many sites have no sign-in address of their own. */
+			_n( '%d site has no address of its own and answers at this one.', '%d sites have no address of their own and answer at this one.', following, 'bettershield' ),
+			following
+		),
+		own
+			? sprintf(
+					/* translators: %d: how many sites set a sign-in address of their own. */
+					_n( '%d site keeps its own address.', '%d sites keep their own address.', own, 'bettershield' ),
+					own
+			  )
+			: '',
+		more,
+	];
+
+	return lines.filter( Boolean ).join( ' ' );
 }
 
 /* ---- the migration --------------------------------------------------------- */
@@ -920,33 +999,44 @@ function RecoveryCard( { read } ) {
 
 	const link = data.link || {};
 	const paused = Boolean( data.safe_mode && data.safe_mode.active );
+	const generate = () =>
+		generateNetworkRecovery(
+			afterMutation( ( made ) => {
+				setUrl( made.url || null );
+				return reload();
+			} )
+		);
 
 	return (
 		<>
 			<Card className="bs-ds-netrecovery" aria-labelledby="bs-ds-netrecovery-title">
 				<CardHead icon="door-open" title={ title } id="bs-ds-netrecovery-title">
-					<Button
-						type="primary"
-						size="sm"
-						isBusy={ making }
-						disabled={ making }
-						onClick={ () =>
-							generateNetworkRecovery(
-								afterMutation( ( made ) => {
-									setUrl( made.url || null );
-									return reload();
-								} )
-							)
-						}
-					>
-						{ link.exists ? __( 'Generate a New Link', 'bettershield' ) : __( 'Generate Recovery Link', 'bettershield' ) }
-					</Button>
+					{
+						// Replacing the link retires the one held now at once,
+						// so it is asked first, as on a site's Recovery tab.
+						link.exists ? (
+							<Armed
+								type="primary"
+								label={ __( 'Generate a New Link', 'bettershield' ) }
+								consequence={ __( 'Replace the network’s recovery link? The link you have now stops working at once.', 'bettershield' ) }
+								confirm={ __( 'Replace It', 'bettershield' ) }
+								busy={ making }
+								disabled={ making }
+								onConfirm={ generate }
+							/>
+						) : (
+							<Button type="primary" size="sm" isBusy={ making } disabled={ making } onClick={ generate }>
+								{ __( 'Generate Recovery Link', 'bettershield' ) }
+							</Button>
+						)
+					}
 				</CardHead>
 
 				<p className="bs-ds-network__intro">
-					{ __(
-						'Opening the link and pressing the button there pauses enforcement on every site for an hour, without a password or second factor. A site’s own link pauses only that site.',
-						'bettershield'
+					{ sprintf(
+						/* translators: %s: how long the pause lasts, e.g. "1 hour". */
+						__( 'Opening the link and pressing the button there pauses enforcement on every site for %s, without a password or second factor. A site’s own link pauses only that site.', 'bettershield' ),
+						pauseLength()
 					) }
 				</p>
 

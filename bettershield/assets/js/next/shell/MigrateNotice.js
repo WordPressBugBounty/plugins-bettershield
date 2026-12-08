@@ -17,6 +17,7 @@ import './MigrateNotice.css';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { listOf } from '../../setup/format';
+import { formatCount } from '../../ui/count';
 import { useStore } from '../../store';
 import { announce } from '../../ui/announce';
 import Alert from '../ui/Alert';
@@ -62,6 +63,30 @@ export function migrateText( plugin ) {
 					jobsText( plugin.jobs )
 			  ),
 	];
+
+	// Its sign-in limits would loosen this site's, said before Migrate as the
+	// setup's own step says it: the notice moved Wordfence's 20 tries over
+	// BetterShield's 5 with no word.
+	if ( plugin.looser && ( plugin.looser.fields || [] ).length ) {
+		const current = plugin.looser.current || {};
+		const numbers = plugin.looser.numbers || {};
+		const said = {
+			/* translators: 1: attempts allowed now, 2: attempts allowed after. */
+			threshold: sprintf( __( 'attempts allowed go from %1$s to %2$s', 'bettershield' ), formatCount( current.threshold ), formatCount( numbers.threshold ) ),
+			/* translators: 1: minutes now, 2: minutes after. */
+			window_minutes: sprintf( __( 'failures are counted over %2$s minutes instead of %1$s', 'bettershield' ), formatCount( current.window_minutes ), formatCount( numbers.window_minutes ) ),
+			/* translators: 1: minutes now, 2: minutes after. */
+			lockout_minutes: sprintf( __( 'the lockout drops from %1$s minutes to %2$s', 'bettershield' ), formatCount( current.lockout_minutes ), formatCount( numbers.lockout_minutes ) ),
+		};
+
+		parts.push(
+			sprintf(
+				/* translators: %s: what gets looser, e.g. "the lockout drops from 120 minutes to 1". */
+				__( 'Less protection than now: %s.', 'bettershield' ),
+				listOf( plugin.looser.fields.map( ( field ) => said[ field ] ).filter( Boolean ) )
+			)
+		);
+	}
 
 	if ( plugin.accounts > 0 ) {
 		parts.push(
@@ -138,7 +163,8 @@ function focusAfterMigrate( fallback ) {
 export default function MigrateNotice( { fallback = null } ) {
 	const { resources, migrateFrom, dismissMigrate, reopenSetup, busy } = useStore();
 	const overview = resources.overview;
-	const plugins = overview && 'ready' === overview.status ? overview.data?.onboarding?.migrate || [] : [];
+	const ready = Boolean( overview && 'ready' === overview.status );
+	const plugins = ready ? overview.data?.onboarding?.migrate || [] : [];
 	const files = plugins.map( ( plugin ) => plugin.file ).join( '\n' );
 	// The plugin whose Migrate was pressed, until its notice is gone.
 	const moving = useRef( '' );
@@ -156,13 +182,16 @@ export default function MigrateNotice( { fallback = null } ) {
 	}, [ all ] );
 
 	useEffect( () => {
-		if ( '' === moving.current || files.split( '\n' ).includes( moving.current ) ) {
+		// Not while the Overview is read again: the list is empty then, and
+		// the switch-off notice that takes this one's place is not drawn
+		// yet, so focus went to the heading instead (#3116).
+		if ( ! ready || '' === moving.current || files.split( '\n' ).includes( moving.current ) ) {
 			return;
 		}
 
 		moving.current = '';
 		focusAfterMigrate( fallback );
-	}, [ files, fallback ] );
+	}, [ ready, files, fallback ] );
 
 	if ( ! plugins.length ) {
 		return null;

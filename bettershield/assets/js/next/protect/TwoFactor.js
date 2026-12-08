@@ -18,6 +18,7 @@ import './TwoFactor.css';
 
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { pauseLength } from '../data/recovery';
 import { isWorking, useResource, useStore } from '../../store';
 import { download } from '../../ui/download';
 import QrCode from '../../ui/QrCode';
@@ -853,7 +854,11 @@ function RolePolicy() {
 									label: __( 'Lockout risk', 'bettershield' ),
 									lead: __( 'None. People without two-factor can still sign in; the dashboard then asks them to set it up.', 'bettershield' ),
 									points: [
-										__( 'Your recovery link turns it off for an hour.', 'bettershield' ),
+										sprintf(
+											/* translators: %s: how long the pause lasts, e.g. "1 hour". */
+											__( 'Your recovery link turns it off for %s.', 'bettershield' ),
+											pauseLength()
+										),
 										__( 'Your recovery link always works, whatever you choose here.', 'bettershield' ),
 									],
 								},

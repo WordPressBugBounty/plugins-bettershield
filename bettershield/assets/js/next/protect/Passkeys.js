@@ -21,7 +21,20 @@ import apiFetch from '@wordpress/api-fetch';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useStore } from '../../store';
-import { PROMPT_HINT_AFTER_MS, PROMPT_TIMEOUT_MS, promptClosedWords, promptHint, promptStoppedWords, promptWait } from '../../ui/passkey-prompt';
+import {
+	PROMPT_HINT_AFTER_MS,
+	PROMPT_TIMEOUT_MS,
+	SAVE_ELSEWHERE,
+	SAVE_ON_DEVICE,
+	deviceSavesPasskeys,
+	elsewhereLabel,
+	promptClosedWords,
+	promptHint,
+	promptStoppedWords,
+	promptWait,
+	savePromptWords,
+	savedOn,
+} from '../../ui/passkey-prompt';
 import { confirmWithPasskey, fromBase64Url, toBase64Url } from '../../ui/passkey-confirm';
 import { signalAccepted } from '../../ui/passkey-signal';
 import Alert from '../ui/Alert';
@@ -224,9 +237,21 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 	 */
 	const proofBox = useRef( null );
 	const add = useRef( null );
+	// The second way to add one, and whichever of the two was pressed: focus
+	// goes back to that one.
+	const elsewhere = useRef( null );
+	const pressed = useRef( null );
 	const proving = Boolean( proof );
 
-	useFocusAfter( 'enroll' === busy || proving, add );
+	useFocusAfter( 'enroll' === busy || proving, pressed, add );
+
+	// Whether this device keeps passkeys itself: then Add a Passkey goes
+	// straight to its prompt, and a security key or a phone has its own button.
+	const [ onDevice, setOnDevice ] = useState( false );
+
+	useEffect( () => {
+		deviceSavesPasskeys().then( ( yes ) => mounted.current && setOnDevice( yes ) );
+	}, [] );
 
 	// Stop Waiting goes away with the wait it ends, so focus would fall to the
 	// page; Add a passkey takes it back once it can be pressed again.
@@ -407,7 +432,7 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 		return () => window.clearTimeout( timer );
 	}, [ busy ] );
 
-	const enroll = ( proved = {} ) => {
+	const enroll = ( proved = {}, where = '' ) => {
 		const before = state.passkeys.map( ( passkey ) => passkey.id );
 		// The name this enrollment sends, set when the request is built.
 		let sent = '';
@@ -423,7 +448,7 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 			.then( ( options ) =>
 				navigator.credentials
 					.create( {
-						publicKey: {
+						publicKey: savedOn( {
 							challenge: fromBase64Url( options.challenge ),
 							rp: { id: options.rp.id, name: options.rp.name },
 							user: {
@@ -458,7 +483,7 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 							// Asks the browser to say whether it stored the key, so one
 							// that cannot sign in is refused rather than saved.
 							extensions: { credProps: true },
-						},
+						}, where ),
 						signal: asked.signal,
 					} )
 					.then( ( credential ) => {
@@ -491,7 +516,7 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 			.catch( ( error ) => {
 				if ( mounted.current && asked.stopped() ) {
 					setStopped( true );
-				} else if ( mounted.current && ! askedForProof( error, enroll ) ) {
+				} else if ( mounted.current && ! askedForProof( error, ( more ) => enroll( more, where ) ) ) {
 					// The server's refusals arrive with a string code and a
 					// sentence written for the person; the browser's are
 					// DOMExceptions, whose legacy numeric code says nothing.
@@ -791,7 +816,7 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 			     above says why. */ }
 			{ state.available && supported && ! state.elsewhere && state.passkeys.length < state.max ? (
 				<div className="bs-ds-passkeys__add" ref={ addRef }>
-					<p className="bs-ds-2fa__note">{ __( 'Next, your browser asks where to save the passkey: this device, your phone or a password manager.', 'bettershield' ) }</p>
+					<p className="bs-ds-2fa__note">{ savePromptWords( onDevice ) }</p>
 					<FieldRow>
 						<Field
 							width="md"
@@ -815,10 +840,27 @@ export default function Passkeys( { onChanged, policy = '' } ) {
 							// checked: a second press beside the retry started
 							// a second enrollment.
 							disabled={ busy === 'enroll' || busy === 'proof' || null !== proof }
-							onClick={ () => withCode( enroll, __( 'To add a passkey, confirm it’s you.', 'bettershield' ) ) }
+							onClick={ () => {
+								pressed.current = add.current;
+								withCode( ( proved ) => enroll( proved, onDevice ? SAVE_ON_DEVICE : '' ), __( 'To add a passkey, confirm it’s you.', 'bettershield' ) );
+							} }
 						>
 							{ busy === 'enroll' ? __( 'Waiting for Your Device…', 'bettershield' ) : __( 'Add a Passkey', 'bettershield' ) }
 						</Button>
+						{ onDevice ? (
+							<Button
+								ref={ elsewhere }
+								type="secondary"
+								size="md"
+								disabled={ busy === 'enroll' || busy === 'proof' || null !== proof }
+								onClick={ () => {
+									pressed.current = elsewhere.current;
+									withCode( ( proved ) => enroll( proved, SAVE_ELSEWHERE ), __( 'To add a passkey, confirm it’s you.', 'bettershield' ) );
+								} }
+							>
+								{ elsewhereLabel() }
+							</Button>
+						) : null }
 						{ hint ? (
 							<Button type="secondary" size="md" onClick={ () => {
 								if ( wait.current ) {

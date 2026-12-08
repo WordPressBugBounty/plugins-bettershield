@@ -163,6 +163,10 @@ final class QuickSetup {
 			'recovery_received'    => (int) ( $stored['recovery_received'] ?? 0 ),
 			// When the owner asked to run a finished setup again; 0 when not.
 			'reopened_at'          => (int) ( $stored['reopened_at'] ?? 0 ),
+			// What was already in place when the finished setup was run
+			// again, so its Ready step lists only what that run changed
+			// (#3219). Empty on a first run.
+			'earlier'              => array_values( array_filter( (array) ( $stored['earlier'] ?? array() ), 'is_string' ) ),
 			// Until when the setup waits for the owner to come back from
 			// connecting to the hub; 0 when it does not.
 			'hub_until'            => (int) ( $stored['hub_until'] ?? 0 ),
@@ -413,6 +417,7 @@ final class QuickSetup {
 		$changes = in_array( $step, self::STEPS, true ) ? array( 'step' => $step ) : array();
 
 		if ( self::is_done() ) {
+			$changes['earlier']         = self::run_marks();
 			$changes['reopened_at']     = time();
 			$changes['finishing_until'] = 0;
 			// A run again names only what it installs itself, and starts
@@ -2022,6 +2027,62 @@ final class QuickSetup {
 	}
 
 	/**
+	 * Each line the Ready step would list, as a short mark: taken when a
+	 * finished setup is run again, so that run's summary leaves out what an
+	 * earlier run already did. The Ready step builds the same marks from
+	 * the summary (#3219).
+	 *
+	 * @return string[]
+	 */
+	private static function run_marks(): array {
+		$state   = self::state();
+		$require = self::admin_requirement();
+		$marks   = array();
+
+		foreach ( $state['coexistence_saved'] ? $state['coexistence'] : array() as $job => $choice ) {
+			if ( 'bettershield' === $choice ) {
+				$marks[] = 'choice:' . $job;
+			}
+		}
+
+		foreach ( $state['imported'] as $row ) {
+			$marks[] = 'imported:' . $row['name'] . ':' . $row['count'];
+		}
+
+		foreach ( $state['deactivated'] as $row ) {
+			$marks[] = 'deactivated:' . $row['name'];
+		}
+
+		if ( self::recovery_ready() ) {
+			$marks[] = 'recovery';
+		}
+
+		$names = array_values( array_unique( array_merge( self::common_names()['blocked'], self::own_names_blocked() ) ) );
+
+		if ( array() !== $names ) {
+			$marks[] = 'names:' . implode( ',', $names );
+		}
+
+		if ( TwoFactor::instance()->enabled( get_current_user_id() ) ) {
+			$marks[] = 'enrolled';
+		}
+
+		if ( $require['required'] ) {
+			$marks[] = 'required:' . implode( ',', $require['roles'] ) . ':' . $require['grace_days'];
+		}
+
+		foreach ( SafeFixes::applied_items() as $item ) {
+			$marks[] = 'fix:' . $item;
+		}
+
+		if ( SafeFixes::set_at() > 0 ) {
+			$marks[] = 'set:' . SafeFixes::set_at();
+		}
+
+		return $marks;
+	}
+
+	/**
 	 * The two-factor requirement for administrators as this site enforces it:
 	 * its own policy with the network's beneath it, read the way enforcement
 	 * reads it. A network that requires administrators requires them here
@@ -2063,6 +2124,29 @@ final class QuickSetup {
 	}
 
 	/**
+	 * The Coexistence rows for the closing screens, with the sign-in address
+	 * of a plugin this setup switched off, which rows() no longer reads.
+	 *
+	 * @param array<string, mixed> $state The setup's state.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function coexistence_rows( array $state ): array {
+		$rows = Coexistence::rows( $state['coexistence'] );
+
+		if ( in_array( 'login_url', array_column( $rows, 'job' ), true ) ) {
+			return $rows;
+		}
+
+		$address = Coexistence::switched_off_address_row( $state['coexistence'], $state['deactivated'] );
+
+		if ( null !== $address ) {
+			$rows[] = $address;
+		}
+
+		return $rows;
+	}
+
+	/**
 	 * The Ready step: what is true on this site now.
 	 *
 	 * Every line is read from the setting it describes, never from anything
@@ -2097,7 +2181,10 @@ final class QuickSetup {
 			'first_scan'  => FirstScan::report(),
 			'audited_at'  => $overview['generated_at'] ?? null,
 			'usage'       => Usage::is_allowed(),
-			'coexistence' => $state['coexistence_saved'] ? Coexistence::rows( $state['coexistence'] ) : array(),
+			'coexistence' => $state['coexistence_saved'] ? self::coexistence_rows( $state ) : array(),
+			// What a run again found already in place, as run_marks() names
+			// it: those lines are an earlier run's, not this one's (#3219).
+			'earlier'     => $state['earlier'],
 			'recovery'    => self::recovery_ready(),
 			// The names bots try first, refused at sign-in on the Way Back In
 			// step: the one choice that can pause the owner on a mistyped name.
@@ -2141,6 +2228,8 @@ final class QuickSetup {
 				// The fixes setup turned on, the Ready step's switches
 				// included; any other fix on was on before it ran (#2248).
 				'applied' => SafeFixes::applied_items(),
+				// When that set was recorded, for its mark in `earlier`.
+				'set_at'  => SafeFixes::set_at(),
 			),
 			'alerts'      => array(
 				'recipients' => AlertSettings::instance()->recipients(),

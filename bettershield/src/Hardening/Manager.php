@@ -126,12 +126,44 @@ final class Manager {
 	}
 
 	/**
+	 * An item's state on this site. The sign-in address of a site with no
+	 * address of its own is the network's, where one is set: applied, at
+	 * that address, marked `network` (a site's own always wins).
+	 *
 	 * @return array<string, mixed>
 	 */
 	public function item_state( string $item ): array {
+		$own = $this->own_item_state( $item );
+
+		if ( 'login_url' === $item && empty( $own['active'] ) ) {
+			$slug = \BetterShield\Network\SignInDefault::for_this_site();
+
+			if ( '' !== $slug ) {
+				return array(
+					'active'  => true,
+					'options' => array( 'slug' => $slug ),
+					'network' => true,
+				);
+			}
+		}
+
+		return $own;
+	}
+
+	/**
+	 * What this site itself applied, without the network's default.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function own_item_state( string $item ): array {
 		$state = $this->state();
 
 		return isset( $state[ $item ] ) && is_array( $state[ $item ] ) ? $state[ $item ] : array();
+	}
+
+	/** Whether this item is on only because the network set it for this site. */
+	public function follows_network( string $item ): bool {
+		return ! empty( $this->item_state( $item )['network'] );
 	}
 
 	public function is_active( string $item ): bool {
@@ -174,6 +206,7 @@ final class Manager {
 	public function enforce(): void {
 		if ( \BetterShield\Recovery\SafeMode::is_active() ) {
 			$this->keep_sign_in_address();
+			$this->enforce_during_pause();
 
 			return;
 		}
@@ -191,7 +224,27 @@ final class Manager {
 		if ( ! $this->is_active( 'user_enumeration' ) ) {
 			add_action( 'login_init', array( $this, 'arm_sign_in_privacy_if_credited' ), 0 );
 			add_action( 'wp_authenticate', array( $this, 'arm_sign_in_privacy_if_credited' ), 0, 0 );
+			// And on an oEmbed response, which names a post's author: Really
+			// Simple Security's switch, credited with the item, stops author
+			// archives and the REST users list but not this. Asked only when
+			// a response is built.
+			add_filter( 'oembed_response_data', array( $this, 'strip_oembed_author_if_credited' ), 10, 1 );
 		}
+	}
+
+	/**
+	 * An oEmbed response without its author while another plugin is credited
+	 * with username privacy.
+	 *
+	 * @param array<string, mixed> $data The response.
+	 * @return array<string, mixed>
+	 */
+	public function strip_oembed_author_if_credited( $data ) {
+		if ( ! is_array( $data ) || $this->is_active( 'user_enumeration' ) || '' === \BetterShield\Onboarding\Coexistence::applied_elsewhere( 'user_enumeration' ) ) {
+			return $data;
+		}
+
+		return $this->strip_oembed_author( $data );
 	}
 
 	/**
@@ -210,6 +263,7 @@ final class Manager {
 		foreach ( self::sign_in_privacy_routes() as $route ) {
 			add_filter( $route[0], array( $this, $route[1] ), $route[2], $route[3] );
 		}
+
 	}
 
 	/**
@@ -244,6 +298,52 @@ final class Manager {
 		}
 
 		$this->keep_sign_in_address();
+		$this->enforce_during_pause();
+	}
+
+	/**
+	 * The items that stay on through a pause, for everyone (#3059).
+	 *
+	 * None of them is on the way to the sign-in page, which is the reason the
+	 * server-file rules stay too: XML-RPC, the four plain security headers,
+	 * and the visitor side of username privacy (author archives, the REST
+	 * users list, author sitemaps and oEmbed authors). Username privacy's
+	 * sign-in and lost-password answers pause as before, as does anything
+	 * that can be why someone can't sign in: the HTTPS items, HSTS, the
+	 * content policy and the dashboard gate.
+	 */
+	private const KEPT_DURING_PAUSE = array( 'xmlrpc', 'security_headers' );
+
+	/** Whether an item, or part of it, is kept on through a pause. */
+	public static function kept_during_pause( string $item ): bool {
+		return in_array( $item, self::KEPT_DURING_PAUSE, true ) || 'user_enumeration' === $item;
+	}
+
+	/**
+	 * Hook what stays on through a pause, for the items that are on.
+	 * Idempotent: a route already hooked is hooked once.
+	 */
+	private function enforce_during_pause(): void {
+		foreach ( self::KEPT_DURING_PAUSE as $item ) {
+			if ( $this->is_active( $item ) ) {
+				$this->enforce_item( $item );
+			}
+		}
+
+		if ( $this->is_active( 'user_enumeration' ) ) {
+			$this->enforce_visitor_privacy();
+		}
+	}
+
+	/** Username privacy's routes other than the sign-in and lost-password forms. */
+	private function enforce_visitor_privacy(): void {
+		$sign_in = self::sign_in_privacy_routes();
+
+		foreach ( self::enforcement_routes()['user_enumeration'] as $route ) {
+			if ( ! in_array( $route, $sign_in, true ) && false === has_filter( $route[0], array( $this, $route[1] ) ) ) {
+				add_filter( $route[0], array( $this, $route[1] ), $route[2], $route[3] );
+			}
+		}
 	}
 
 	/**
@@ -352,6 +452,9 @@ final class Manager {
 			// saved copy only where there is one (#2575).
 			'writes_files'      => ! empty( $item['writes_files'] ),
 			'active'            => ! empty( $state['active'] ),
+			// On because the network set it for every site without its own:
+			// nothing of this site's to undo, and its own setting wins.
+			'from_network'      => ! empty( $state['network'] ),
 			// Off here, but in force anyway: the server or another plugin
 			// already does it, as the Quick Setup counts it (#2632).
 			'in_force_elsewhere' => empty( $state['active'] ) && \BetterShield\Onboarding\SafeFixes::enforced_without_us( $id ),
@@ -788,6 +891,8 @@ final class Manager {
 			'sites'      => $swept['sites'],
 			'capped'     => $swept['capped'],
 			'handed_off' => '' !== $keep_token,
+			// For the page that pressed it, whose own nonce the rotation retired.
+			'nonce'      => '' !== $keep_token ? Item\AuthKeys::fresh_rest_nonce() : '',
 		);
 	}
 
@@ -802,7 +907,8 @@ final class Manager {
 			return new \WP_Error( 'bettershield_unknown_item', __( 'Unknown hardening item.', 'bettershield' ), array( 'status' => 404 ) );
 		}
 
-		if ( $this->is_active( $item ) ) {
+		// A site following the network's sign-in address may set its own.
+		if ( $this->is_active( $item ) && ! $this->follows_network( $item ) ) {
 			return new \WP_Error( 'bettershield_already_active', __( 'This item is already applied.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
@@ -919,9 +1025,14 @@ final class Manager {
 		}
 
 		// Configured either way; hooked now only when enforcement is on at
-		// all — under safe mode the promise is that nothing is enforced.
+		// all. Under safe mode only what stays on through a pause is hooked.
 		if ( ! \BetterShield\Recovery\SafeMode::is_active() ) {
 			$this->enforce_item( $item );
+		} elseif ( in_array( $item, self::KEPT_DURING_PAUSE, true ) ) {
+			// What stays on through a pause takes effect now (#3059).
+			$this->enforce_item( $item );
+		} elseif ( 'user_enumeration' === $item ) {
+			$this->enforce_visitor_privacy();
 		}
 
 		/*
@@ -1027,6 +1138,11 @@ final class Manager {
 			return new \WP_Error( 'bettershield_not_active', __( 'This item is not applied.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
+		// Nothing of this site's to undo: the address is the network's.
+		if ( $this->follows_network( $item ) ) {
+			return new \WP_Error( 'bettershield_network_default', __( 'This site uses the sign-in address its network set. Set an address of its own to change it, or ask a network administrator.', 'bettershield' ), array( 'status' => 409 ) );
+		}
+
 		$state   = $this->state();
 		$current = $state[ $item ];
 		$token   = $current['token'] ?? null;
@@ -1087,11 +1203,17 @@ final class Manager {
 		// Off and straight back on with other settings is still the same save
 		// as far as the address is concerned, so the mark waits for the apply.
 		$state[ $item ] = array( 'active' => false ) + ( self::CAUSE_RECONFIGURE === $cause ? array_intersect_key( $current, array( self::WITH_ADDRESS => true ) ) : array() );
-		if ( ! update_option( self::OPTION, $state, true ) && $this->item_state( $item ) !== $state[ $item ] ) {
+		if ( ! update_option( self::OPTION, $state, true ) && $this->own_item_state( $item ) !== $state[ $item ] ) {
 			return new \WP_Error( 'bettershield_state_write_failed', __( 'This could not be saved. Check the current state and undo record before retrying.', 'bettershield' ), array( 'status' => 503 ) );
 		}
 
 		$this->unenforce_item( $item );
+
+		// With no address of its own the site follows the network's again,
+		// from this request on.
+		if ( $this->follows_network( $item ) && self::CAUSE_RECONFIGURE !== $cause ) {
+			$this->enforce_item( $item );
+		}
 
 		if ( is_string( $token ) ) {
 			Ledger::mark_reverted( $token );

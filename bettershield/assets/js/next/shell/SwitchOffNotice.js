@@ -9,11 +9,13 @@
 
 import './SwitchOffNotice.css';
 
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { listOf } from '../../setup/format';
 import { useStore } from '../../store';
 import Alert from '../ui/Alert';
 import Button from '../ui/Button';
+import { focusIfLost } from '../ui/focus';
 
 /**
  * What else switching the plugin off stops, in words, or [] when nothing
@@ -178,6 +180,21 @@ export default function SwitchOffNotice() {
 	const { resources, dismissSwitchOff, busy } = useStore();
 	const overview = resources.overview;
 	const plugins = overview && 'ready' === overview.status ? overview.data?.onboarding?.switch_off || [] : [];
+	/*
+	 * Past the first, the notices wait behind one button, as the migrate
+	 * notices do: six or seven stacked pushed the score far below the fold
+	 * on a phone (#3116).
+	 */
+	const [ all, setAll ] = useState( false );
+	const second = useRef( null );
+	const shown = all ? plugins : plugins.slice( 0, 1 );
+	const more = plugins.length - shown.length;
+
+	useEffect( () => {
+		if ( all ) {
+			focusIfLost( second.current );
+		}
+	}, [ all ] );
 
 	if ( ! plugins.length ) {
 		return null;
@@ -185,9 +202,10 @@ export default function SwitchOffNotice() {
 
 	return (
 		<div className="bs-ds-switchoff">
-			{ plugins.map( ( plugin ) => (
+			{ shown.map( ( plugin, index ) => (
 				<Alert
 					key={ plugin.file }
+					alertRef={ 1 === index ? second : undefined }
 					tone="info"
 					layout="default"
 					title={
@@ -237,6 +255,17 @@ export default function SwitchOffNotice() {
 					}
 				/>
 			) ) }
+			{ more > 0 ? (
+				<div className="bs-ds-switchoff__more">
+					<Button type="link" size="sm" onClick={ () => setAll( true ) }>
+						{ sprintf(
+							/* translators: %d: how many more plugins are left to switch off. */
+							_n( 'Show %d More Plugin', 'Show %d More Plugins', more, 'bettershield' ),
+							more
+						) }
+					</Button>
+				</div>
+			) : null }
 		</div>
 	);
 }

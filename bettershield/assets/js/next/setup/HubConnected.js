@@ -57,7 +57,10 @@ function changedRows( summary ) {
 	const rows = [];
 	const fixes = summary.fixes || {};
 	const on = ( fixes.items || [] ).filter( ( fix ) => fix.on );
-	const applied = ( fixes.applied || [] ).length;
+	// Run again, what an earlier run did is left out, as the Ready step
+	// leaves it out: a run that changed nothing said "2 safe fixes applied".
+	const earlier = new Set( summary.earlier || [] );
+	const applied = ( fixes.applied || [] ).filter( ( id ) => ! earlier.has( `fix:${ id }` ) ).length;
 
 	if ( on.length ) {
 		const names = on.slice( 0, 2 ).map( ( fix ) => fix.title );
@@ -107,7 +110,7 @@ function changedRows( summary ) {
 		} );
 	}
 
-	const deactivated = ( summary.deactivated || [] ).filter( Boolean );
+	const deactivated = ( summary.deactivated || [] ).filter( ( name ) => name && ! earlier.has( `deactivated:${ name }` ) );
 
 	if ( deactivated.length ) {
 		rows.push( {

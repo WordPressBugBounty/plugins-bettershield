@@ -482,6 +482,18 @@
 	color: var(--bs-ds-color-text-secondary);
 }
 
+/* The group's own action, at the band's end. On a narrow screen it moves
+   under the name rather than past the band's edge. */
+.bs-ds-fcgroup__cell:has(.bs-ds-fcgroup__action) {
+	flex-wrap: wrap;
+}
+
+.bs-ds-fcgroup__action {
+	flex-shrink: 0;
+	margin-inline-start: auto;
+	white-space: nowrap;
+}
+
 /* ---- the cards a file opens into (27:43521) ---- */
 
 /* On the open row's fill, under its summary, as the findings' detail sits. */

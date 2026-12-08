@@ -58,6 +58,9 @@ final class LoginForm {
 	/** Whether the button was drawn on this page, so the script knows to run. */
 	private bool $rendered = false;
 
+	/** Whether the script is out, so a page that fires both footers gets it once. */
+	private bool $printed = false;
+
 	public function register(): void {
 		add_action( 'login_form', array( $this, 'render' ) );
 		add_action( 'login_form_' . self::DONE, array( $this, 'done' ) );
@@ -67,7 +70,11 @@ final class LoginForm {
 		// The script runs from the footer, when the whole form exists: it can
 		// then place the button below the Log In row in one synchronous step,
 		// with no listener and no moment where the button sits elsewhere.
+		// A sign-in form on a page of the site fires `login_form` and never
+		// `login_footer`, so the page's own footer prints it there, and the
+		// button there did nothing (#3213).
 		add_action( 'login_footer', array( $this, 'script' ) );
+		add_action( 'wp_footer', array( $this, 'script' ) );
 	}
 
 	public function render(): void {
@@ -270,9 +277,11 @@ final class LoginForm {
 	}
 
 	public function script(): void {
-		if ( ! $this->rendered ) {
+		if ( ! $this->rendered || $this->printed ) {
 			return;
 		}
+
+		$this->printed = true;
 
 		$config = array(
 			// The sign-in screen's own address, moved where the site moved it.
@@ -336,8 +345,11 @@ final class LoginForm {
 
 			/* What the password form would have carried: where to go, for
 			   how long, and whether this is the window that renews an
-			   expired session. */
-			var form = document.getElementById( 'loginform' );
+			   expired session. The form the button sits in, whatever its
+			   id: a sign-in form on a page of the site isn't #loginform,
+			   and its Remember Me, redirect and fields went missing
+			   (#3214). */
+			var form = ( 'function' === typeof wrapper.closest && wrapper.closest( 'form' ) ) || document.getElementById( 'loginform' );
 			function field( name ) {
 				return form && form.elements ? form.elements.namedItem( name ) : null;
 			}
@@ -491,8 +503,15 @@ final class LoginForm {
 			   refused again, with no end. */
 			var refusals = 0;
 
+			/* The username box: the form's own `log` field, as core names
+			   it, wherever its id isn't #user_login (#3214). */
+			function usernameBox() {
+				var named = field( 'log' );
+				return ( named && 'INPUT' === named.tagName ? named : null ) || document.getElementById( 'user_login' );
+			}
+
 			function listen() {
-				var user = document.getElementById( 'user_login' );
+				var user = usernameBox();
 				if ( ! cfg.autofill || ! user || 'function' !== typeof window.PublicKeyCredential.isConditionalMediationAvailable ) {
 					return;
 				}

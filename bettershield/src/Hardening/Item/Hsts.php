@@ -246,7 +246,20 @@ final class Hsts {
 			return null;
 		}
 
-		return self::header_value( $options );
+		// The choice in the words it was made in, not the header it becomes
+		// (#3217).
+		$long = self::MODE_LONG === (string) ( $options['mode'] ?? self::MODE_SHORT );
+		$all  = 'yes' === (string) ( $options['subdomains'] ?? '' );
+
+		if ( $long ) {
+			return $all
+				? __( 'Six months, every subdomain as well.', 'bettershield' )
+				: __( 'Six months, this domain only.', 'bettershield' );
+		}
+
+		return $all
+			? __( 'Five minutes, every subdomain as well.', 'bettershield' )
+			: __( 'Five minutes, this domain only.', 'bettershield' );
 	}
 
 	/**

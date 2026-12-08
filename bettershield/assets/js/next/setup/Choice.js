@@ -27,7 +27,7 @@ let groups = 0;
  * @param {boolean}                   props.inline   The answers on one line, as the design's coexistence card
  *                                                   draws them: each answer's short words (`short`) on screen
  *                                                   with its full words read out, and the chosen one's note
- *                                                   under the line.
+ *                                                   under its own words.
  */
 export default function Choice( { legend, help, value, options, onChange, disabled = false, quiet = false, inline = false } ) {
 	const [ id ] = useState( () => `bs-choice-${ ++groups }` );
@@ -43,6 +43,7 @@ export default function Choice( { legend, help, value, options, onChange, disabl
 			<div className="bs-ds-choice__options">
 				{ options.map( ( option ) => {
 					const checked = option.value === value;
+					const noteId = option.note && inline ? `${ id }-${ option.value }-note` : undefined;
 
 					return (
 						<label
@@ -57,6 +58,7 @@ export default function Choice( { legend, help, value, options, onChange, disabl
 								checked={ checked }
 								disabled={ disabled }
 								onChange={ () => onChange( option.value ) }
+								aria-describedby={ noteId }
 							/>
 							<span className="bs-ds-choice__label">
 								{ inline && option.short ? (
@@ -69,33 +71,22 @@ export default function Choice( { legend, help, value, options, onChange, disabl
 								) }
 								{ option.tip ? <span className="bs-ds-choice__tip">{ option.tip }</span> : null }
 							</span>
-							{ option.note ? <span className={ `bs-ds-choice__note${ inline ? ' screen-reader-text' : '' }` }>{ option.note }</span> : null }
+							{ option.note && ! inline ? <span className="bs-ds-choice__note">{ option.note }</span> : null }
+							{ /*
+							   * In a line of answers, each note sits under its own answer's
+							   * words, shown for the chosen one, and is read as that radio's
+							   * description. Drawn once after the line, it landed under the
+							   * other answer when the line wrapped at 320px (#3116).
+							   */ }
+							{ noteId ? (
+								<span key={ checked ? 'shown' : 'kept' } id={ noteId } className={ `bs-ds-choice__note${ checked ? ' is-chosen' : ' screen-reader-text' }` } aria-hidden="true">
+									{ option.note }
+								</span>
+							) : null }
 						</label>
 					);
 				} ) }
 			</div>
-			{ inline ? <ChosenNote options={ options } value={ value } /> : null }
 		</fieldset>
 	);
-}
-
-/**
- * The chosen answer's note, under a line of answers. Each answer's note is
- * read out with the answer itself, so this one is for the eye.
- *
- * @param {Object} props
- * @param {Array}  props.options The answers.
- * @param {string} props.value   The answer chosen.
- */
-function ChosenNote( { options, value } ) {
-	const chosen = options.find( ( option ) => option.value === value );
-	// The first answer's note sits under its words, past the radio, so
-	// "Recommended" reads as that answer's.
-	const first = chosen === options[ 0 ];
-
-	return chosen && chosen.note ? (
-		<p key={ value } className={ `bs-ds-choice__chosen${ first ? ' is-first' : '' }` } aria-hidden="true">
-			{ chosen.note }
-		</p>
-	) : null;
 }

@@ -686,6 +686,12 @@ final class LoginStep {
 					// The sign-in screen takes a backup code too, and someone without
 					// their phone needs to hear that here.
 					: __( 'That code does not match. Try the code your app shows right now, or an unused backup code.', 'bettershield' )
+						// A printed recovery code typed here was only told it
+						// didn't match, with no word of where it goes (#3124).
+						// Imported backup codes have the same shape and do go here.
+						. ( \BetterShield\Recovery\OfflineCodes::shaped_like_code( $code ) && ! \BetterShield\TwoFactor\BackupCodes::holds_imported( (int) $user->ID )
+							? ' ' . __( 'A printed recovery code goes at the address printed with it, not here.', 'bettershield' )
+							: '' )
 			);
 
 			// A wrong code is a wrong credential: it counts toward the lockout

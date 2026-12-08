@@ -643,9 +643,13 @@ final class SettingsDocument {
 					 */
 					$options  = is_array( $row['options'] ) ? $row['options'] : array();
 					$previous = $manager->item_state( $row['item'] )['options'] ?? array();
-					$done     = $manager->revert( $row['item'], \BetterShield\Hardening\Manager::CAUSE_RECONFIGURE );
 
-					if ( ! is_wp_error( $done ) ) {
+					// On the network's sign-in address there is nothing of
+					// the site's to undo first: the file's becomes its own.
+					$following = $manager->follows_network( $row['item'] );
+					$done      = $following ? $manager->apply( $row['item'], $options ) : $manager->revert( $row['item'], \BetterShield\Hardening\Manager::CAUSE_RECONFIGURE );
+
+					if ( ! $following && ! is_wp_error( $done ) ) {
 						$done = $manager->apply( $row['item'], $options );
 
 						if ( is_wp_error( $done ) ) {

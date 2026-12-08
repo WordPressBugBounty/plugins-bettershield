@@ -26,6 +26,9 @@ const SUMMARY_HIDDEN_KEYS = [ 'advisories' ];
 const CHECK_LABELS = {
 	plugin_updates_available: { count: () => __( 'Plugins with updates', 'bettershield' ) },
 	artifacts_downloadable: { checked_at: () => __( 'Files tested', 'bettershield' ) },
+	// The jobs nothing answers, beside the count of every job looked at:
+	// "In all" read as the same count as the jobs Remove offers (#3218).
+	cron_events_unanswered: { total: () => __( 'Background jobs with no active plugin behind them', 'bettershield' ) },
 	backup_plugin_not_visible: {
 		last_backup_by: () => __( 'Recorded by', 'bettershield' ),
 		last_backup_status: () => __( 'What the backup plugin reports', 'bettershield' ),
@@ -49,7 +52,7 @@ export function evidenceLabel( key, check = '' ) {
 		added: __( 'Added', 'bettershield' ),
 		altered: __( 'Changed', 'bettershield' ),
 		missing: __( 'Missing', 'bettershield' ),
-		clutter: __( 'Of them, at the site root', 'bettershield' ),
+		clutter: __( 'Of all files, at the site root', 'bettershield' ),
 		packages: __( 'Plugins that differ from the WordPress.org version', 'bettershield' ),
 		unreadable: __( 'Could not be read', 'bettershield' ),
 		files: __( 'Files', 'bettershield' ),

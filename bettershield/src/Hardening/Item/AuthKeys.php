@@ -65,6 +65,9 @@ final class AuthKeys {
 	 */
 	private static int $carried = 0;
 
+	/** The sign-in cookie minted by the last hand-off in this request. */
+	private static string $handed_cookie = '';
+
 	/**
 	 * The secret in force here, from wherever this installation keeps it.
 	 */
@@ -347,6 +350,8 @@ final class AuthKeys {
 			'rotated'    => true,
 			'handed_off' => $swept['handed_off'],
 			'ended'      => $swept['ended'],
+			// For the page that pressed it, whose own nonce the rotation retired.
+			'nonce'      => $swept['handed_off'] ? self::fresh_rest_nonce() : '',
 			// No ledger row for this one. The prior value of the secret is a
 			// key, and no key is ever stored — so there is nothing to put
 			// back, and a row carrying only the note below would name itself
@@ -435,7 +440,8 @@ final class AuthKeys {
 		$minted = '';
 
 		$capture = static function ( $cookie, $expire, $expiration, $captured_id, $scheme, $token ) use ( &$minted ): void {
-			$minted = (string) $token;
+			$minted              = (string) $token;
+			self::$handed_cookie = (string) $cookie;
 		};
 
 		add_action( 'set_logged_in_cookie', $capture, 10, 6 );
@@ -445,6 +451,34 @@ final class AuthKeys {
 		remove_action( 'set_logged_in_cookie', $capture, 10 );
 
 		return $minted;
+	}
+
+	/**
+	 * A REST nonce for the session just handed over, or '' when none was.
+	 *
+	 * The page that pressed the button holds a nonce of the session the
+	 * rotation ended, so its next request was refused once as a failed
+	 * cookie check before core fetched a new one (#3220). Made from the new
+	 * sign-in cookie, which the browser holds once this answer arrives.
+	 */
+	public static function fresh_rest_nonce(): string {
+		if ( '' === self::$handed_cookie || ! defined( 'LOGGED_IN_COOKIE' ) ) {
+			return '';
+		}
+
+		$had = $_COOKIE[ LOGGED_IN_COOKIE ] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- kept to put back, never used.
+
+		$_COOKIE[ LOGGED_IN_COOKIE ] = self::$handed_cookie;
+
+		try {
+			return wp_create_nonce( 'wp_rest' );
+		} finally {
+			if ( null === $had ) {
+				unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+			} else {
+				$_COOKIE[ LOGGED_IN_COOKIE ] = $had;
+			}
+		}
 	}
 
 	/**

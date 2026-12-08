@@ -19,7 +19,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useResource, useStore } from '../../store';
 import { copyToClipboard } from '../../ui/copy';
 import { whenPhrase } from '../../ui/when';
-import { keepSheet, linkState, noCodesWord, readinessCount } from '../data/recovery';
+import { codesHost, codesSheet, keepSheet, linkState, noCodesWord, pauseLength, readinessCount } from '../data/recovery';
 import Alert from '../ui/Alert';
 import Armed from '../ui/Armed';
 import Badge from '../ui/Badge';
@@ -264,9 +264,10 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 	return (
 		<SettingRow
 			title={ __( 'Recovery link', 'bettershield' ) }
-			about={ __(
-				'If you’re locked out, open this link and press the button. BetterShield’s protections pause for one hour so you can sign in. No settings change.',
-				'bettershield'
+			about={ sprintf(
+				/* translators: %s: how long the pause lasts, e.g. "1 hour". */
+				__( 'If you’re locked out, open this link and press the button. BetterShield’s protections pause for %s so you can sign in. No settings change.', 'bettershield' ),
+				pauseLength()
 			) }
 			control={
 				// Replacing a link retires the one the owner holds at once, so
@@ -425,21 +426,6 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 }
 
 /**
- * The host a code address names, for the printout's title. The page's own
- * host stands in when the address is missing or unreadable.
- *
- * @param {string} address
- * @return {string} e.g. "example.org".
- */
-function hostOf( address ) {
-	try {
-		return new URL( address ).host;
-	} catch ( error ) {
-		return window.location.host;
-	}
-}
-
-/**
  * The codes as they go to paper.
  *
  * A copy of its own, drawn as a direct child of the page and shown only in
@@ -457,17 +443,18 @@ function PrintedCodes( { codes, address } ) {
 		<div className="bs-ds-recovery-print">
 			<h1 className="bs-ds-recovery-print__title">
 				{ sprintf(
-					/* translators: %s: the site's host name. */
+					/* translators: %s: the site's address, e.g. "example.org/shop". */
 					__( 'BetterShield recovery codes for %s', 'bettershield' ),
-					hostOf( address )
+					codesHost( address )
 				) }
 			</h1>
 			{ address ? (
 				<p>
 					{ sprintf(
-						/* translators: %s: the address a code is added to. */
-						__( 'If you are locked out, open %s followed by one of these codes. Each works once and pauses BetterShield’s protections for an hour. Keep this off this site.', 'bettershield' ),
-						address
+						/* translators: 1: the address a code is added to, 2: how long the pause lasts, e.g. "1 hour". */
+						__( 'If you are locked out, open %1$s followed by one of these codes. Each works once and pauses BetterShield’s protections for %2$s. Keep this off this site.', 'bettershield' ),
+						address,
+						pauseLength()
 					) }
 				</p>
 			) : null }
@@ -495,7 +482,7 @@ function PrintedCodes( { codes, address } ) {
  * These are printed and kept off the site. Each opens safe mode once, at the
  * same address the link uses, and is then spent.
  */
-export function RecoveryCodes( { remaining, issued = false } ) {
+export function RecoveryCodes( { remaining, issued = false, older = false } ) {
 	const { issueRecoveryCodes, busy } = useStore();
 	const [ codes, setCodes ] = useState( null );
 	const [ address, setAddress ] = useState( '' );
@@ -523,8 +510,10 @@ export function RecoveryCodes( { remaining, issued = false } ) {
 
 	// Said either way, for the reason the link's copy button says it: a set
 	// the owner believes they copied and did not is a way back they lack.
+	// With the address and what they are for, as Print and Download carry:
+	// eight bare codes pasted somewhere said nothing of where to use one (#3124).
 	const copyAll = () =>
-		copyToClipboard( codes.join( '\n' ) ).then(
+		copyToClipboard( codesSheet( codes, address ) ).then(
 			() => setCopyState( 'copied' ),
 			() => setCopyState( 'failed' )
 		);
@@ -573,7 +562,7 @@ export function RecoveryCodes( { remaining, issued = false } ) {
 							'bettershield'
 						) }
 					</p>
-					<Codes codes={ codes } />
+					<Codes codes={ codes } long />
 					<div className="bs-ds-wayback__actions">
 						<Button type="secondary" size="sm" icon="printer" iconTone="2" onClick={ () => window.print() }>
 							{ __( 'Print', 'bettershield' ) }
@@ -603,7 +592,23 @@ export function RecoveryCodes( { remaining, issued = false } ) {
 				</div>
 			) : null }
 
-			{ ! codes && remaining ? (
+			{ /* Still a way back, but one that asks for a new set: a set from an
+			     older version, or the last code (#3124). */ }
+			{ ! codes && remaining && ( older || 1 === remaining ) ? (
+				<div className="bs-ds-wayback__state is-attention">
+					<Alert
+						layout="default"
+						tone="warning"
+						desc={
+							older
+								? __( 'These codes are from an older version of BetterShield. Issue a new set, so a code still works after many wrong tries here.', 'bettershield' )
+								: __( '1 unused code left. Issue a new set before it runs out.', 'bettershield' )
+						}
+					/>
+				</div>
+			) : null }
+
+			{ ! codes && remaining && ! older && 1 !== remaining ? (
 				<p className="bs-ds-wayback__state">
 					{ sprintf(
 						/* translators: %d: how many unused codes remain. */
@@ -674,7 +679,7 @@ function WayBackIn( { data } ) {
 				saveable={ Boolean( data.recovery_link_saveable ) }
 				saved={ Boolean( data.recovery_link_saved ) }
 			/>
-			<RecoveryCodes remaining={ data.recovery_codes_left } issued={ Boolean( data.recovery_codes_issued ) } />
+			<RecoveryCodes remaining={ data.recovery_codes_left } issued={ Boolean( data.recovery_codes_issued ) } older={ Boolean( data.recovery_codes_older ) } />
 		</SettingsCard>
 	);
 }
@@ -759,6 +764,7 @@ function LockdownSwitch() {
 											ref={ control }
 											label={ __( 'Lift the Lockdown', 'bettershield' ) }
 											consequence={ __( 'Every account can sign in again, and everything the lockdown paused resumes.', 'bettershield' ) }
+											confirm={ __( 'Yes: Lift the Lockdown', 'bettershield' ) }
 											busy={ working }
 											onConfirm={ () => setLockdown( false ) }
 										/>
@@ -834,7 +840,11 @@ function LockdownSwitch() {
 												lead: __( 'Either of two ways.', 'bettershield' ),
 												points: [
 													__( 'The button above.', 'bettershield' ),
-													__( 'Or use your recovery link: it pauses the lockdown for an hour. Lift it here during that hour, or it starts again.', 'bettershield' ),
+													sprintf(
+														/* translators: %s: how long the pause lasts, e.g. "1 hour". */
+														__( 'Or use your recovery link: it pauses the lockdown for %s. Lift it here before the pause ends, or it starts again.', 'bettershield' ),
+														pauseLength()
+													),
 												],
 											},
 										] }

@@ -4,7 +4,7 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -368,6 +368,20 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 
 == Changelog ==
 
+= 1.2.1 - 08/12/2026 =
+
+- Added: Passkeys | Adding a passkey goes straight to your device's fingerprint, face or screen lock, with a security key one click away
+- Added: Sign-in Address | A network can set one sign-in address that every site without its own follows
+- Added: File Integrity | Accept every change in a group from its heading, and each finding shows plain file evidence
+- Improved: Recovery | Safe mode keeps key protections on and states its real length, and printed recovery codes are clearer to use
+- Fixed: Login & Access | Unlock links work in sign-in forms on other pages, and a cart or checkout lockout points to the sign-in page
+- Fixed: Two-Factor | People the site requires two-factor of are no longer offered a turn-off that is then refused
+- Fixed: Settings migration | The notice says when taking over would loosen sign-in limits, and the stricter numbers are kept
+- Fixed: Hardening | Items your host handles are credited to it, and a refused change is explained in its own row
+- Fixed: Overview | Protection counts and a paused file scan show the same state on every screen
+- Fixed: AI Agents | Refused connections are named in plain words, and every refused switch is logged
+- Fixed: Uninstall | Removing the plugin puts back each protection it changed
+
 = 1.2.0 - 06/12/2026 =
 
 - Improved: Recovery | Email a new recovery link from the Recovery tab, and a network's link is made without a dashboard visit
@@ -423,6 +437,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 [See changelog for all versions](https://bettershield.ai/changelog/).
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+
+Adding a passkey now goes straight to your device's own prompt, and a network can set one sign-in address for every site. Using BetterShield Ultra? Update it to 1.1.3 too. Recommended for all sites.
 
 = 1.2.0 =
 

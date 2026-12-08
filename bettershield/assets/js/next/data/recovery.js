@@ -92,7 +92,8 @@ export function readinessCount( report ) {
 
 	const tones = [
 		linkTone( report ),
-		report.offline_codes > 0 ? 'good' : 'attention',
+		// As the codes row reads it: one left or an older set asks for a new set.
+		report.offline_codes > 1 && ! report.offline_codes_older ? 'good' : 'attention',
 		report.administrators_with_email > 0 ? 'good' : 'attention',
 		mailTone( report ),
 	];
@@ -101,27 +102,75 @@ export function readinessCount( report ) {
 }
 
 /**
- * The printed codes as a file, as the Recovery tab and Quick Setup both download them.
+ * How long a recovery pause lasts, in words, as the site sets it: "1 hour"
+ * unless the length was changed.
+ *
+ * @return {string} e.g. "1 hour", "30 mins".
+ */
+export function pauseLength() {
+	return window.bettershield?.pauseLength || __( '1 hour', 'bettershield' );
+}
+
+/**
+ * The site a code address names, for a printout's or a file's title: its
+ * host with any port, and the folder a subsite of a network is at. Every
+ * subsite had the same title before, and the port was dropped (#3124). The
+ * page's own host stands in when the address is missing or unreadable.
+ *
+ * @param {string} address
+ * @return {string} e.g. "example.org/shop".
+ */
+export function codesHost( address ) {
+	try {
+		const url = new URL( address );
+
+		// The code address ends at the sign-in script, which names no site.
+		return url.host + url.pathname.replace( /\/wp-login\.php$/, '' ).replace( /\/+$/, '' );
+	} catch ( error ) {
+		return window.location.host;
+	}
+}
+
+/**
+ * The printed codes as text: what they are for, where to use one, and the
+ * codes. What Download saves and Copy All copies.
+ *
+ * @param {string[]} codes   The codes.
+ * @param {string}   address Where a code is added to.
+ * @return {string} The sheet.
+ */
+export function codesSheet( codes, address ) {
+	return (
+		sprintf(
+			/* translators: %s: the site's address, e.g. "example.org/shop". */
+			__( 'BetterShield recovery codes for %s', 'bettershield' ),
+			codesHost( address )
+		) +
+		'\n' +
+		sprintf(
+			/* translators: 1: the address a code is added to, 2: how long the pause lasts, e.g. "1 hour". */
+			__( 'If you are locked out, open %1$s followed by one of these codes. Each works once and pauses BetterShield’s protections for %2$s. Keep this off this site.', 'bettershield' ),
+			address,
+			pauseLength()
+		) +
+		'\n\n' +
+		codes.join( '\n' ) +
+		'\n'
+	);
+}
+
+/**
+ * The printed codes as a file, as the Recovery tab and Quick Setup both
+ * download them, named for the site so two sites' files don't share a name.
  *
  * @param {string[]} codes   The codes.
  * @param {string}   address Where a code is added to.
  */
 export function keepSheet( codes, address ) {
-	download(
-		'bettershield-recovery-codes.txt',
-		sprintf(
-			/* translators: %s: the site's host name. */
-			__( 'BetterShield recovery codes for %s', 'bettershield' ),
-			window.location.hostname
-		) +
-			'\n' +
-			sprintf(
-				/* translators: %s: the address a code is added to. */
-				__( 'If you are locked out, open %s followed by one of these codes. Each works once and pauses BetterShield’s protections for an hour. Keep this off this site.', 'bettershield' ),
-				address
-			) +
-			'\n\n' +
-			codes.join( '\n' ) +
-			'\n'
-	);
+	const site = codesHost( address )
+		.toLowerCase()
+		.replace( /[^a-z0-9]+/g, '-' )
+		.replace( /^-+|-+$/g, '' );
+
+	download( `bettershield-recovery-codes${ site ? `-${ site }` : '' }.txt`, codesSheet( codes, address ) );
 }

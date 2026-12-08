@@ -201,6 +201,23 @@ final class Coexistence {
 			'file_editor'        => array( 'patchstack_pluginedit', true ),
 			'security_headers'   => array( 'patchstack_add_security_headers', false ),
 		),
+		// Free or paid, kept together in one option. With no job to share it
+		// gets no step of its own, so Protect credits these instead (#3119).
+		'really-simple-ssl/rlrsssl-really-simple-ssl.php' => self::RSSSL_ITEMS,
+		'really-simple-ssl-pro/really-simple-ssl-pro.php' => self::RSSSL_ITEMS,
+	);
+
+	/** Its switches that work through .htaccess rules. */
+	private const RSSSL_SERVER_RULES = array( 'directory_browsing', 'uploads_php' );
+
+	/** Really Simple Security's hardening switches, as its settings name them. */
+	private const RSSSL_ITEMS = array(
+		'file_editor'        => array( 'rsssl_options', false, 'disable_file_editing' ),
+		'xmlrpc'             => array( 'rsssl_options', false, 'disable_xmlrpc' ),
+		'user_enumeration'   => array( 'rsssl_options', false, 'disable_user_enumeration' ),
+		'directory_browsing' => array( 'rsssl_options', false, 'disable_indexing' ),
+		'version_disclosure' => array( 'rsssl_options', false, 'hide_wordpress_version' ),
+		'uploads_php'        => array( 'rsssl_options', false, 'block_code_execution_uploads' ),
 	);
 
 	/**
@@ -530,15 +547,47 @@ final class Coexistence {
 	 * a switch of its own, or '' when none does.
 	 */
 	public static function applied_elsewhere( string $item ): string {
-		$active = self::active();
+		$active = null;
 
 		foreach ( self::SWITCHED_ITEMS as $file => $items ) {
-			if ( isset( $active[ $file ], $items[ $item ] ) && self::licensed( $file ) && self::switched_on( $items[ $item ] ) ) {
-				return $active[ $file ]['name'];
+			if ( ! isset( $items[ $item ] ) || ! self::licensed( $file ) || ! self::switched_on( $items[ $item ] ) ) {
+				continue;
+			}
+
+			// Really Simple Security does these two with .htaccess rules, which
+			// a server that doesn't read the file never applies.
+			if ( self::RSSSL_ITEMS === $items && in_array( $item, self::RSSSL_SERVER_RULES, true ) && false === \BetterShield\Support\Server::honors_htaccess() ) {
+				continue;
+			}
+
+			$active = $active ?? self::active();
+
+			// Running, whether or not it shares a job: one that shares none
+			// is not on the coexistence list, and still does this (#3119).
+			$name = $active[ $file ]['name'] ?? self::running_name( $file );
+
+			if ( '' !== $name ) {
+				return $name;
 			}
 		}
 
 		return '';
+	}
+
+	/** A known plugin's name while it is active and on disk, or ''. */
+	private static function running_name( string $file ): string {
+		if ( ! function_exists( 'is_plugin_active' ) || ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		if ( ! is_plugin_active( $file ) || ! file_exists( WP_PLUGIN_DIR . '/' . $file ) ) {
+			return '';
+		}
+
+		$installed = get_plugins();
+		$name      = isset( $installed[ $file ]['Name'] ) ? self::short_name( wp_strip_all_tags( (string) $installed[ $file ]['Name'] ) ) : '';
+
+		return '' !== $name ? $name : dirname( $file );
 	}
 
 	/**
@@ -957,6 +1006,46 @@ final class Coexistence {
 	}
 
 	/**
+	 * Whether another active plugin moves this site's sign-in page, as
+	 * doing( 'login_url' ) answers it. Read on every request of a site that
+	 * follows the network's address (#2869), so the installed plugins are
+	 * listed only when one that can move the page is active at all.
+	 */
+	public static function sign_in_moved_by_another(): bool {
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		foreach ( self::known() as $file => $jobs ) {
+			if ( in_array( 'login_url', $jobs, true ) && is_plugin_active( $file ) ) {
+				return array() !== self::doing( 'login_url' );
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether a plugin that can move the sign-in page is active on a site of
+	 * this network, read from its stored plugin list without switching into
+	 * it: such a site keeps the address that plugin gives it (#2869).
+	 */
+	public static function sign_in_mover_active_on( int $blog_id ): bool {
+		$active = array_merge(
+			(array) get_blog_option( $blog_id, 'active_plugins', array() ),
+			array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) )
+		);
+
+		foreach ( self::known() as $file => $jobs ) {
+			if ( in_array( 'login_url', $jobs, true ) && in_array( $file, $active, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * The sign-in address an active plugin moved the page to, where it keeps
 	 * that where it can be read, for a way back in that names one that answers.
 	 *
@@ -964,6 +1053,15 @@ final class Coexistence {
 	 */
 	public static function moved_sign_in_addresses(): array {
 		return array_values( array_unique( self::moved_sign_in_by_file( self::active() ) ) );
+	}
+
+	/**
+	 * WPS Hide Login's own address while it is moving the sign-in page, or
+	 * null. Read for the address saved in its settings after this plugin
+	 * took the page over, which no longer answers (#3120).
+	 */
+	public static function wps_hide_login_address(): ?string {
+		return self::moved_sign_in_by_file( self::active() )['wps-hide-login/wps-hide-login.php'] ?? null;
 	}
 
 	/**
@@ -1144,6 +1242,56 @@ final class Coexistence {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The sign-in address row for a plugin the setup switched off after the
+	 * address was given to BetterShield. rows() reads active plugins only,
+	 * so with that plugin off the closing dialog said nothing about where
+	 * the address stands (#3116). Off, its address can no longer come over:
+	 * BetterShield serves one of its own, or none was carried.
+	 *
+	 * @param array<string, string>                          $saved       The saved choices.
+	 * @param array<int, array{file: string, name: string}> $deactivated The plugins the setup switched off.
+	 * @return array<string, mixed>|null Null where the address was not given to BetterShield, or no plugin switched off moved it.
+	 */
+	public static function switched_off_address_row( array $saved, array $deactivated ): ?array {
+		if ( 'bettershield' !== self::choice_of( 'login_url', $saved ) ) {
+			return null;
+		}
+
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$known = self::known();
+		$names = array();
+
+		foreach ( $deactivated as $row ) {
+			if ( in_array( 'login_url', (array) ( $known[ $row['file'] ] ?? array() ), true ) && ! is_plugin_active( $row['file'] ) ) {
+				$names[] = (string) $row['name'];
+			}
+		}
+
+		if ( array() === $names ) {
+			return null;
+		}
+
+		$ours = \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' );
+
+		return array(
+			'job'                 => 'login_url',
+			'kind'                => 'choice',
+			'plugins'             => $names,
+			'deactivate'          => array(),
+			'choice'              => 'bettershield',
+			'options'             => self::options_for( 'login_url' ),
+			'ours_on'             => $ours,
+			'ours_shared'         => false,
+			'address_carried'     => $ours,
+			'address_unreachable' => false,
+			'address_waits'       => false,
+		);
 	}
 
 	/**
@@ -1419,7 +1567,7 @@ final class Coexistence {
 	 * so: the import refuses it, as the same change made on its own screen
 	 * waits. Settings › General brings it over afterwards.
 	 *
-	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, limits: array{rank: int, waits: string, drops: string[], numbers: array<string, int>, current: array<string, int>, looser: string[]}|null}>
+	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, loosens: string[], limits: array{rank: int, waits: string, drops: string[], numbers: array<string, int>, current: array<string, int>, looser: string[]}|null}>
 	 */
 	public static function imports(): array {
 		/*
@@ -1433,10 +1581,26 @@ final class Coexistence {
 		$given = self::carried_by_source( true );
 		$out   = array();
 
-		// Strictest first, as `import()` picks among the plugins it brings.
-		$rank = array_flip( self::by_strictness( array_values( $given ) ) );
+		// Strictest first, as `import()` picks among the plugins it brings,
+		// with the numbers one of them already brought over in the running.
+		$here = self::limits_already_here( true );
+		$rank = array_flip( self::by_strictness( array_merge( array_values( $given ), null === $here ? array() : array( $here ) ) ) );
 
 		foreach ( $given as $key => $source ) {
+			/*
+			 * Looser than the numbers already brought over from a plugin
+			 * still on, they stay behind: a second Save & Continue brought
+			 * them over in place of the stricter ones (#3119).
+			 */
+			if ( isset( $rank[ self::ALREADY_HERE ], $rank[ $key ] ) && $rank[ $key ] > $rank[ self::ALREADY_HERE ] ) {
+				$source['carried'] = $source['without'];
+				$source['limits']  = null;
+
+				if ( array() === $source['carried'] ) {
+					continue;
+				}
+			}
+
 			$without = $kept[ $key ]['carried'] ?? array();
 			$waits   = array_values( array_diff( $source['carried'], $without ) );
 
@@ -1450,6 +1614,9 @@ final class Coexistence {
 					// Who must use two-factor comes over only with two-factor itself.
 					+ array_fill_keys( array_values( array_intersect( $source['carried'], array( __( 'Two-factor requirement', 'bettershield' ) ) ) ), 'two_factor' ),
 				'left'    => $kept[ $key ]['left'] ?? $source['left'],
+				// What stays behind that leaves signing in less guarded, named
+				// in the step itself; the rest is for Settings › Import (#3119).
+				'loosens' => Migrate::sign_in_rules_left( (array) $source['left'] ),
 				/*
 				 * Its attempt-limit numbers, where it brings any: their place
 				 * among the others' (0 is the strictest, the one kept when
@@ -1457,7 +1624,7 @@ final class Coexistence {
 				 * answer, and the rows that go with them when another
 				 * plugin's are kept instead.
 				 */
-				'limits'  => isset( $rank[ $key ] ) ? array(
+				'limits'  => isset( $rank[ $key ] ) && null !== $source['limits'] ? array(
 					'rank'    => $rank[ $key ],
 					'waits'   => null === ( $kept[ $key ]['limits'] ?? null ) ? 'login_limits' : '',
 					'drops'   => array_values( array_diff( $source['carried'], $source['without'] ) ),
@@ -1607,6 +1774,43 @@ final class Coexistence {
 		}
 
 		return $carried;
+	}
+
+	/** The key the numbers already in force are ranked under, beside the plugins'. */
+	private const ALREADY_HERE = '@here';
+
+	/**
+	 * This site's attempt-limit numbers, as a source to rank, where they are
+	 * the numbers an active plugin offers: brought over from it already, as a
+	 * Back and a second Save & Continue in the setup find them. That plugin
+	 * then has nothing left to bring and dropped out of the ranking, and a
+	 * looser plugin's numbers replaced them (#3119).
+	 *
+	 * @param bool|null $limits_given True to read as though sign-in limits are BetterShield's, as the step's card does; null for the saved answer.
+	 * @return array{key: string, document: array<string, mixed>}|null
+	 */
+	private static function limits_already_here( ?bool $limits_given ): ?array {
+		$was                    = Migrate::$limits_given;
+		Migrate::$limits_given = $limits_given ?? $was;
+
+		try {
+			$sources = self::import_sources();
+		} finally {
+			Migrate::$limits_given = $was;
+		}
+
+		$here = self::current_limits();
+
+		foreach ( $sources as $source ) {
+			if ( self::limits_of( $source['document'] ) === $here ) {
+				return array(
+					'key'      => self::ALREADY_HERE,
+					'document' => array( 'login_protection' => $here ),
+				);
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1772,8 +1976,10 @@ final class Coexistence {
 		$done   = array();
 		$picked = array_values( array_filter( self::import_sources(), static fn( array $source ): bool => in_array( $source['key'], $keys, true ) ) );
 
-		// One set of attempt-limit numbers is kept: the strictest (see by_strictness()).
-		$limits = self::by_strictness( $picked )[0] ?? null;
+		// One set of attempt-limit numbers is kept: the strictest (see by_strictness()),
+		// counting the ones a plugin still on already brought over.
+		$here   = self::limits_already_here( null );
+		$limits = self::by_strictness( array_merge( $picked, null === $here ? array() : array( $here ) ) )[0] ?? null;
 
 		foreach ( array_column( $picked, 'key' ) as $key ) {
 			/*
@@ -2174,6 +2380,34 @@ final class Coexistence {
 	}
 
 	/**
+	 * Where bringing this plugin's sign-in limits over would loosen this
+	 * site's: each field that gets looser, with the numbers now and after.
+	 *
+	 * @return array{fields: string[], current: array<string, int>, numbers: array<string, int>}|null
+	 */
+	private static function looser_from( string $file, array $imports ): ?array {
+		foreach ( $imports as $row ) {
+			if ( ! in_array( $file, Migrate::files_of( (string) $row['key'] ), true ) || empty( $row['limits'] ) ) {
+				continue;
+			}
+
+			$looser = (array) ( $row['limits']['looser'] ?? array() );
+
+			if ( array() === $looser ) {
+				return null;
+			}
+
+			return array(
+				'fields'  => array_values( $looser ),
+				'current' => (array) ( $row['limits']['current'] ?? array() ),
+				'numbers' => (array) ( $row['limits']['numbers'] ?? array() ),
+			);
+		}
+
+		return null;
+	}
+
+	/**
 	 * Whether this active plugin's sign-in address comes over to BetterShield:
 	 * an import from it carries the address now, or holds it for the way
 	 * back in.
@@ -2457,6 +2691,13 @@ final class Coexistence {
 				 * "and bring its settings with it" (#3118).
 				 */
 				'brings'         => self::brings_settings( $file, $imports ??= self::imports() ),
+				/*
+				 * Its sign-in limits, where taking it over would loosen this
+				 * site's: Migrate on the notice gave no warning that a plugin's
+				 * defaults (20 tries) replace BetterShield's (5), which the
+				 * setup's own step says as "Less protection than now".
+				 */
+				'looser'         => self::looser_from( $file, $imports ),
 				// Network-active: only a network administrator switches it off (#3118).
 				'network'        => $network,
 			);

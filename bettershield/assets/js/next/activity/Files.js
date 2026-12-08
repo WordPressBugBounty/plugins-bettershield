@@ -486,6 +486,12 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 	const [ partial, setPartial ] = useState( false );
 	const [ loading, setLoading ] = useState( null );
 	const [ diffError, setDiffError ] = useState( null );
+	// The file a comparison failed for, so the reason is said at that file
+	// rather than under the whole group (#3218).
+	const [ errorFor, setErrorFor ] = useState( null );
+	// A paid plugin's official copy needs a license: none of its files can be
+	// compared here, so no Show Difference is offered that answers 409 (#3218).
+	const comparable = 'publisher' !== pkg.source;
 	const diffId = `bs-ds-filediff-${ change.id }`;
 	const title = sprintf(
 		/* translators: 1: a plugin name, 2: its version. */
@@ -503,6 +509,7 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 
 		setLoading( path );
 		setDiffError( null );
+		setErrorFor( null );
 
 		apiFetch( {
 			path: `/bettershield/v1/integrity/changes/${ change.id }/preview`,
@@ -514,7 +521,10 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 				setDiff( data.diff );
 				setPartial( Boolean( data.partial ) );
 			} )
-			.catch( ( error ) => setDiffError( error && error.message ? error.message : __( 'The comparison could not be fetched.', 'bettershield' ) ) )
+			.catch( ( error ) => {
+				setErrorFor( path );
+				setDiffError( error && error.message ? error.message : __( 'The comparison could not be fetched.', 'bettershield' ) );
+			} )
 			.finally( () => setLoading( null ) );
 	};
 
@@ -589,7 +599,7 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 								{ pkg.files.map( ( file ) => (
 									<li key={ file.path } className="bs-ds-files__pkgfile">
 										<Path path={ file.path } />
-										{ mayManage() ? (
+										{ mayManage() && comparable ? (
 											<Button
 												type="secondary"
 												size="sm"
@@ -610,6 +620,11 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 											>
 												{ shown === file.path ? __( 'Hide Difference', 'bettershield' ) : __( 'Show Difference', 'bettershield' ) }
 											</Button>
+										) : null }
+										{ diffError && errorFor === file.path ? (
+											<p className="bs-ds-files__line" role="alert">
+												{ diffError }
+											</p>
 										) : null }
 									</li>
 								) ) }
@@ -638,7 +653,14 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 							{ __( 'If you or your developer edited this plugin, trust this version to stop the alert. It comes back if one of its files changes.', 'bettershield' ) }
 						</p>
 
-						{ diffError ? <p className="bs-ds-files__line">{ diffError }</p> : null }
+						{ ! comparable && pkg.files.length ? (
+							<p className="bs-ds-files__line">
+								{ __( 'These files can’t be compared here: the official copy needs your license. Reinstall the plugin from your account to put them back.', 'bettershield' ) }
+							</p>
+						) : null }
+
+						{ /* A failure that belongs to no one file: showing the whole of one. */ }
+						{ diffError && null === errorFor ? <p className="bs-ds-files__line">{ diffError }</p> : null }
 
 						{ diff ? <Difference html={ diff } partial={ partial } onWhole={ showWhole } working={ null !== loading } /> : null }
 					</div>
@@ -1908,6 +1930,57 @@ export default function Files() {
 			.finally( () => release( 'matching' ) );
 	};
 
+	/*
+	 * Every change in one group, on pages not loaded too, within the filter
+	 * on screen: the site counts them first, as for every match, and the
+	 * same question asks before any is accepted (#3207).
+	 */
+	const acceptGroup = ( group, label ) => {
+		const key = `group-${ group.key }`;
+
+		if ( ! claim( key ) ) {
+			return;
+		}
+
+		const asked = filterNow.current;
+
+		apiFetch( { path: '/bettershield/v1/integrity/changes/matching' + filterQuery( asked, { group: group.key } ) } )
+			.then( ( data ) => {
+				if ( ! mounted.current || asked !== filterNow.current ) {
+					return;
+				}
+
+				if ( ! ( Number( data.total ) > 0 ) ) {
+					setNotice( __( 'None of the changes in this group is still open.', 'bettershield' ) );
+
+					return;
+				}
+
+				// More than one decision takes: the site stops counting one
+				// past the most, so the number it gives is not the group's.
+				// Refused here, as Select All refuses it, before any question.
+				if ( Number( data.total ) > MATCHING_AT_ONCE ) {
+					setNotice(
+						sprintf(
+							/* translators: %s: the most changes one decision accepts. */
+							__( 'This group holds more than %1$s changes. You can accept up to %1$s at a time. Use the filters to select fewer. Nothing was accepted.', 'bettershield' ),
+							formatCount( MATCHING_AT_ONCE )
+						)
+					);
+
+					return;
+				}
+
+				setAsking( { list: 'changes', kind: 'expected_all', rows: [], all: { ...data, filter: asked, group: group.key, label } } );
+			} )
+			.catch( ( error ) => {
+				if ( mounted.current ) {
+					setNotice( error && error.message ? error.message : __( 'The changes in this group could not be counted. Nothing was accepted.', 'bettershield' ) );
+				}
+			} )
+			.finally( () => release( key ) );
+	};
+
 	/** The list as the site answered it, where the filter it was asked with is still the one on screen. */
 	const takeNarrowed = ( data, asked ) => {
 		if ( asked === filterNow.current ) {
@@ -1923,7 +1996,7 @@ export default function Files() {
 		fromQuarantine.current = false;
 
 		markMatchingExpected(
-			{ ...filterParams( all.filter ), seen: all.total, through: all.through },
+			{ ...filterParams( all.filter ), ...( all.group ? { group: all.group } : {} ), seen: all.total, through: all.through },
 			( data ) => {
 				if ( ! data || ! mounted.current ) {
 					return;
@@ -2839,6 +2912,53 @@ export default function Files() {
 		};
 	};
 
+	/*
+	 * A group's own Accept All, on every band of file changes but a whole
+	 * plugin's difference (Review and Accept), and only for whoever may
+	 * select files (#3207).
+	 */
+	const groupAccept = ( group, label ) => {
+		if ( 'package' === group.key || ! mayChangeSharedCode() || ! group.changes.some( selectableChange ) ) {
+			return null;
+		}
+
+		const total = groupCount( group, changes, report );
+		const known = Number.isInteger( total );
+
+		return (
+			<Button
+				type="linksub"
+				size="sm"
+				className="bs-ds-btn--inline"
+				isBusy={ isBusy( `group-${ group.key }` ) }
+				disabled={ isBusy( `group-${ group.key }` ) || batchWorking }
+				onClick={ () => acceptGroup( group, label ) }
+				aria-label={
+					known
+						? sprintf(
+								/* translators: 1: how many changes the group holds, 2: the group's name. */
+								_n( 'Accept %1$s change in %2$s', 'Accept all %1$s changes in %2$s', total, 'bettershield' ),
+								formatCount( total ),
+								label
+						  )
+						: sprintf(
+								/* translators: %s: the group's name. */
+								__( 'Accept all changes in %s', 'bettershield' ),
+								label
+						  )
+				}
+			>
+				{ known
+					? sprintf(
+							/* translators: %s: how many changes the group holds. */
+							__( 'Accept All %s', 'bettershield' ),
+							formatCount( total )
+					  )
+					: __( 'Accept All', 'bettershield' ) }
+			</Button>
+		);
+	};
+
 	const questionFor = ( ask ) => {
 		const n = ask.rows.length;
 
@@ -2846,8 +2966,15 @@ export default function Files() {
 			const all = ask.all;
 
 			return {
-				/* translators: %s: how many file changes match. */
-				title: sprintf( _n( 'Accept %s matching file change?', 'Accept all %s matching file changes?', all.total, 'bettershield' ), formatCount( all.total ) ),
+				title: all.group
+					? sprintf(
+							/* translators: 1: how many file changes the group holds, 2: the group's name. */
+							_n( 'Accept %1$s file change in %2$s?', 'Accept all %1$s file changes in %2$s?', all.total, 'bettershield' ),
+							formatCount( all.total ),
+							all.label
+					  )
+					: /* translators: %s: how many file changes match. */
+					  sprintf( _n( 'Accept %s matching file change?', 'Accept all %s matching file changes?', all.total, 'bettershield' ), formatCount( all.total ) ),
 				desc: sprintf(
 					/* translators: %s: the changes by kind, e.g. "8 altered, 3 not published, 1 missing". */
 					_n(
@@ -3662,6 +3789,7 @@ export default function Files() {
 								label={ look.label }
 								count={ groupCount( group, changes, report ) }
 								pick={ pick ? <Checkbox label={ pick.label } state={ pick.state } onChange={ pick.onChange } /> : null }
+								action={ groupAccept( group, look.label ) }
 							/>
 							{ rowNote && rowNote.group === group.key ? (
 								<div className="bs-ds-fcnote" role="row">

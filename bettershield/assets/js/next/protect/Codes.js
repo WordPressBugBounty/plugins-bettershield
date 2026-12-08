@@ -13,10 +13,12 @@ import './Codes.css';
 /**
  * @param {Object}   props
  * @param {string[]} props.codes The codes, in the order they were issued.
+ * @param {boolean}  props.long  Codes too long for the backup codes' tiles,
+ *                               which are kept on one line each.
  */
-export default function Codes( { codes } ) {
+export default function Codes( { codes, long = false } ) {
 	return (
-		<ol className="bs-ds-codes">
+		<ol className={ long ? 'bs-ds-codes bs-ds-codes--long' : 'bs-ds-codes' }>
 			{ codes.map( ( code ) => (
 				<li key={ code }>
 					<code className="bs-ds-codes__code">{ code }</code>

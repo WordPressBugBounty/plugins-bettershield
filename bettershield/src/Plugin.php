@@ -1073,6 +1073,10 @@ final class Plugin {
 			( new Rest\NetworkRecoveryController() )->register();
 		}
 
+		// The network's sign-in address: the new-site email and the subsite
+		// name it reserves.
+		Network\SignInDefault::register();
+
 		( new Rest\OperatorController() )->register();
 		( new Rest\OnboardingController() )->register();
 		( new Rest\QuickSetupController() )->register();

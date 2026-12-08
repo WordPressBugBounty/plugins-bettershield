@@ -525,6 +525,23 @@ final class Manager {
 	}
 
 	/**
+	 * Whether this person may turn their own second factor off: what the
+	 * turn-off route enforces and what the profile asks before offering it,
+	 * so nobody is offered a turn-off that is then refused.
+	 */
+	public function self_disable_allowed( \WP_User $user ): bool {
+		/**
+		 * Whether this person may turn their own second factor off. An
+		 * add-on that requires it for their role answers false; an
+		 * administrator's disable_for() is not asked.
+		 *
+		 * @param bool     $allowed True by default.
+		 * @param \WP_User $user    The account.
+		 */
+		return (bool) apply_filters( 'bettershield_two_factor_self_disable_allowed', true, $user );
+	}
+
+	/**
 	 * Self-service disable, proving possession with a current code or a
 	 * backup code. An administrator disabling someone else goes through
 	 * disable_for() instead, which requires the capability and not the code
@@ -537,15 +554,7 @@ final class Manager {
 			return new \WP_Error( 'bettershield_not_enabled', __( 'Two-factor is not on for this account.', 'bettershield' ), array( 'status' => 409 ) );
 		}
 
-		/**
-		 * Whether this person may turn their own second factor off. An
-		 * add-on that requires it for their role answers false; an
-		 * administrator's disable_for() is not asked.
-		 *
-		 * @param bool     $allowed True by default.
-		 * @param \WP_User $user    The account.
-		 */
-		if ( ! apply_filters( 'bettershield_two_factor_self_disable_allowed', true, $user ) ) {
+		if ( ! $this->self_disable_allowed( $user ) ) {
 			/*
 			 * Somebody who sets that requirement on this site is told how to
 			 * lift it. Sent to "an administrator", the site's only one was
@@ -553,6 +562,18 @@ final class Manager {
 			 * account (#1794).
 			 */
 			$own = array_intersect( (array) $user->roles, (array) Policy::instance()->settings()['roles'] );
+
+			// An account required by name, in no required role, is not told
+			// its role is the reason (#3220).
+			if ( Policy::instance()->required_by_name_only( $user ) ) {
+				return new \WP_Error(
+					'bettershield_two_factor_required_by_policy',
+					user_can( $user, \BetterShield\Capabilities::MANAGE )
+						? __( 'Your site requires two-factor for your account. To turn it off, first remove yourself under "Also require it for these people".', 'bettershield' )
+						: __( 'Your site requires two-factor for your account, so you cannot turn it off. An administrator can do it for you.', 'bettershield' ),
+					array( 'status' => 403 )
+				);
+			}
 
 			return new \WP_Error(
 				'bettershield_two_factor_required_by_policy',

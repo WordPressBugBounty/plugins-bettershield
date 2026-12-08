@@ -621,6 +621,8 @@ final class Menu {
 	public static function enqueue_app( array $config, string $hook ): void {
 		$config['assetsUrl'] = plugins_url( 'assets/images/', BETTERSHIELD_FILE );
 		$config['version']   = BETTERSHIELD_VERSION;
+		// How long a recovery pause lasts, in words, as the emails say it.
+		$config['pauseLength'] = \BetterShield\Recovery\RecoveryLink::pause_length();
 		// An add-on's one note for the top of the Overview, where it has one.
 		$config['overviewNote'] = self::overview_note();
 		// The REST root every host routes, for the app to fall back to where

@@ -15,6 +15,9 @@ import AddonNote from './AddonNote';
 import StatusAlert from './StatusAlert';
 import ThisWeek from './ThisWeek';
 import FindingsCard from './FindingsCard';
+// After the findings card, which already brings it in: imported above it,
+// its styles moved ahead of the rest of the screen's in the bundle.
+import { fixKind, hasFix } from '../findings/Fix';
 import ActivityCard from './ActivityCard';
 import { AgentsCard, FilesCard, ProtectionTray, RecoveryCard } from './Rail';
 import Before from './Before';
@@ -110,7 +113,15 @@ export default function Overview() {
 			/>
 			{ /* An add-on's first task, such as its license key, where it has one. */ }
 			<AddonNote note={ ( window.bettershield || {} ).overviewNote } />
-			<Hero overview={ overview } running={ running } onUnknown={ showUnknown } heroRef={ hero } progress={ progress } />
+			<Hero
+				overview={ overview }
+				running={ running }
+				onUnknown={ showUnknown }
+				heroRef={ hero }
+				progress={ progress }
+				// A Fix that changes the site is not a manual fix (#3219).
+				actsInPlace={ ( finding ) => hasFix( finding ) && 'acts' === fixKind( finding ) }
+			/>
 			<StatusAlert overview={ overview } onClosed={ () => hero.current && hero.current.focus() } />
 			<div className="bs-ds-ov-grid">
 				<div className="bs-ds-ov-col">

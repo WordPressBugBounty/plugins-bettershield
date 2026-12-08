@@ -57,11 +57,35 @@ export function tookPhrase( started, finished ) {
 		return __( 'Finished in under a minute.', 'bettershield' );
 	}
 
-	return sprintf(
-		/* translators: %s: how many minutes the check took. */
-		_n( 'Finished in %s minute.', 'Finished in %s minutes.', minutes, 'bettershield' ),
-		formatCount( minutes )
-	);
+	if ( minutes < 60 ) {
+		return sprintf(
+			/* translators: %s: how many minutes the check took. */
+			_n( 'Finished in %s minute.', 'Finished in %s minutes.', minutes, 'bettershield' ),
+			formatCount( minutes )
+		);
+	}
+
+	/*
+	 * A check that waited through a stalled schedule read "Finished in 3,420
+	 * minutes" (#3218). Past an hour it is said in the two largest units.
+	 */
+	const days = Math.floor( minutes / 1440 );
+	const hours = Math.floor( ( minutes % 1440 ) / 60 );
+	const rest = minutes % 60;
+	/* translators: %s: a number of days. */
+	const dayWords = sprintf( _n( '%s day', '%s days', days, 'bettershield' ), formatCount( days ) );
+	/* translators: %s: a number of hours. */
+	const hourWords = sprintf( _n( '%s hour', '%s hours', hours, 'bettershield' ), formatCount( hours ) );
+	/* translators: %s: a number of minutes. */
+	const minuteWords = sprintf( _n( '%s minute', '%s minutes', rest, 'bettershield' ), formatCount( rest ) );
+	const parts = days > 0 ? [ dayWords, hours > 0 ? hourWords : '' ] : [ hourWords, rest > 0 ? minuteWords : '' ];
+	const took = parts.filter( Boolean );
+
+	return 2 === took.length
+		? /* translators: 1: a number of days or hours, 2: a number of hours or minutes, e.g. "2 days", "9 hours". */
+		  sprintf( __( 'Finished in %1$s, %2$s.', 'bettershield' ), took[ 0 ], took[ 1 ] )
+		: /* translators: %s: how long the check took, e.g. "2 days". */
+		  sprintf( __( 'Finished in %s.', 'bettershield' ), took[ 0 ] );
 }
 
 /**
@@ -640,16 +664,17 @@ export function SeverityMeter( { severity } ) {
 }
 
 /**
- * A group's band (Group, 27:38734): its icon, its name in capitals and how
- * many it holds.
+ * A group's band (Group, 27:38734): its icon, its name in capitals, how
+ * many it holds and, at its end, what can be done to all of them.
  *
  * @param {Object} props
- * @param {string} props.icon  The band's icon.
- * @param {string} props.label The group's name.
- * @param {*}      props.count How many it holds.
- * @param {*}      props.pick  The checkbox that picks the group, in selection mode.
+ * @param {string} props.icon   The band's icon.
+ * @param {string} props.label  The group's name.
+ * @param {*}      props.count  How many it holds.
+ * @param {*}      props.pick   The checkbox that picks the group, in selection mode.
+ * @param {*}      props.action The group's own action, at the band's end.
  */
-export function GroupBand( { icon, label, count, pick = null } ) {
+export function GroupBand( { icon, label, count, pick = null, action = null } ) {
 	return (
 		<div className="bs-ds-fcgroup" role="row">
 			<div className="bs-ds-fcgroup__cell" role="cell">
@@ -657,6 +682,7 @@ export function GroupBand( { icon, label, count, pick = null } ) {
 				<Icon name={ icon } size={ 14 } tone="2" />
 				<h3 className="bs-ds-fcgroup__label">{ label }</h3>
 				<Badge>{ 'number' === typeof count ? formatCount( count ) : count }</Badge>
+				{ action ? <span className="bs-ds-fcgroup__action">{ action }</span> : null }
 			</div>
 		</div>
 	);

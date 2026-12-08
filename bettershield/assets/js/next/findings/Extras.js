@@ -477,6 +477,37 @@ export function ExposedFiles( { files, open, label } ) {
  * @param {Object} props
  * @param {Object} props.feed The vulnerability feed's status.
  */
+/**
+ * Every source's notice, once, under one Source. One disclosure per entry
+ * showed Source twice when two entries carried the same notice with a
+ * different message, or none (#3218).
+ *
+ * @param {Array} attribution The feed's attribution entries.
+ * @return {{messages: string[], notices: Array}} What to show.
+ */
+export function sourceNotices( attribution ) {
+	const messages = [];
+	const notices = [];
+	const seen = new Set();
+
+	( attribution || [] ).forEach( ( entry ) => {
+		if ( entry && entry.message && ! messages.includes( entry.message ) ) {
+			messages.push( entry.message );
+		}
+
+		( ( entry && entry.notices ) || [] ).forEach( ( notice ) => {
+			const key = [ notice.source, notice.notice, notice.license, notice.license_url ].join( '\n' );
+
+			if ( ! seen.has( key ) ) {
+				seen.add( key );
+				notices.push( notice );
+			}
+		} );
+	} );
+
+	return { messages, notices };
+}
+
 export function VulnerabilityNote( { feed } ) {
 	if ( ! feed ) {
 		return null;
@@ -531,14 +562,19 @@ export function VulnerabilityNote( { feed } ) {
 	if ( feed.error && ! unreachedWithoutResults( feed ) ) { text += ' ' + ( feed.has_data ? __( 'The last update failed, so you’re seeing the previous results.', 'bettershield' ) : __( 'The update failed, and there are no results yet.', 'bettershield' ) ); }
 	if ( feed.unknown ) { text += ' ' + __( 'We couldn’t check some versions. Check those plugins’ pages for security notes.', 'bettershield' ); }
 
+	const sources = sourceNotices( feed.attribution );
+
 	return (
 		<>
 			<Icon name={ NOTE_ICON } size={ 16 } tone="3" />
 			<div className="bs-ds-ffeed"><p>{ text }{ turnOn ? ' ' : null }{ turnOn }</p>
-				{ ( feed.attribution || [] ).map( ( attribution, index ) => <details key={ index }><summary>{ __( 'Source', 'bettershield' ) }</summary>
-					{ attribution.message ? <p>{ attribution.message }</p> : null }
-					{ ( attribution.notices || [] ).map( ( notice, n ) => <p key={ n }>{ notice.source }: { notice.notice } { notice.license } { notice.license_url ? <a href={ notice.license_url } target="_blank" rel="noopener noreferrer">{ __( 'License', 'bettershield' ) }</a> : null }</p> ) }
-				</details> ) }
+				{ sources.messages.length || sources.notices.length ? (
+					<details>
+						<summary>{ __( 'Source', 'bettershield' ) }</summary>
+						{ sources.messages.map( ( message ) => <p key={ message }>{ message }</p> ) }
+						{ sources.notices.map( ( notice, n ) => <p key={ n }>{ notice.source }: { notice.notice } { notice.license } { notice.license_url ? <a href={ notice.license_url } target="_blank" rel="noopener noreferrer">{ __( 'License', 'bettershield' ) }</a> : null }</p> ) }
+					</details>
+				) : null }
 			</div>
 		</>
 	);

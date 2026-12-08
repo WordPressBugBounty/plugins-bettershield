@@ -72,6 +72,7 @@ export default function SafeMode( { note = null, safeMode: given } ) {
 					     Hardening tab alone said some of it (#3125). */ }
 					{ __( 'Two-factor and the sign-in limits stay on, except in the browser that used the recovery link or a code. So do the three protections kept in server files.', 'bettershield' ) }
 					{ note ? <> { note }</> : null }
+					{ ' ' + __( 'Remote publishing block, Browser protections and Username privacy also stay on for visitors.', 'bettershield' ) }
 					{ safeMode.by_network
 						? ' ' + __( 'This pause is network-wide. Only a network administrator can end it, from Network Admin › BetterShield.', 'bettershield' )
 						: null }

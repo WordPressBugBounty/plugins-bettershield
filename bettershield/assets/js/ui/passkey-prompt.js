@@ -114,3 +114,96 @@ export function promptClosedWords( name ) {
 			return null;
 	}
 }
+
+/*
+ * Where a new passkey is saved. Left open, some browsers first show a chooser
+ * of their own (a password manager, a phone, a security key) before the
+ * device's prompt. Where the device says it keeps passkeys and checks who is
+ * there, the request asks for it, and a second control asks for a security
+ * key or a phone instead. Anything else leaves the request as it was.
+ */
+
+/** The device's own store: its fingerprint, face or screen lock. */
+export const SAVE_ON_DEVICE = 'device';
+
+/** A security key, or a phone through a QR code. */
+export const SAVE_ELSEWHERE = 'elsewhere';
+
+let deviceAnswer = null;
+
+/**
+ * Whether this device keeps passkeys and checks who is there, asked once.
+ * Asked when the screen draws rather than on the press, so the press keeps
+ * the user activation the prompt needs. Firefox on a Mac is left out: its
+ * device request goes to iCloud Keychain alone, where an open one also
+ * offers a security key, and a page cannot tell whether that is on.
+ *
+ * @return {Promise<boolean>} True only for a clear yes.
+ */
+export function deviceSavesPasskeys() {
+	if ( null === deviceAnswer ) {
+		const credential = typeof window !== 'undefined' ? window.PublicKeyCredential : undefined;
+
+		deviceAnswer =
+			! credential || 'function' !== typeof credential.isUserVerifyingPlatformAuthenticatorAvailable || savesThroughICloud()
+				? Promise.resolve( false )
+				: Promise.resolve()
+						.then( () => credential.isUserVerifyingPlatformAuthenticatorAvailable() )
+						.then( ( yes ) => true === yes )
+						.catch( () => false );
+	}
+
+	return deviceAnswer;
+}
+
+/**
+ * Forgets the answer, for tests that change the browser.
+ */
+export function forgetDeviceAnswer() {
+	deviceAnswer = null;
+}
+
+/**
+ * The request's `publicKey`, pointed at where the passkey is saved.
+ *
+ * @param {Object} publicKey The request.
+ * @param {string} where     SAVE_ON_DEVICE, SAVE_ELSEWHERE, or '' to leave it open.
+ * @return {Object} The request.
+ */
+export function savedOn( publicKey, where ) {
+	if ( SAVE_ON_DEVICE !== where && SAVE_ELSEWHERE !== where ) {
+		return publicKey;
+	}
+
+	const onDevice = SAVE_ON_DEVICE === where;
+
+	return {
+		...publicKey,
+		authenticatorSelection: {
+			...publicKey.authenticatorSelection,
+			authenticatorAttachment: onDevice ? 'platform' : 'cross-platform',
+		},
+		hints: onDevice ? [ 'client-device' ] : [ 'security-key', 'hybrid' ],
+	};
+}
+
+/**
+ * The note above Add a Passkey: what happens after the press.
+ *
+ * @param {boolean} onDevice Whether the press goes to the device's own prompt.
+ * @return {string} The note.
+ */
+export function savePromptWords( onDevice ) {
+	return onDevice
+		? __( 'Next, this device asks for your fingerprint, face or screen lock, and saves the passkey.', 'bettershield' )
+		: __( 'Next, your browser asks where to save the passkey: this device, your phone or a password manager.', 'bettershield' );
+}
+
+/**
+ * The second control's label, shown only beside a device request.
+ *
+ * @return {string} The label.
+ */
+export function elsewhereLabel() {
+	return __( 'Use a Security Key or Phone', 'bettershield' );
+}

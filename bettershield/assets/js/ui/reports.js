@@ -21,6 +21,40 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  */
 const SHOWN = 12;
 
+/**
+ * What each directive covers, in plain words: the raw name ("img-src") means
+ * nothing to most owners (#3217). An unknown one is shown as it came.
+ *
+ * @param {string} directive A content policy directive.
+ * @return {string} What it covers, starting a line.
+ */
+export function directiveLabel( directive ) {
+	const name = String( directive || '' ).toLowerCase();
+	const labels = {
+		'default-src': __( 'Other resources', 'bettershield' ),
+		'script-src': __( 'Scripts', 'bettershield' ),
+		'script-src-elem': __( 'Scripts', 'bettershield' ),
+		'script-src-attr': __( 'Scripts in page markup', 'bettershield' ),
+		'style-src': __( 'Styles', 'bettershield' ),
+		'style-src-elem': __( 'Styles', 'bettershield' ),
+		'style-src-attr': __( 'Styles in page markup', 'bettershield' ),
+		'img-src': __( 'Images', 'bettershield' ),
+		'font-src': __( 'Fonts', 'bettershield' ),
+		'connect-src': __( 'Connections', 'bettershield' ),
+		'media-src': __( 'Audio and video', 'bettershield' ),
+		'object-src': __( 'Embedded objects', 'bettershield' ),
+		'frame-src': __( 'Embedded frames', 'bettershield' ),
+		'child-src': __( 'Embedded frames', 'bettershield' ),
+		'worker-src': __( 'Background scripts', 'bettershield' ),
+		'manifest-src': __( 'App manifests', 'bettershield' ),
+		'form-action': __( 'Form submissions', 'bettershield' ),
+		'base-uri': __( 'Page base address', 'bettershield' ),
+		'frame-ancestors': __( 'Sites framing this one', 'bettershield' ),
+	};
+
+	return labels[ name ] || String( directive || '' );
+}
+
 /** The stored rows that name a kind: one with no directive is not a kind of anything. */
 function kinds( reports ) {
 	return Array.isArray( reports ) ? reports.filter( ( row ) => row && typeof row === 'object' && !! row.directive ) : [];
@@ -75,12 +109,13 @@ export function reportRows( reports ) {
 			return {
 				key: directive + ' ' + blocked,
 				directive,
+				kind: directiveLabel( directive ),
 				blocked,
 				times,
 				label: sprintf(
 					/* translators: 1: the policy directive, 2: where the blocked resource came from. */
 					__( '%1$s from %2$s', 'bettershield' ),
-					directive,
+					directiveLabel( directive ),
 					blocked
 				),
 				allow: allowable
@@ -88,6 +123,8 @@ export function reportRows( reports ) {
 							directive,
 							source: String( row.blocked ),
 							as: String( row.allow.directive ),
+							// The same, said mid-sentence ("for images").
+							asWords: directiveLabel( row.allow.directive ).toLocaleLowerCase(),
 							warning: row.allow.warning ? String( row.allow.warning ) : '',
 					  }
 					: null,

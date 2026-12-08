@@ -498,6 +498,14 @@ function kindPhrases( item ) {
 						item.unreadable
 				  )
 				: '',
+			// Counted in "to review" as well, so the parts add up (#3219).
+			item.packages
+				? sprintf(
+						/* translators: %d: how many plugins or themes don't match their official download. */
+						_n( '%d plugin or theme doesn’t match its official download', '%d plugins or themes don’t match their official download', item.packages, 'bettershield' ),
+						item.packages
+				  )
+				: '',
 		].filter( Boolean )
 	);
 }

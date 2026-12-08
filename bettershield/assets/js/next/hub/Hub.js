@@ -752,7 +752,7 @@ export default function Hub() {
 								) : null }
 							</div>
 							<div className="bs-ds-hub__end">
-								<span className="bs-ds-hub__end-note">{ __( 'Hub access ends until you reconnect.', 'bettershield' ) }</span>
+								<span className="bs-ds-hub__end-note">{ __( 'Disconnecting ends Hub access until you reconnect.', 'bettershield' ) }</span>
 								{ /* Armed: getting back needs a hub sign-in and two
 								     approvals, so the first press says what stops. */ }
 								<Armed

@@ -640,6 +640,39 @@ final class Capture {
 		}
 	}
 
+	/**
+	 * A call the MCP server refused before any ability ran: the switch that
+	 * offers the tool is off, or the connection may not use it. No lifecycle
+	 * filter fires for it, so Agent activity never saw it while its own
+	 * screen says everything asked for is logged there (#3221). The server's
+	 * own row in Site Activity already says it was refused, so no second
+	 * refusal event is raised here.
+	 *
+	 * @param mixed $input What the caller sent, digested and never kept.
+	 */
+	public function record_refused_call( string $name, $input, string $error_code ): void {
+		if ( '' === $name || self::is_suspended() || ! self::is_available() || ! self::is_enabled() ) {
+			return;
+		}
+
+		InvocationWriter::instance()->record(
+			array(
+				'site_id'            => \BetterShield\Database\Schema::site_id( 'agent_invocations' ),
+				'invoked_at'         => self::now(),
+				'correlation_id'     => self::correlation_id(),
+				'ability_name'       => Text::clip( $name, 191 ),
+				'registering_plugin' => self::namespace_of( $name ),
+				'entry_path'         => Writer::entry_path(),
+				'user_id'            => get_current_user_id(),
+				'outcome'            => 'permission_denied',
+				'error_code'         => Text::clip( $error_code, 64 ),
+				'input_digest'       => self::digest( $input ),
+				'duration_ms'        => null,
+				'connection'         => \BetterShield\Mcp\Audit::connection(),
+			)
+		);
+	}
+
 	/* ---- closing ------------------------------------------------------------- */
 
 	/**

@@ -25,6 +25,21 @@
 	list-style: none;
 }
 
+/* A chip longer than a 320px card wraps inside itself rather than
+   running past the edge, as "Editing core server files (wp-config.php,
+   .htaccess)" did. */
+.bs-ds-app .bs-ds-perms__chips li {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.bs-ds-app .bs-ds-perms__chips .bs-ds-badge {
+	max-width: 100%;
+	line-height: 1.3;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .bs-ds-perms__limits {
 	display: flex;
 	flex-direction: column;

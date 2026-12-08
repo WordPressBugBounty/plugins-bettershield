@@ -188,6 +188,8 @@ final class Readiness {
 			'link_mail' => Auditor::recovery_mail_result(),
 			'offline_codes' => $codes,
 			'offline_codes_issued' => OfflineCodes::ever_issued(),
+			// A set from before 1.1.6, which the screens ask to replace (#3124).
+			'offline_codes_older' => OfflineCodes::from_older_version(),
 			'administrators_with_email' => $admins,
 			'admin_scan_limited' => count( $query->get_results() ) === self::MAX_ADMINS,
 			'admin_scan_limit' => self::MAX_ADMINS,

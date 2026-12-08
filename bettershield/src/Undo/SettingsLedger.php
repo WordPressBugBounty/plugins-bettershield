@@ -146,6 +146,11 @@ final class SettingsLedger {
 				'read'  => static fn(): array => \BetterShield\Network\Policies::two_factor() + array( 'set' => \BetterShield\Network\Policies::two_factor_is_set() ),
 				'write' => static fn( array $v ) => \BetterShield\Network\Policies::update_two_factor( $v ),
 			),
+			'network_sign_in_default' => array(
+				'label' => __( 'Sign-in address for the network', 'bettershield' ),
+				'read'  => static fn(): array => array( 'slug' => \BetterShield\Network\SignInDefault::slug() ),
+				'write' => static fn( array $v ) => \BetterShield\Network\SignInDefault::update( $v ),
+			),
 			'network_passkey_policy' => array(
 				'label' => __( 'Passkey-only sign-in for the network', 'bettershield' ),
 				'read'  => static fn(): array => \BetterShield\Network\Policies::passkey() + array( 'set' => \BetterShield\Network\Policies::passkey_is_set() ),

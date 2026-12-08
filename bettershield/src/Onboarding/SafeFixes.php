@@ -179,11 +179,22 @@ final class SafeFixes {
 	 * or a setting already off where this plugin's switch would turn it off.
 	 */
 	public static function enforced_without_us( string $item ): bool {
+		// Another plugin's own switch for it, before what the server is seen doing.
+		if ( ! Manager::instance()->is_active( $item ) && '' !== Coexistence::applied_elsewhere( $item ) ) {
+			return true;
+		}
+
 		// Not one of the safe fixes, and still in force without the switch
 		// when the web server refuses xmlrpc.php: the probe's stored answer,
 		// read without a request.
 		if ( 'xmlrpc' === $item ) {
 			return ! Manager::instance()->is_active( $item ) && \BetterShield\Audit\XmlRpc::blocked();
+		}
+
+		// The host redirects plain HTTP itself, as the redirect's own
+		// self-check last found (#3217).
+		if ( 'https_redirect' === $item ) {
+			return \BetterShield\Hardening\Item\HttpsRedirect::host_redirects();
 		}
 
 		if ( in_array( $item, array( 'uploads_php', 'sensitive_files' ), true ) ) {
@@ -240,7 +251,7 @@ final class SafeFixes {
 			return defined( 'DISALLOW_FILE_EDIT' ) && DISALLOW_FILE_EDIT ? 'host' : '';
 		}
 
-		return in_array( $item, array( 'xmlrpc', 'uploads_php', 'sensitive_files', 'directory_browsing' ), true ) ? 'host' : '';
+		return in_array( $item, array( 'xmlrpc', 'uploads_php', 'sensitive_files', 'directory_browsing', 'https_redirect' ), true ) ? 'host' : '';
 	}
 
 	/**
@@ -507,6 +518,16 @@ final class SafeFixes {
 		}
 
 		return $items;
+	}
+
+	/**
+	 * When the last applied set was recorded, or 0 when there is none: a
+	 * run again tells its own set from an earlier run's by it (#3219).
+	 */
+	public static function set_at(): int {
+		$stored = get_option( self::SET_OPTION, array() );
+
+		return is_array( $stored ) && array() !== self::recorded_set() ? (int) ( $stored['at'] ?? 0 ) : 0;
 	}
 
 	/**

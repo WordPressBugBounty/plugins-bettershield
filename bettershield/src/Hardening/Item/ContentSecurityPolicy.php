@@ -1183,8 +1183,8 @@ final class ContentSecurityPolicy {
 			return 0 === $count
 				? __( 'Enforcing. Nothing has been reported since.', 'bettershield' )
 				: sprintf(
-					/* translators: %d: number of distinct kinds of violation. */
-					_n( 'Enforcing, and %d kind of thing is being blocked.', 'Enforcing, and %d kinds of thing are being blocked.', $count, 'bettershield' ),
+					/* translators: %d: how many distinct items were reported. */
+					_n( 'Enforcing, and %d item is being blocked.', 'Enforcing, and %d items are being blocked.', $count, 'bettershield' ),
 					$count
 				);
 		}
@@ -1198,8 +1198,8 @@ final class ContentSecurityPolicy {
 		}
 
 		return sprintf(
-			/* translators: %d: number of distinct kinds of violation. */
-			_n( '%d kind of thing would have been blocked.', '%d kinds of thing would have been blocked.', $count, 'bettershield' ),
+			/* translators: %d: how many distinct items were reported. */
+			_n( '%d item would have been blocked.', '%d items would have been blocked.', $count, 'bettershield' ),
 			$count
 		);
 	}

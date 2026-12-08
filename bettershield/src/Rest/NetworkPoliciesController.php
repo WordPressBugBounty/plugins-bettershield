@@ -20,7 +20,9 @@ declare( strict_types=1 );
 
 namespace BetterShield\Rest;
 
+use BetterShield\Hardening\Item\LoginUrl;
 use BetterShield\Network\Policies;
+use BetterShield\Network\SignInDefault;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -97,6 +99,19 @@ final class NetworkPoliciesController {
 				'validate_callback' => 'rest_validate_request_arg',
 				'sanitize_callback' => 'rest_sanitize_request_arg',
 			),
+			// The sign-in address sites without their own follow; '' clears it.
+			'sign_in'    => array(
+				'type'              => 'object',
+				'required'          => false,
+				'properties'        => array(
+					'slug' => array(
+						'type'      => 'string',
+						'maxLength' => 200,
+					),
+				),
+				'validate_callback' => 'rest_validate_request_arg',
+				'sanitize_callback' => 'rest_sanitize_request_arg',
+			),
 		);
 	}
 
@@ -105,6 +120,11 @@ final class NetworkPoliciesController {
 			array(
 				'two_factor' => array_merge( Policies::two_factor(), array( 'set' => Policies::two_factor_is_set() ) ),
 				'passkey'    => array_merge( Policies::passkey(), array( 'set' => Policies::passkey_is_set() ) ),
+				// With how many sites follow it, and the rule a field shows.
+				'sign_in'    => SignInDefault::describe() + array(
+					'pattern'      => LoginUrl::SLUG_PATTERN,
+					'pattern_note' => LoginUrl::slug_rule(),
+				),
 				'roles'      => Policies::available_roles(),
 			)
 		);
@@ -124,6 +144,7 @@ final class NetworkPoliciesController {
 		$checks = array(
 			'two_factor' => array( Policies::class, 'validate_two_factor' ),
 			'passkey'    => array( Policies::class, 'validate_passkey' ),
+			'sign_in'    => array( SignInDefault::class, 'validate' ),
 		);
 
 		foreach ( $checks as $section => $validate ) {
@@ -152,6 +173,16 @@ final class NetworkPoliciesController {
 
 		if ( is_array( $request['passkey'] ) ) {
 			$saved = Policies::update_passkey( $request['passkey'] );
+
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+
+			++$wanted;
+		}
+
+		if ( is_array( $request['sign_in'] ) ) {
+			$saved = SignInDefault::update( $request['sign_in'] );
 
 			if ( is_wp_error( $saved ) ) {
 				return $saved;

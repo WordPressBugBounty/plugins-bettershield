@@ -1007,7 +1007,9 @@ export default function Findings() {
 								</p>
 							</WholeRow>
 						) : null }
-						{ advisories.data && advisories.data.feed_bound ? (
+						{ /* Where vulnerabilities are listed: not under Snoozed or
+						     Fixed, nor under a search that matched nothing (#3218). */ }
+						{ advisories.data && advisories.data.feed_bound && ( 'open' === status || 'all' === status ) && ! ( query && ! rows.length ) ? (
 							<WholeRow className="bs-ds-fnote">
 								<VulnerabilityNote feed={ advisories.data } />
 							</WholeRow>

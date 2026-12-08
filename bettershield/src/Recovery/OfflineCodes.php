@@ -69,11 +69,25 @@ final class OfflineCodes {
 	private const SPEND_CLAIM   = 'offline_code_spend';
 	private const SPEND_SECONDS = 15;
 
+	/**
+	 * The bcrypt cost each code is hashed at.
+	 *
+	 * Each code is 64 random bits, so a slow hash adds nothing against
+	 * guessing, which the cap below bounds anyway. What it did add was time:
+	 * a wrong code was checked against all eight at the default cost and took
+	 * one to three seconds to refuse (#3124). Sets hashed at the default
+	 * before this still check as they are.
+	 */
+	private const COST = 4;
+
 	/** Whether the last refusal was the guessing cap rather than the code. */
 	private static bool $paused = false;
 
 	/** This request's code was good, but another request spent it first. */
 	private static bool $taken = false;
+
+	/** This browser already holds the pause now running, so no code was spent. */
+	private static bool $already = false;
 
 	/**
 	 * Issue a fresh set, replacing whatever was there.
@@ -97,6 +111,9 @@ final class OfflineCodes {
 		$codes  = array();
 		$hashes = array();
 
+		// Said on the row, so it reads as the old codes going too (#3124).
+		$replaced = self::remaining();
+
 		for ( $i = 0; $i < self::COUNT; $i++ ) {
 			/*
 			 * Sixteen hex characters — 64 bits, which is far more than a
@@ -114,7 +131,7 @@ final class OfflineCodes {
 			}
 
 			$codes[]                    = implode( '-', str_split( $raw, 4 ) );
-			$hashes[ self::tag( $raw ) ] = password_hash( $raw, PASSWORD_DEFAULT );
+			$hashes[ self::tag( $raw ) ] = password_hash( $raw, PASSWORD_BCRYPT, array( 'cost' => self::COST ) );
 		}
 
 		if ( ! update_option( self::OPTION, $hashes, false ) && get_option( self::OPTION ) !== $hashes ) {
@@ -127,10 +144,13 @@ final class OfflineCodes {
 			array(
 				'object_type' => 'recovery',
 				'object_id'   => 'offline_codes',
-				'context'     => array(
-					'count' => self::COUNT,
-					// So a reader can tell this row from the emailed link's.
-					'kind'  => 'offline_codes',
+				'context'     => array_merge(
+					array(
+						'count' => self::COUNT,
+						// So a reader can tell this row from the emailed link's.
+						'kind'  => 'offline_codes',
+					),
+					$replaced > 0 ? array( 'replaced' => $replaced ) : array()
 				),
 			)
 		);
@@ -154,6 +174,29 @@ final class OfflineCodes {
 		return is_array( get_option( self::OPTION, null ) );
 	}
 
+	/**
+	 * Whether the unused set was issued before 1.1.6, as a plain list with
+	 * no fingerprints. While strangers fill the shared guessing cap only a
+	 * fingerprinted code is still checked, so the screens ask for a new set
+	 * (#3124). Fingerprints come from the codes themselves, so an old set
+	 * can't be given them afterward.
+	 */
+	public static function from_older_version(): bool {
+		$hashes = get_option( self::OPTION, array() );
+
+		if ( ! is_array( $hashes ) || array() === $hashes ) {
+			return false;
+		}
+
+		foreach ( array_keys( $hashes ) as $key ) {
+			if ( is_int( $key ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/** Whether this site has any at all. */
 	public static function exist(): bool {
 		return self::remaining() > 0;
@@ -171,6 +214,20 @@ final class OfflineCodes {
 	 */
 	public static function shaped_like_code( string $submitted ): bool {
 		return 1 === preg_match( '/^[a-f0-9]{16}$/', self::normalize( $submitted ) );
+	}
+
+	/**
+	 * Whether a value was meant as a printed code rather than a link, even
+	 * mistyped: a character short or long, or a letter O for a zero. A link
+	 * is sixty-four hex characters, so anything well short of that was a
+	 * code, and the page should say "code" of it (#3124).
+	 */
+	public static function meant_as_code( string $submitted ): bool {
+		if ( 1 === preg_match( '/^[a-f0-9]{64}$/', strtolower( trim( $submitted ) ) ) ) {
+			return false;
+		}
+
+		return strlen( self::normalize( $submitted ) ) <= 24;
 	}
 
 	/**
@@ -233,6 +290,14 @@ final class OfflineCodes {
 	 */
 	public static function taken(): bool {
 		return self::$taken;
+	}
+
+	/**
+	 * Whether this request came from the browser already spared for the
+	 * pause now running, so its code was left unspent (#3124).
+	 */
+	public static function already(): bool {
+		return self::$already;
 	}
 
 	/**
@@ -320,9 +385,10 @@ final class OfflineCodes {
 	 * (see paused()), which tells nothing about the code either.
 	 */
 	public static function attempt( string $submitted ): bool {
-		$submitted    = self::normalize( $submitted );
-		self::$paused = false;
-		self::$taken  = false;
+		$submitted     = self::normalize( $submitted );
+		self::$paused  = false;
+		self::$taken   = false;
+		self::$already = false;
 
 		// Every code this plugin issues is sixteen hex characters, so anything
 		// else was never one and is refused before it can reach the log.
@@ -360,7 +426,7 @@ final class OfflineCodes {
 		$count = Claim::bump_or_fail( $bucket['key'], self::GUESS_WINDOW );
 
 		if ( null === $count ) {
-			RecoveryLink::record_failure();
+			RecoveryLink::record_failure( array( 'kind' => 'code' ) );
 
 			return false;
 		}
@@ -377,7 +443,7 @@ final class OfflineCodes {
 		 */
 		if ( $over && ( ! $bucket['shared'] || ! array_key_exists( $tag, (array) get_option( self::OPTION, array() ) ) ) ) {
 			self::$paused = true;
-			RecoveryLink::record_failure();
+			RecoveryLink::record_failure( array( 'kind' => 'code', 'paused' => true ) );
 
 			return false;
 		}
@@ -417,7 +483,7 @@ final class OfflineCodes {
 				return false;
 			}
 
-			RecoveryLink::record_failure();
+			RecoveryLink::record_failure( array( 'kind' => 'code' ) );
 
 			return false;
 		}
@@ -434,7 +500,7 @@ final class OfflineCodes {
 
 		if ( ! is_array( $hashes ) || array() === $hashes ) {
 			Claim::release( self::SPEND_CLAIM );
-			RecoveryLink::record_failure();
+			RecoveryLink::record_failure( array( 'kind' => 'code' ) );
 
 			return false;
 		}
@@ -448,6 +514,21 @@ final class OfflineCodes {
 
 			if ( ! is_string( $hash ) || ! password_verify( $submitted, $hash ) ) {
 				continue;
+			}
+
+			/*
+			 * The browser that already holds this pause needs nothing more from
+			 * a good code: spending it would only use up the card and move the
+			 * end (#3124). Another browser still spends one and is marked,
+			 * which is how a second device gets in. A browser that has used up
+			 * its allowance of wrong tries is no longer spared, so its code is
+			 * spent and marks it afresh, as before.
+			 */
+			if ( SafeMode::is_site_active() && SafeMode::holds_mark( false ) && SafeMode::stands_aside_here() ) {
+				Claim::release( self::SPEND_CLAIM );
+				self::$already = true;
+
+				return false;
 			}
 
 			$remaining = $hashes;
@@ -484,7 +565,7 @@ final class OfflineCodes {
 
 		Claim::release( self::SPEND_CLAIM );
 		self::$paused = $over;
-		RecoveryLink::record_failure();
+		RecoveryLink::record_failure( $over ? array( 'kind' => 'code', 'paused' => true ) : array( 'kind' => 'code' ) );
 
 		return false;
 	}

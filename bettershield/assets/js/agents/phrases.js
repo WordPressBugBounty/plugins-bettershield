@@ -272,6 +272,12 @@ export function refusalPhrase( code ) {
 		bettershield_open_proposals: __( 'Too many suggested fixes are already waiting', 'bettershield' ),
 		bettershield_write_denied: __( 'Changes by assistants are switched off', 'bettershield' ),
 		bettershield_read_abilities_off: __( 'Agent read access is switched off', 'bettershield' ),
+		// Refused by the connection before any action ran (#3221).
+		bettershield_mcp_reads_off: __( 'Agent access is switched off', 'bettershield' ),
+		bettershield_mcp_writes_off: __( 'Changes by assistants are switched off', 'bettershield' ),
+		bettershield_mcp_out_of_scope: __( 'This connection may only read the site', 'bettershield' ),
+		bettershield_mcp_account_cannot_write: __( 'This account may not make changes through an agent', 'bettershield' ),
+		bettershield_tool_not_allowed: __( 'This app is not allowed to use this tool', 'bettershield' ),
 		bettershield_network_only: __( 'Only the network can change this', 'bettershield' ),
 		bettershield_unknown_item: __( 'No protection by that name', 'bettershield' ),
 		bettershield_item_missing: __( 'Name the protection to apply', 'bettershield' ),

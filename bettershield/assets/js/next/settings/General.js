@@ -1532,7 +1532,7 @@ function nothingRead( plan ) {
  * shown first and undoable one at a time. What could not be carried is said
  * under the preview, with the reason for each. Absent when none are found.
  */
-function OtherPlugins( { onPreview, disabled } ) {
+function OtherPlugins( { onPreview, disabled, openKey = '', preview = null } ) {
 	const [ sources, setSources ] = useState( [] );
 
 	useEffect( () => {
@@ -1584,6 +1584,9 @@ function OtherPlugins( { onPreview, disabled } ) {
 						>
 							{ source.mapped ? __( 'Preview Import', 'bettershield' ) : __( 'No Settings to Import', 'bettershield' ) }
 						</Button>
+						{ /* Under the row it was opened from: drawn after the
+						     whole list, it read as the last plugin's (#3116). */ }
+						{ preview && openKey === source.key ? <div className="bs-ds-sources__preview">{ preview }</div> : null }
 					</li>
 				) ) }
 			</ul>
@@ -1717,6 +1720,72 @@ export function SettingsTransfer() {
 			} );
 	};
 
+	const planView = plan ? (
+		<div className="bs-ds-import__plan">
+			{ source ? (
+				<p className="bs-ds-import__from">
+					{ sprintf(
+						/* translators: %s: a plugin's name. */
+						__( 'What would come over from %s', 'bettershield' ),
+						source.name
+					) }
+				</p>
+			) : null }
+			<ImportPlan plan={ plan } />
+			<NotCarried source={ source } />
+			{ plan.applied ? (
+				<Alert
+					layout="default"
+					tone="success"
+					live
+					alertRef={ receipt }
+					desc={ sprintf(
+						/* translators: 1: fixes applied, 2: fixes undone, 3: settings changed, 4: failures. Each is a bare count, so no plural is needed. */
+						__( 'Import finished. Fixes turned on: %1$d. Fixes turned off: %2$d. Settings changed: %3$d. Failed: %4$d.', 'bettershield' ),
+						plan.counts.applied,
+						plan.counts.reverted,
+						plan.counts.settings,
+						plan.counts.failed
+					) }
+				/>
+			) : (
+				<div className="bs-ds-gen__actions">
+					<Button
+						type="primary"
+						size="sm"
+						isBusy={ applying }
+						disabled={ applying || plan.changes === 0 }
+						onClick={ () =>
+							// The result is the only receipt of what was
+							// changed, so it is passed in and still shown
+							// after a password confirmation.
+							importSettings( document_, true, afterApply( ( result ) => setPlan( result ) ) )
+						}
+					>
+						{ plan.changes === 0 && nothingRead( plan ) && source
+							? // Another plugin's settings were read; they could not be used (#3119).
+							  __( 'Nothing Here Can Be Brought Over', 'bettershield' )
+							: plan.changes === 0 && nothingRead( plan )
+							? __( 'Nothing in This File Could Be Read', 'bettershield' )
+							: plan.changes === 0
+							? __( 'Nothing to Change', 'bettershield' )
+							: sprintf(
+									/* translators: %d: number of changes. */
+									_n( 'Make This Change', 'Make These %d Changes', plan.changes, 'bettershield' ),
+									plan.changes
+							  ) }
+					</Button>
+					<Button type="ghost" size="sm" disabled={ applying } onClick={ cancelPlan }>
+						{ __( 'Cancel', 'bettershield' ) }
+					</Button>
+					<span className="bs-ds-gen__note">
+						{ __( 'Nothing has changed yet. Each change can be undone later.', 'bettershield' ) }
+					</span>
+				</div>
+			) }
+		</div>
+	) : null;
+
 	return (
 		<SettingRow
 			title={ __( 'Move settings between sites', 'bettershield' ) }
@@ -1769,7 +1838,7 @@ export function SettingsTransfer() {
 			] }
 			output={
 				<>
-					<OtherPlugins onPreview={ previewSource } disabled={ planning || applying } />
+					<OtherPlugins onPreview={ previewSource } disabled={ planning || applying } openKey={ source ? source.key : '' } preview={ source ? planView : null } />
 
 					{ fileError && fileErrorSaid ? (
 						<div role="alert">
@@ -1778,62 +1847,7 @@ export function SettingsTransfer() {
 					) : null }
 					{ fileError && ! fileErrorSaid ? <Alert layout="default" tone="error" desc={ fileError } /> : null }
 
-					{ plan ? (
-						<div className="bs-ds-import__plan">
-							<ImportPlan plan={ plan } />
-							<NotCarried source={ source } />
-							{ plan.applied ? (
-								<Alert
-									layout="default"
-									tone="success"
-									live
-									alertRef={ receipt }
-									desc={ sprintf(
-										/* translators: 1: fixes applied, 2: fixes undone, 3: settings changed, 4: failures. Each is a bare count, so no plural is needed. */
-										__( 'Import finished. Fixes turned on: %1$d. Fixes turned off: %2$d. Settings changed: %3$d. Failed: %4$d.', 'bettershield' ),
-										plan.counts.applied,
-										plan.counts.reverted,
-										plan.counts.settings,
-										plan.counts.failed
-									) }
-								/>
-							) : (
-								<div className="bs-ds-gen__actions">
-									<Button
-										type="primary"
-										size="sm"
-										isBusy={ applying }
-										disabled={ applying || plan.changes === 0 }
-										onClick={ () =>
-											// The result is the only receipt of what was
-											// changed, so it is passed in and still shown
-											// after a password confirmation.
-											importSettings( document_, true, afterApply( ( result ) => setPlan( result ) ) )
-										}
-									>
-										{ plan.changes === 0 && nothingRead( plan ) && source
-											? // Another plugin's settings were read; they could not be used (#3119).
-											  __( 'Nothing Here Can Be Brought Over', 'bettershield' )
-											: plan.changes === 0 && nothingRead( plan )
-											? __( 'Nothing in This File Could Be Read', 'bettershield' )
-											: plan.changes === 0
-											? __( 'Nothing to Change', 'bettershield' )
-											: sprintf(
-													/* translators: %d: number of changes. */
-													_n( 'Make This Change', 'Make These %d Changes', plan.changes, 'bettershield' ),
-													plan.changes
-											  ) }
-									</Button>
-									<Button type="ghost" size="sm" disabled={ applying } onClick={ cancelPlan }>
-										{ __( 'Cancel', 'bettershield' ) }
-									</Button>
-									<span className="bs-ds-gen__note">
-										{ __( 'Nothing has changed yet. Each change can be undone later.', 'bettershield' ) }
-									</span>
-								</div>
-							) }
-						</div>
-					) : null }
+					{ source ? null : planView }
 				</>
 			}
 		/>
@@ -2026,6 +2040,9 @@ export function SettingsUndo() {
 	const heading = useRef( null );
 	const afterMutation = useMutationFocus( heading );
 	const [ message, setMessage ] = useState( '' );
+	// A refused undo, said on the row that was pressed rather than in the
+	// banner at the top of the screen (#3217).
+	const [ refused, setRefused ] = useState( null );
 	const [ showOlder, setShowOlder ] = useState( false );
 	const { resource, reload } = useResource( 'settingsUndo' );
 	const { undoSettingsChange, loadOlderSettingsChanges, busy } = useStore();
@@ -2058,6 +2075,9 @@ export function SettingsUndo() {
 							</>
 						}
 					/>
+					{ refused && refused.token === change.token ? (
+						<Alert layout="compact" tone="warning" live="alert" desc={ refused.text } />
+					) : null }
 				</Cell>
 				<Cell align="end">
 					<Button
@@ -2075,9 +2095,22 @@ export function SettingsUndo() {
 						) }
 						onClick={ () => {
 							setMessage( '' );
+							setRefused( null );
 							undoSettingsChange(
 								change.token,
-								afterMutation( () => setMessage( putBackMessage( change ) ) )
+								afterMutation( () => setMessage( putBackMessage( change ) ) ),
+								( error ) => {
+									if ( error && 'bettershield_busy' === error.code ) {
+										return false;
+									}
+
+									setRefused( {
+										token: change.token,
+										text: ( error && error.message ) || __( 'That did not complete. Nothing was changed; try again.', 'bettershield' ),
+									} );
+
+									return true;
+								}
 							);
 						} }
 					>

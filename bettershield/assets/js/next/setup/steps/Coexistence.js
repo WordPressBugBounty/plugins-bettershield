@@ -683,12 +683,21 @@ export default function Coexistence() {
 	const choiceRows = rows.filter( ( row ) => 'choice' === row.kind && words( row ) );
 	const tipFor = {};
 
+	// The card a plugin's sign-in rules that stay behind are named on: its
+	// sign-in limits card where it has one, so they are said once.
+	const loosensOn = {};
+
 	imports.forEach( ( source ) => {
 		const named = choiceRows.filter( ( one ) => ( one.plugins || [] ).includes( source.name ) );
+		const cards = named.length ? named : choiceRows.slice( 0, 1 );
 
-		( named.length ? named : choiceRows.slice( 0, 1 ) ).forEach( ( row ) => {
+		cards.forEach( ( row ) => {
 			tipFor[ row.job ] = [ ...( tipFor[ row.job ] || [] ), source ];
 		} );
+
+		if ( cards.length ) {
+			loosensOn[ source.key ] = ( cards.find( ( row ) => 'login_limits' === row.job ) || cards[ 0 ] ).job;
+		}
 	} );
 
 	// What BetterShield does on a card with nothing to bring over.
@@ -871,7 +880,33 @@ export default function Coexistence() {
 		);
 	};
 
-	const useTip = ( row ) => {
+	/*
+	 * What stays with the other plugin and leaves signing in less guarded
+	 * once it is off, such as letting only listed addresses sign in. The
+	 * rest of what stays behind is listed by Settings › Import (#3119).
+	 */
+	const loosensLine = ( source, row ) => {
+		const loosens = source.loosens || [];
+
+		if ( ! loosens.length || loosensOn[ source.key ] !== row.job ) {
+			return null;
+		}
+
+		// On its own line, as the limits are: inline it ran on from the list (#3119).
+		return (
+			<strong className="bs-ds-setup-coex__limits">
+				{ sprintf(
+					/* translators: 1: a plugin's name, 2: the settings that stay with it. */
+					__( 'Stays with %1$s, so signing in is less guarded once it’s off: %2$s.', 'bettershield' ),
+					source.name,
+					listOf( loosens )
+				) }
+			</strong>
+		);
+	};
+
+	// `using`: the tip on Use BetterShield, where the other plugin's part is left behind.
+	const useTip = ( row, using = false ) => {
 		const sources = tipFor[ row.job ] || [];
 
 		if ( ! sources.length ) {
@@ -897,8 +932,14 @@ export default function Coexistence() {
 									source.name
 								) }
 							</strong>{ ' ' }
-							{ listOf( source.carried ) }
-							{ limitsLine( source ) }
+							{ /* A sentence of its own, so the lines under it don't run on from it when read out (#3119). */ }
+							{ sprintf(
+								/* translators: %s: the settings that come over, as a list. */
+								__( '%s.', 'bettershield' ),
+								listOf( source.carried )
+							) }
+							{ limitsLine( source ) ? <> { limitsLine( source ) }</> : null }
+							{ using && loosensLine( source, row ) ? <> { loosensLine( source, row ) }</> : null }
 						</span>
 					) ) }
 					{ /* A plugin on this card whose settings can't be read: said for each, not only when none can be (#3116). */ }
@@ -1001,7 +1042,7 @@ export default function Coexistence() {
 									value={ chosen }
 									options={ text.options.map( ( option ) => {
 										if ( 'bettershield' === option.value ) {
-											return { ...option, tip: useTip( row ) };
+											return { ...option, tip: useTip( row, true ) };
 										}
 
 										/*

@@ -166,6 +166,9 @@ final class Protection {
 	 */
 	private bool $refused = false;
 
+	/** Whether a sign-in form on this page already offers the unlock link. */
+	private bool $unlock_offered = false;
+
 	/**
 	 * Whether this try's account was already asked about its network pace,
 	 * before its password was checked, so the late pass doesn't ask again.
@@ -1217,6 +1220,12 @@ final class Protection {
 		add_action( 'init', array( $this, 'maybe_handle_unlock' ), 2 );
 		add_action( 'init', array( $this, 'maybe_handle_unlock_request' ), 2 );
 		add_filter( 'login_message', array( $this, 'offer_unlock_link' ) );
+
+		// A sign-in form on a page of the site never applies `login_message`,
+		// so the link is drawn in that form instead (#3215).
+		foreach ( \BetterShield\Support\LoginForms::sign_in_hooks() as $hook ) {
+			add_action( $hook, array( $this, 'offer_unlock_link_in_form' ) );
+		}
 	}
 
 	/**
@@ -1437,6 +1446,25 @@ final class Protection {
 	}
 
 	/**
+	 * Whether this sign-in came from the cart or the checkout, which show no
+	 * unlock link of their own. The store handles its checkout sign-in box
+	 * before the page is known, so that box is recognized by the address it
+	 * returns to, which the store sets to the checkout.
+	 */
+	private static function signing_in_at_store(): bool {
+		if ( \BetterShield\Support\Checkout::is_store_path( false ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared with the store's own address to choose a sentence; never stored or echoed.
+		$back = isset( $_POST['redirect'] ) && is_string( $_POST['redirect'] ) ? esc_url_raw( wp_unslash( $_POST['redirect'] ) ) : '';
+
+		return '' !== $back
+			&& function_exists( 'wc_get_checkout_url' )
+			&& untrailingslashit( $back ) === untrailingslashit( (string) wc_get_checkout_url() );
+	}
+
+	/**
 	 * What a paused connection is told. On the sign-in page the unlock link
 	 * is in the notice above the form, so it points there instead of sending
 	 * the person to the page they are on (#2920).
@@ -1445,6 +1473,23 @@ final class Protection {
 	 */
 	private static function locked_message( int $minutes ): string {
 		$here = 'wp-login.php' === ( $GLOBALS['pagenow'] ?? '' );
+
+		// The cart and the checkout get no unlock link of their own, so a
+		// sign-in there is pointed at the sign-in page, which has one.
+		if ( ! $here && self::signing_in_at_store() ) {
+			return $minutes > 0
+				? sprintf(
+					/* translators: %d: minutes until sign-in from this connection is allowed again. */
+					_n(
+						'Too many failed sign-ins from this connection. Wait about %d minute, or ask for an unlock link on the sign-in page.',
+						'Too many failed sign-ins from this connection. Wait about %d minutes, or ask for an unlock link on the sign-in page.',
+						$minutes,
+						'bettershield'
+					),
+					$minutes
+				)
+				: __( 'Too many failed sign-ins from this connection. Wait a little, or ask for an unlock link on the sign-in page.', 'bettershield' );
+		}
 
 		if ( $minutes > 0 ) {
 			return $here
@@ -1461,8 +1506,8 @@ final class Protection {
 				: sprintf(
 					/* translators: %d: minutes until sign-in from this connection is allowed again. */
 					_n(
-						'Too many failed sign-ins from this connection. Wait about %d minute, or ask for an unlock link on the sign-in page.',
-						'Too many failed sign-ins from this connection. Wait about %d minutes, or ask for an unlock link on the sign-in page.',
+						'Too many failed sign-ins from this connection. Wait about %d minute, or use the unlock link on the sign-in form.',
+						'Too many failed sign-ins from this connection. Wait about %d minutes, or use the unlock link on the sign-in form.',
 						$minutes,
 						'bettershield'
 					),
@@ -1472,7 +1517,7 @@ final class Protection {
 
 		return $here
 			? __( 'Too many failed sign-ins from this connection. Wait a little, or use the unlock link above.', 'bettershield' )
-			: __( 'Too many failed sign-ins from this connection. Wait a little, or ask for an unlock link on the sign-in page.', 'bettershield' );
+			: __( 'Too many failed sign-ins from this connection. Wait a little, or use the unlock link on the sign-in form.', 'bettershield' );
 	}
 
 	/**
@@ -2333,6 +2378,40 @@ final class Protection {
 	}
 
 	/**
+	 * The same way to ask, inside a sign-in form that isn't wp-login.php's,
+	 * once per page. wp-login.php has it above its form already (#2920).
+	 */
+	public function offer_unlock_link_in_form(): void {
+		// Nothing is added to the cart or the checkout, whose sign-in box
+		// fires the store's form hook too: not even the lockout lookup.
+		if ( $this->unlock_offered || \BetterShield\Support\LoginForms::is_core_sign_in_request() || \BetterShield\Support\Checkout::is_store_path() ) {
+			return;
+		}
+
+		$link = (string) $this->offer_unlock_link( '' );
+
+		if ( '' === $link ) {
+			return;
+		}
+
+		$this->unlock_offered = true;
+
+		// The line is this visitor's alone. A page cache that kept the page
+		// would show every visitor a lockout they are not under.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the name caching plugins read.
+		}
+
+		if ( ! headers_sent() ) {
+			nocache_headers();
+		}
+
+		do_action( 'litespeed_control_set_nocache', 'bettershield unlock link' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own action.
+
+		echo wp_kses( $link, array( 'p' => array( 'class' => true ), 'a' => array( 'href' => true ) ) );
+	}
+
+	/**
 	 * The page that asks for an unlock link, and the request it sends.
 	 *
 	 * Reached from the home address, as the link itself is, so it works on a
@@ -2864,7 +2943,7 @@ final class Protection {
 			$rows = in_array( Surfaces::SIGNIN, $wanted, true )
 				? $wpdb->get_results(
 					$wpdb->prepare(
-						'SELECT id, ip_prefix, started_at, expires_at, released_at, release_reason, attempts, last_username FROM %i
+						'SELECT id, ip_prefix, ip_hmac, started_at, expires_at, released_at, release_reason, attempts, last_username FROM %i
 						 WHERE site_id = 0 ORDER BY ( released_at IS NULL AND expires_at > %s ) DESC, started_at DESC, id DESC LIMIT %d',
 						$table,
 						$now,
@@ -2878,7 +2957,7 @@ final class Protection {
 
 			$rows = $wpdb->get_results(
 				$wpdb->prepare(
-					'SELECT id, surface, ip_prefix, started_at, expires_at, released_at, release_reason, attempts, last_username FROM %i
+					'SELECT id, surface, ip_prefix, ip_hmac, started_at, expires_at, released_at, release_reason, attempts, last_username FROM %i
 					 WHERE site_id = 0 AND surface IN (' . $placeholders . ') ORDER BY ( released_at IS NULL AND expires_at > %s ) DESC, started_at DESC, id DESC LIMIT %d',
 					array_merge( array( $table ), $wanted, array( $now, $limit ) )
 				)
@@ -2887,6 +2966,15 @@ final class Protection {
 		}
 
 		$out = array();
+
+		/*
+		 * The key the gate would look the person reading the list up by, so
+		 * a lockout that refuses their own sign-in is marked as theirs
+		 * (#3220). Compared here, never sent.
+		 */
+		$settings = $this->settings();
+		$resolved = ClientIp::resolve( $settings['trusted_proxies'], $settings['cloudflare'] );
+		$mine     = '' === (string) $resolved['ip'] ? '' : ClientIp::lockout_hmac( $resolved );
 
 		foreach ( $rows as $row ) {
 			$surface = isset( $row->surface ) ? (string) $row->surface : Surfaces::SIGNIN;
@@ -2913,6 +3001,7 @@ final class Protection {
 				// coming back makes longer than configured.
 				'minutes'       => (int) round( ( (int) strtotime( (string) $row->expires_at . ' UTC' ) - (int) strtotime( (string) $row->started_at . ' UTC' ) ) / MINUTE_IN_SECONDS ),
 				'repeat'        => 0,
+				'yours'         => '' !== $mine && hash_equals( $mine, (string) $row->ip_hmac ),
 			);
 		}
 

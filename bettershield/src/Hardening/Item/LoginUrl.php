@@ -274,6 +274,73 @@ final class LoginUrl {
 	}
 
 	/**
+	 * This item's address, where it is on and WPS Hide Login, the only other
+	 * plugin moving the page, has been given another one in its own
+	 * settings since. This address goes on answering and that one does not,
+	 * so the screens say which works (#3120). Null otherwise.
+	 */
+	public static function answers_over_wps_hide_login(): ?string {
+		$manager = Manager::instance();
+
+		if ( ! $manager->is_active( 'login_url' ) ) {
+			return null;
+		}
+
+		$slug  = $manager->item_state( 'login_url' )['options']['slug'] ?? '';
+		$their = \BetterShield\Onboarding\Coexistence::wps_hide_login_address();
+
+		if ( ! is_string( $slug ) || '' === $slug || null === $their || 1 !== count( \BetterShield\Onboarding\Coexistence::doing( 'login_url' ) ) || self::served_by_another_plugin( $slug ) ) {
+			return null;
+		}
+
+		return self::url_for( $slug );
+	}
+
+	/**
+	 * Under WPS Hide Login's field in Settings › General: what is saved
+	 * there has no effect while this item answers, and the address that
+	 * works, so nobody bookmarks the one it prints.
+	 */
+	public static function note_on_wps_hide_login_field(): void {
+		$ours = self::answers_over_wps_hide_login();
+
+		if ( null === $ours ) {
+			return;
+		}
+
+		global $wp_settings_sections;
+
+		$render = static function () use ( $ours ): void {
+			echo '<p class="description">' . esc_html(
+				sprintf(
+					/* translators: 1: this plugin's name, 2: the sign-in address that works. */
+					__( '%1$s handles your sign-in address, so changes here have no effect. Sign in at %2$s', 'bettershield' ),
+					\BetterShield\Support\Branding::name(),
+					$ours
+				)
+			) . '</p>';
+		};
+
+		if ( isset( $wp_settings_sections['general']['wps-hide-login-section'] ) ) {
+			add_settings_field( 'bettershield_wps_hide_login_note', '', $render, 'general', 'wps-hide-login-section' );
+
+			return;
+		}
+
+		// Its section under another name: said at the top of the screen instead.
+		add_action(
+			'admin_notices',
+			static function () use ( $render ): void {
+				if ( 'options-general' === ( get_current_screen()->id ?? '' ) ) {
+					echo '<div class="notice notice-info">';
+					$render();
+					echo '</div>';
+				}
+			}
+		);
+	}
+
+	/**
 	 * @param array<string, mixed> $options
 	 * @return array<string, mixed>|\WP_Error
 	 */
@@ -661,6 +728,9 @@ final class LoginUrl {
 		add_action( 'wp_loaded', array( self::class, 'maybe_serve_login' ) );
 		add_action( 'init', array( self::class, 'maybe_refuse_direct_login' ), 1 );
 
+		// After WPS Hide Login adds its field to Settings › General (#3120).
+		add_action( 'load-options-general.php', array( self::class, 'note_on_wps_hide_login_field' ) );
+
 		/*
 		 * Core answers a 404 on /login, /login.php, /admin and /dashboard by
 		 * redirecting to wp_login_url() or admin_url(), and with the address
@@ -784,7 +854,8 @@ final class LoginUrl {
 		 * other plugin's to handle: both answer there. Moving it to another
 		 * address while that plugin is on is refused by validate().
 		 */
-		if ( null === $competing || ( null !== self::$restoring && self::served_by_another_plugin( self::$restoring ) ) || self::shares_its_address() ) {
+		// On and answering where WPS Hide Login's newer address does not, it is this item's (#3120).
+		if ( null === $competing || ( null !== self::$restoring && self::served_by_another_plugin( self::$restoring ) ) || self::shares_its_address() || null !== self::answers_over_wps_hide_login() ) {
 			return array(
 				'available' => true,
 				'note'      => null,
@@ -907,7 +978,16 @@ final class LoginUrl {
 		// Off here, availability() already says this. On, it's a clash to sort out,
 		// unless both answer at the one address, as taking that address over leaves them.
 		$competing = self::competing_plugin();
-		if ( null !== $competing && \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) ) {
+		$over = self::answers_over_wps_hide_login();
+		if ( null !== $over ) {
+			$notes[] = sprintf(
+				/* translators: 1: this plugin's name, 2: the sign-in address that works, 3: the other plugin's name. */
+				__( '%1$s answers at %2$s. An address saved in %3$s’s settings has no effect while this is on.', 'bettershield' ),
+				\BetterShield\Support\Branding::name(),
+				$over,
+				(string) $competing
+			);
+		} elseif ( null !== $competing && \BetterShield\Hardening\Manager::instance()->is_active( 'login_url' ) ) {
 			$notes[] = self::shares_its_address()
 				? sprintf(
 					/* translators: %s: plugin name. */

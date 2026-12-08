@@ -413,8 +413,8 @@ export function Row( { finding, areaLabel, selectable, selected, onSelect, open,
 
 	if ( paused && safeMode && safeMode.active ) {
 		pausedNote = safeMode.by_network
-			? __( 'This is on, but network-wide safe mode is pausing every protection. The network administrator can end it.', 'bettershield' )
-			: __( 'This is on, but safe mode is pausing every protection.', 'bettershield' );
+			? __( 'This is on, but network-wide safe mode is pausing this protection. The network administrator can end it.', 'bettershield' )
+			: __( 'This is on, but safe mode is pausing this protection.', 'bettershield' );
 
 		if ( ! safeMode.by_network && sectionUrl( 'bettershield' ) ) {
 			action = (

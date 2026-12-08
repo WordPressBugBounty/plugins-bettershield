@@ -117,27 +117,18 @@
 
 /*
  * Answers on one line (the inline layout): the design's coexistence card,
- * "Use BetterShield" and "Keep theirs" side by side at any width, and the
- * chosen answer's note under them, fading in as the choice changes.
+ * "Use BetterShield" and "Keep theirs" side by side where they fit, and the
+ * chosen answer's note under its own words, fading in as the choice changes.
  */
 .bs-ds-choice.is-inline .bs-ds-choice__options {
 	flex-direction: row;
-	align-items: center;
+	align-items: flex-start;
 	gap: var(--bs-ds-space-xs) var(--bs-ds-space-lg);
 }
 
-.bs-ds-app .bs-ds-choice__chosen {
-	margin: var(--bs-ds-space-xs) 0 0;
-	font-size: var(--bs-ds-size-xsmall);
-	line-height: 1.4;
-	letter-spacing: -0.02em;
-	color: var(--bs-ds-color-text-secondary);
+/* The chosen answer's note, under its own words, past its 16 radio. */
+.bs-ds-choice__note.is-chosen {
 	animation: bs-ds-choice-note 0.2s ease both;
-}
-
-/* Under the first answer's words: past its 16 radio and the 8 beside it. */
-.bs-ds-app .bs-ds-choice__chosen.is-first {
-	padding-inline-start: calc(16px + var(--bs-ds-space-xs));
 }
 
 @keyframes bs-ds-choice-note {
@@ -159,7 +150,7 @@
 		transition: none;
 	}
 
-	.bs-ds-app .bs-ds-choice__chosen {
+	.bs-ds-choice__note.is-chosen {
 		animation: none;
 	}
 }

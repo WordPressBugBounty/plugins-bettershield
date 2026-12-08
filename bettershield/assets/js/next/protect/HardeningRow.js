@@ -18,7 +18,7 @@ import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useStore } from '../../store';
 import { onEscape } from '../../ui/keys';
 import { sameFieldValues } from '../../ui/preview';
-import { reportRows, reportsBeyond } from '../../ui/reports';
+import { directiveLabel, reportRows, reportsBeyond } from '../../ui/reports';
 import { patternProblem } from '../../ui/validate';
 import { whenPhrase } from '../../ui/when';
 import Alert from '../ui/Alert';
@@ -117,7 +117,7 @@ function Fields( { fields, values, onChange } ) {
 
 				if ( folded( field ) ) {
 					return (
-						<div key={ field.key } className="bs-ds-hrow__field" data-field={ field.key }>
+						<div key={ field.key } className="bs-ds-hrow__field bs-ds-hrow__field--folded" data-field={ field.key }>
 							<Button type="link" size="sm" trailing="chevron-down" trailingTone="3" aria-expanded={ false } onClick={ () => unfold( field ) }>
 								{ field.label }
 							</Button>
@@ -219,6 +219,26 @@ function Fields( { fields, values, onChange } ) {
 }
 
 /**
+ * Who already does an item this site has not applied, said as theirs: what
+ * this plugin's own version would do is not what the site has now (#3217).
+ *
+ * @param {Object} item The hardening item.
+ * @return {string} The sentence.
+ */
+function elsewhereNote( item ) {
+	if ( 'host' === item.in_force_by ) {
+		return __( 'Your host already handles this on this site.', 'bettershield' );
+	}
+
+	if ( item.in_force_by ) {
+		/* translators: %s: another plugin's name. */
+		return sprintf( __( '%s already handles this on this site.', 'bettershield' ), item.in_force_by );
+	}
+
+	return __( 'Something else on this site already handles this.', 'bettershield' );
+}
+
+/**
  * The preview's lines, less the one "How this works" already says word for
  * word: the two disclosures read the same on most rows (#2575). Kept whole
  * where that line is all there is.
@@ -308,7 +328,7 @@ function Action( { action, onRun, working } ) {
 	if ( false === action.available ) {
 		return (
 			<p className="bs-ds-hrow__unavailable">
-				<strong>{ action.label }</strong> — { action.description }
+				<strong>{ action.label }</strong>: { action.description }
 			</p>
 		);
 	}
@@ -345,7 +365,9 @@ function Reports( { rows, left, working = false, onAllow = null } ) {
 			<ul>
 				{ rows.map( ( row ) => (
 					<li key={ row.key }>
-						<span className="bs-ds-hrow__directive">{ row.directive }</span>
+						<span className="bs-ds-hrow__directive" title={ row.directive }>
+							{ row.kind }
+						</span>
 						<span className="bs-ds-hrow__origin">{ row.blocked }</span>
 						<span className="bs-ds-hrow__times">{ row.times }</span>
 						{ row.allow && onAllow ? (
@@ -353,17 +375,17 @@ function Reports( { rows, left, working = false, onAllow = null } ) {
 								type="ghost"
 								label={ __( 'Allow', 'bettershield' ) }
 								aria-label={ sprintf(
-									/* translators: 1: where the blocked resource came from, 2: a content policy directive. */
+									/* translators: 1: where the blocked resource came from, 2: what it would be allowed as, e.g. "images". */
 									__( 'Allow %1$s for %2$s', 'bettershield' ),
 									row.allow.source,
-									row.allow.as
+									row.allow.asWords
 								) }
 								consequence={ [
 									sprintf(
-										/* translators: 1: where the blocked resource came from, 2: a content policy directive. */
-										__( 'Adds %1$s to %2$s. Anyone can send reports, so allow only a source you recognize. The 7-day quiet period starts over.', 'bettershield' ),
+										/* translators: 1: where the blocked resource came from, 2: what it is allowed as, e.g. "images". */
+										__( 'Allows %1$s for %2$s. Anyone can send reports, so allow only a source you recognize. The 7-day quiet period starts over.', 'bettershield' ),
 										row.allow.source,
-										row.allow.as
+										row.allow.asWords
 									),
 									row.allow.warning,
 								]
@@ -383,7 +405,7 @@ function Reports( { rows, left, working = false, onAllow = null } ) {
 				<p>
 					{ sprintf(
 						/* translators: %d: how many more kinds were reported than the list shows. */
-						_n( 'And %d more kind, reported less often.', 'And %d more kinds, reported less often.', left, 'bettershield' ),
+						_n( 'And %d more, reported less often.', 'And %d more, reported less often.', left, 'bettershield' ),
 						left
 					) }
 				</p>
@@ -410,22 +432,24 @@ function Allowed( { sources, working, onRemove } ) {
 			<ul>
 				{ sources.map( ( entry ) => (
 					<li key={ entry.directive + ' ' + entry.source }>
-						<span className="bs-ds-hrow__directive">{ entry.directive }</span>
+						<span className="bs-ds-hrow__directive" title={ entry.directive }>
+							{ directiveLabel( entry.directive ) }
+						</span>
 						<span className="bs-ds-hrow__origin">{ entry.source }</span>
 						<Armed
 							type="ghost"
 							label={ __( 'Remove', 'bettershield' ) }
 							aria-label={ sprintf(
-								/* translators: 1: an allowed source, 2: a content policy directive. */
+								/* translators: 1: an allowed source, 2: what it is allowed as, e.g. "images". */
 								__( 'Stop Allowing %1$s for %2$s', 'bettershield' ),
 								entry.source,
-								entry.directive
+								directiveLabel( entry.directive ).toLocaleLowerCase()
 							) }
 							consequence={ sprintf(
-								/* translators: 1: an allowed source, 2: a content policy directive. */
-								__( 'Removes %1$s from %2$s. Anything from there is reported again, and blocked while the policy is enforced. The 7-day quiet period starts over.', 'bettershield' ),
+								/* translators: 1: an allowed source, 2: what it was allowed as, e.g. "images". */
+								__( 'Stops allowing %1$s for %2$s. Anything from there is reported again, and blocked while the policy is enforced. The 7-day quiet period starts over.', 'bettershield' ),
 								entry.source,
-								entry.directive
+								directiveLabel( entry.directive ).toLocaleLowerCase()
 							) }
 							confirm={ __( 'Yes: Remove It', 'bettershield' ) }
 							busy={ working }
@@ -523,10 +547,30 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 		setFocusWanted( null );
 	}, [ focusWanted, item.active, working ] );
 
+	/*
+	 * A refusal said in the row that was pressed: on a long screen the banner
+	 * at the top was out of view and pulled the page up to it (#3217). A busy
+	 * store's no-op is not a refusal, and it raises nothing.
+	 */
+	const [ refusal, setRefusal ] = useState( '' );
+
+	const sayRefusal = ( error ) => {
+		if ( error && 'bettershield_busy' !== error.code ) {
+			setRefusal( error.message || __( 'That did not complete. Nothing was changed; try again.', 'bettershield' ) );
+
+			return true;
+		}
+
+		return false;
+	};
+
+	// The switch's own refusal also hands the keyboard back to the switch.
 	const toggleAgain = ( error ) => {
 		if ( error ) {
 			setFocusWanted( 'toggle' );
 		}
+
+		return sayRefusal( error );
 	};
 
 	const fields = item.fields || [];
@@ -538,8 +582,12 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 
 	// A field that ships with a default is already answered, so it must not
 	// hold the switch while the owner looks at a control that reads filled in.
+	// On because the network set it, so the site may still set its own:
+	// the address the network set until then (#2869).
+	const fromNetwork = Boolean( item.active && item.from_network );
+
 	const missingInput =
-		! item.active &&
+		( ! item.active || fromNetwork ) &&
 		fields.some(
 			( field ) =>
 				field.required &&
@@ -549,7 +597,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	// And a field whose value breaks a rule the item itself declared: the
 	// server would refuse it a moment later.
 	const brokenInput =
-		! item.active &&
+		( ! item.active || fromNetwork ) &&
 		fields.some( ( field ) => Boolean( patternProblem( fieldValues[ field.key ] || '', field.pattern, field.pattern_note, true === field.lowercase ) ) );
 
 	/*
@@ -566,6 +614,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	const apply = () => {
 		setMoved( true );
 		setUndoNotes( [] );
+		setRefusal( '' );
 		applyItem(
 			item.id,
 			fields.length ? chosenValues : undefined,
@@ -581,6 +630,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	const revert = () => {
 		setMoved( false );
 		setUndoNotes( [] );
+		setRefusal( '' );
 		revertItem(
 			item.id,
 			( result ) => {
@@ -660,6 +710,8 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 		// Why, in the server's words for it: needs HTTPS, the server's own
 		// configuration, the main site or the network (#2235).
 		state = item.availability_label || __( 'Not available here', 'bettershield' );
+	} else if ( fromNetwork ) {
+		state = __( 'Set by your network', 'bettershield' );
 	} else if ( item.active ) {
 		state = __( 'On', 'bettershield' );
 	}
@@ -668,7 +720,12 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	 * What the switch cannot say: when this was applied, and that turning it
 	 * back off is always available.
 	 */
-	const meta = item.active ? (
+	const fromNetworkMeta = (
+		<span className="bs-ds-hrow__meta">
+			<span>{ __( 'Your network set this for every site without its own. Enter an address below to give this site its own.', 'bettershield' ) }</span>
+		</span>
+	);
+	const ownMeta = item.active ? (
 		<span className="bs-ds-hrow__meta">
 			{ item.applied_at ? (
 				<span>
@@ -689,6 +746,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 			<span>{ __( 'Changing it here won’t turn it off.', 'bettershield' ) }</span>
 		</span>
 	) : null;
+	const meta = fromNetwork ? fromNetworkMeta : ownMeta;
 
 	/*
 	 * The technical line (the registry's own first word on what applying
@@ -720,7 +778,10 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 							rows={ reports }
 							left={ reportsLeft }
 							working={ working }
-							onAllow={ ( allow ) => itemAction( item.id, 'allow_source', { directive: allow.directive, source: allow.source } ) }
+							onAllow={ ( allow ) => {
+								setRefusal( '' );
+								itemAction( item.id, 'allow_source', { directive: allow.directive, source: allow.source }, sayRefusal );
+							} }
 						/>
 					),
 			  }
@@ -733,7 +794,10 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 						<Allowed
 							sources={ allowedSources }
 							working={ working }
-							onRemove={ ( entry ) => itemAction( item.id, 'remove_source', { directive: entry.directive, source: entry.source } ) }
+							onRemove={ ( entry ) => {
+								setRefusal( '' );
+								itemAction( item.id, 'remove_source', { directive: entry.directive, source: entry.source }, sayRefusal );
+							} }
 						/>
 					),
 			  }
@@ -796,7 +860,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 						// focus and grays out. A second press waits instead, and
 						// so does a press while another row saves: the store
 						// would drop it, and the switch moved and snapped back.
-						disabled={ Boolean( item.in_force_elsewhere ) || ( ! item.active && false === item.available ) || ( false === item.available && 'network_admin' === item.availability_reason ) || missingInput || brokenInput }
+						disabled={ fromNetwork || Boolean( item.in_force_elsewhere ) || ( ! item.active && false === item.available ) || ( false === item.available && 'network_admin' === item.availability_reason ) || missingInput || brokenInput }
 						onChange={ () => {
 							if ( working || null !== moved || busy ) {
 								return;
@@ -868,6 +932,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 			) : null }
 
 			{ undoNotes.length && ! item.active ? <Alert layout="default" tone="info" live title={ __( 'Undone. Please read:', 'bettershield' ) } desc={ undoNotes.join( ' ' ) } /> : null }
+			{ refusal ? <Alert layout="default" tone="warning" live="alert" desc={ refusal } onDismiss={ () => setRefusal( '' ) } /> : null }
 
 			{ item.revert_failed ? (
 				<Alert
@@ -910,12 +975,28 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 				</p>
 			) : null }
 
-			{ ! item.active && false !== item.available && fields.length ? <Fields fields={ fields } values={ fieldValues } onChange={ setField } /> : null }
+			{ ( ! item.active || fromNetwork ) && false !== item.available && fields.length ? <Fields fields={ fields } values={ fieldValues } onChange={ setField } /> : null }
 
-			{ item.active && actions.length ? (
+			{ fromNetwork ? (
+				<div className="bs-ds-hrow__actions">
+					<Button type="secondary" size="sm" isBusy={ null !== moved } disabled={ working || busy || null !== moved || missingInput || brokenInput } onClick={ apply }>
+						{ __( 'Use This Site’s Own Address', 'bettershield' ) }
+					</Button>
+				</div>
+			) : null }
+
+			{ item.active && ! fromNetwork && actions.length ? (
 				<div className="bs-ds-hrow__actions">
 					{ actions.map( ( action ) => (
-						<Action key={ action.key } action={ action } working={ working } onRun={ ( key ) => itemAction( item.id, key ) } />
+						<Action
+							key={ action.key }
+							action={ action }
+							working={ working }
+							onRun={ ( key ) => {
+								setRefusal( '' );
+								itemAction( item.id, key, undefined, sayRefusal );
+							} }
+						/>
 					) ) }
 				</div>
 			) : null }
@@ -976,12 +1057,24 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 							{ /* Said for the state the item is in: one already applied
 							     does this now, and one this site cannot have is not
 							     something applying would do. */ }
-							{ ( showing.already_active || item.in_force_elsewhere ) ? <h4>{ __( 'This is already on. It:', 'bettershield' ) }</h4> : null }
+							{ showing.already_active ? <h4>{ __( 'This is already on. It:', 'bettershield' ) }</h4> : null }
+							{ /* Done by the host or another plugin, not by this one: its
+							     own effects are not what the site has now, so they are
+							     said as this plugin's, which stays off (#3217). */ }
+							{ ! showing.already_active && item.in_force_elsewhere ? (
+								<>
+									<p className="bs-ds-hrow__note">{ elsewhereNote( item ) }</p>
+									<h4>{ __( 'BetterShield’s own version stays off. When it is on, it:', 'bettershield' ) }</h4>
+								</>
+							) : null }
 							{ ! ( showing.already_active || item.in_force_elsewhere ) && false === showing.available ? <h4>{ __( 'This cannot be applied on this site:', 'bettershield' ) }</h4> : null }
 							{ /* A lead-in the items' own lines agree with: they say
 							     "Blocks…", "Removes…", as "It:" above does (#2575). */ }
 							{ ! ( showing.already_active || item.in_force_elsewhere ) && false !== showing.available ? <h4>{ __( 'Once applied, this:', 'bettershield' ) }</h4> : null }
-							{ false === showing.available && showing.availability_note ? <p className="bs-ds-hrow__note">{ showing.availability_note }</p> : null }
+							{ /* Not under the host's or another plugin's lead-in: there it
+							     read as one of this plugin's effects, and the note above
+							     already says who does it (#3217). */ }
+							{ false === showing.available && showing.availability_note && ! ( ! showing.already_active && item.in_force_elsewhere ) ? <p className="bs-ds-hrow__note">{ showing.availability_note }</p> : null }
 							{ /* Its own lead-in, so what it would do does not read as
 							     more of why it cannot be done. */ }
 							{ ! ( showing.already_active || item.in_force_elsewhere ) && false === showing.available ? <h4>{ __( 'Where it can be applied, it:', 'bettershield' ) }</h4> : null }

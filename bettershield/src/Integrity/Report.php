@@ -54,6 +54,12 @@ final class Report {
 	/** The longest path search the filter takes. */
 	public const SEARCH_MAX = 200;
 
+	/** The longest group key a request may name: a reason in words, led by its kind. */
+	public const GROUP_MAX = 500;
+
+	/** How many rows one read of a group judges at a time. */
+	public const GROUP_RUN = 1000;
+
 	/** How many added code files the count of a filter's matches names. */
 	public const NAMED_CODE = 20;
 
@@ -355,10 +361,14 @@ final class Report {
 	 * of change, the grade and a path search, each kept only where it is one
 	 * this report knows, so an empty or unknown value narrows nothing.
 	 *
+	 * A decision about every row matched may also name one of the screen's
+	 * groups; the list itself never narrows by one.
+	 *
 	 * @param array<string, mixed> $params
+	 * @param bool                 $grouped Whether to keep the group the request names.
 	 * @return array<string, string>
 	 */
-	public static function filter_of( array $params ): array {
+	public static function filter_of( array $params, bool $grouped = false ): array {
 		$filter = array();
 		$known  = array(
 			'place'       => array_keys( self::PLACES ),
@@ -380,7 +390,96 @@ final class Report {
 			$filter['search'] = function_exists( 'mb_substr' ) ? mb_substr( $search, 0, self::SEARCH_MAX ) : substr( $search, 0, self::SEARCH_MAX );
 		}
 
+		// One of the screen's groups, by the key group_of() gives it, read
+		// by with_group().
+		$group = $grouped && is_scalar( $params['group'] ?? null ) ? (string) $params['group'] : '';
+
+		if ( '' !== $group ) {
+			$filter['group'] = substr( $group, 0, self::GROUP_MAX );
+		}
+
 		return $filter;
+	}
+
+	/**
+	 * The group the screen shows a change under: `restorable` for a file
+	 * with an official copy to put back, `package` for a whole plugin's
+	 * difference, and otherwise the reason it can't be put back, led by
+	 * `core:` for WordPress core's own files and `why:` for the rest. The
+	 * Files screen's groupChanges() keys its bands by the same rule, so a
+	 * band can ask for every change in it, on pages not loaded too.
+	 *
+	 * @param object $row A row of the changes table: change_type, context, slug and version.
+	 * @return string The group's key.
+	 */
+	public static function group_of( object $row ): string {
+		if ( IncomingPackage::CHANGE_TYPE === (string) $row->change_type ) {
+			return 'package';
+		}
+
+		$availability = Restore::availability( $row );
+
+		if ( $availability['restorable'] ) {
+			return 'restorable';
+		}
+
+		return ( Manifest::CONTEXT_CORE === (string) $row->context ? 'core:' : 'why:' ) . $availability['reason'];
+	}
+
+	/**
+	 * A filter with its group turned into the ids of the open changes in
+	 * that group, which a condition can hold. The group is a reason in
+	 * words, judged one row at a time, so the rows the rest of the filter
+	 * keeps are read in bounded runs and stop one past the most a marking
+	 * takes, which is then refused rather than cut short.
+	 *
+	 * @param array<string, mixed> $filter See filter_of().
+	 * @return array<string, mixed> The filter, with `ids` in place of `group`.
+	 */
+	public static function with_group( array $filter ): array {
+		global $wpdb;
+
+		$group = (string) ( $filter['group'] ?? '' );
+		unset( $filter['group'] );
+
+		if ( '' === $group ) {
+			return $filter;
+		}
+
+		$types = Packages::SELECTION_TYPES;
+		$ids   = array();
+		$after = (int) ( $filter['after'] ?? 0 );
+
+		do {
+			list( $where, $args ) = self::filter_condition( array( 'after' => (string) $after ) + $filter );
+
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the condition is fixed SQL with placeholders, and every value is bound.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT id, change_type, context, slug, version FROM %i WHERE site_id = 0 AND status IN ('new','acknowledged') AND change_type IN ("
+						. implode( ', ', array_fill( 0, count( $types ), '%s' ) )
+						. "){$where} ORDER BY id ASC LIMIT %d",
+					array_merge( array( Schema::table( 'integrity_changes' ) ), $types, $args, array( self::GROUP_RUN ) )
+				)
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+			$rows = is_array( $rows ) ? $rows : array();
+
+			foreach ( $rows as $row ) {
+				$after = (int) $row->id;
+
+				if ( self::group_of( $row ) === $group ) {
+					$ids[] = $after;
+
+					if ( count( $ids ) > Packages::MAX_BATCH ) {
+						break 2;
+					}
+				}
+			}
+		} while ( count( $rows ) === self::GROUP_RUN );
+
+		return array( 'ids' => $ids ) + $filter;
 	}
 
 	/**
@@ -448,6 +547,13 @@ final class Report {
 			}
 		}
 
+		// The ids a group came to (with_group()), none being none.
+		if ( isset( $filter['ids'] ) && is_array( $filter['ids'] ) ) {
+			$ids    = array_map( 'intval', $filter['ids'] );
+			$where .= array() === $ids ? ' AND 1 = 0' : ' AND id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')';
+			$args   = array_merge( $args, $ids );
+		}
+
 		// And the ones that can be put back, for a decision that puts them
 		// back.
 		if ( ! empty( $filter['restorable'] ) ) {
@@ -474,6 +580,7 @@ final class Report {
 	public static function matching( array $filter ): array {
 		global $wpdb;
 
+		$filter               = self::with_group( $filter );
 		list( $where, $args ) = self::filter_condition( $filter );
 		$types                = Packages::SELECTION_TYPES;
 		$in                   = ' AND change_type IN (' . implode( ', ', array_fill( 0, count( $types ), '%s' ) ) . ')';
@@ -532,7 +639,7 @@ final class Report {
 		global $wpdb;
 
 		$range                = array( 'after' => (string) $after, 'through' => (string) $through ) + ( $restorable ? array( 'restorable' => '1' ) : array() );
-		list( $where, $args ) = self::filter_condition( $range + $filter );
+		list( $where, $args ) = self::filter_condition( self::with_group( $range + $filter ) );
 		$types                = Packages::SELECTION_TYPES;
 
 		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the condition is fixed SQL with placeholders, and every value is bound.
@@ -712,14 +819,22 @@ final class Report {
 
 		$list = static fn( array $values ): string => implode( ', ', array_fill( 0, count( $values ), '%s' ) );
 
+		/*
+		 * A publisher's paid plugin is compared, but its official copy needs
+		 * a license, so Restore refuses it. Left in, the count said one file
+		 * could be restored whose own row said it could not (#3218).
+		 */
+		$licensed = Manifest::PUBLISHER_SLUGS;
+
 		return array(
 			"(change_type = 'modified' AND version <> '' AND context NOT IN (" . $list( Unpublished::CONTEXTS ) . ')'
 				. ' AND ((context = %s AND version = %s)'
-				. ' OR (context = %s AND (slug NOT IN (' . $list( $slugs ) . ") OR CONCAT(slug, '|', version) IN (" . $list( $pairs ) . ')))'
+				. ' OR (context = %s AND slug NOT IN (' . $list( $licensed ) . ') AND (slug NOT IN (' . $list( $slugs ) . ") OR CONCAT(slug, '|', version) IN (" . $list( $pairs ) . ')))'
 				. ' OR context NOT IN (%s, %s)))',
 			array_merge(
 				Unpublished::CONTEXTS,
 				array( Manifest::CONTEXT_CORE, (string) $wp_version, Manifest::CONTEXT_PLUGIN ),
+				$licensed,
 				$slugs,
 				$pairs,
 				array( Manifest::CONTEXT_CORE, Manifest::CONTEXT_PLUGIN )

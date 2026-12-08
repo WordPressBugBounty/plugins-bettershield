@@ -52,3 +52,17 @@
 	overflow-wrap: anywhere;
 	color: var(--bs-ds-color-text-primary);
 }
+
+/* A printed recovery code is nineteen characters. In the backup codes' tiles
+   it broke at a hyphen over two lines and was easy to copy down wrong, so
+   these tiles are wider and a code never breaks (#3124). */
+.bs-ds-app .bs-ds-codes--long {
+	grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+}
+
+/* Without the backup codes' tracking, so all nineteen fit a phone's tile. */
+.bs-ds-app .bs-ds-codes--long .bs-ds-codes__code {
+	overflow-wrap: normal;
+	white-space: nowrap;
+	letter-spacing: 0;
+}

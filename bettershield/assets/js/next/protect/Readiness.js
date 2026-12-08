@@ -79,9 +79,15 @@ function ReadinessCard( { report, onCheck, onEmailChange, working = false, check
 		{
 			key: 'codes',
 			name: __( 'Recovery codes', 'bettershield' ),
-			tone: report.offline_codes > 0 ? 'good' : 'attention',
+			// One left, or a set from an older version, still gets you in but
+			// asks for a new set (#3124).
+			tone: report.offline_codes > 1 && ! report.offline_codes_older ? 'good' : 'attention',
 			answer:
-				report.offline_codes > 0
+				report.offline_codes > 0 && report.offline_codes_older
+					? __( 'These codes are from an older version. Issue a new set above, so a code still works after many wrong tries here.', 'bettershield' )
+					: 1 === report.offline_codes
+					? __( '1 unused code remains. Issue a new set above before it runs out.', 'bettershield' )
+					: report.offline_codes > 0
 					? sprintf(
 							/* translators: %d: unused printed recovery codes. */
 							_n(

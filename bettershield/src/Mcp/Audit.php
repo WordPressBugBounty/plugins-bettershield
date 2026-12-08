@@ -235,6 +235,17 @@ final class Audit {
 				'context'     => $context,
 			) + ( '' === $object ? array() : array( 'object_id' => $object ) )
 		);
+
+		// Refused before any ability ran, so no lifecycle filter saw it:
+		// Agent activity gets its row here. A refusal by the ability's own
+		// permission check is recorded by Capture as it happens.
+		if ( 'failed' === $outcome && 'ability_invalid_permissions' !== $error_code && in_array( $error_code, self::REFUSALS, true ) ) {
+			// With agent access off any name is answered this way, so only
+			// a tool this plugin defines is named as its ability.
+			$named = '' !== $ability && ( $known || \BetterShield\Abilities\Registrar::offers( $ability ) );
+
+			Capture::instance()->record_refused_call( $named ? $ability : $tool, $arguments, $error_code );
+		}
 	}
 
 	/**

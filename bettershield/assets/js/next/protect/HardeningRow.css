@@ -112,6 +112,12 @@
 	min-width: 0;
 }
 
+/* A folded box is only its name: the button keeps its own width, so the
+   name starts where the description above it does (#3217). */
+.bs-ds-hrow__field--folded {
+	align-items: flex-start;
+}
+
 .bs-ds-hrow__actions {
 	display: flex;
 	flex-wrap: wrap;

@@ -215,7 +215,7 @@
 	list-style: none;
 }
 
-.bs-ds-app .bs-ds-sources__list li {
+.bs-ds-app .bs-ds-sources__list > li {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -224,6 +224,21 @@
 	margin: 0;
 	padding: var(--bs-ds-space-xs) 0;
 	border-top: 1px solid var(--bs-ds-color-border-primary);
+}
+
+/* A preview opened from a row takes the row's whole width, under it. */
+.bs-ds-sources__preview {
+	flex-basis: 100%;
+	min-width: 0;
+}
+
+.bs-ds-app .bs-ds-import__from {
+	margin: 0;
+	font-size: var(--bs-ds-size-small);
+	font-weight: 500;
+	line-height: 1.4;
+	letter-spacing: -0.02em;
+	color: var(--bs-ds-color-text-primary);
 }
 
 .bs-ds-sources__name {

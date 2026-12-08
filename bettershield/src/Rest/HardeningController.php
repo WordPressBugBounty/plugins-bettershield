@@ -200,6 +200,15 @@ final class HardeningController {
 	 * @param array<string, mixed> $result
 	 */
 	private static function changed( array $result ): \WP_REST_Response {
+		// Turning on or off the item that signs everybody out hands this
+		// browser a new session, so the page gets that session's nonce, as
+		// it does from the item's own button.
+		$nonce = \BetterShield\Hardening\Item\AuthKeys::fresh_rest_nonce();
+
+		if ( '' !== $nonce ) {
+			$result['nonce'] = $nonce;
+		}
+
 		return rest_ensure_response(
 			array_merge(
 				$result,

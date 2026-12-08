@@ -298,7 +298,8 @@ final class AgentSurface {
 				return self::ACCESS_ALLOWED;
 			}
 			if ( false === $result ) {
-				return self::ACCESS_DENIED;
+				// Refused with an input that names nothing: a real one may pass.
+				return empty( $asked['allowed_only'] ) ? self::ACCESS_DENIED : self::ACCESS_UNKNOWN;
 			}
 
 			return self::ACCESS_UNKNOWN;
@@ -342,7 +343,7 @@ final class AgentSurface {
 	 * running it. The built-in default handling is what gets copied instead.
 	 *
 	 * @param mixed $ability
-	 * @return array{honest: bool, input: mixed}
+	 * @return array{honest: bool, input: mixed, allowed_only?: bool}
 	 */
 	private static function probe_input( $ability ): array {
 		$schema = method_exists( $ability, 'get_input_schema' ) ? (array) $ability->get_input_schema() : array();
@@ -404,6 +405,31 @@ final class AgentSurface {
 					'input'  => $placeholder,
 				);
 			}
+
+			return array(
+				'honest' => false,
+				'input'  => null,
+			);
+		}
+
+		/*
+		 * Another plugin's ability whose input names something is asked once
+		 * more, with an input that names nothing on this site: a number no
+		 * object has and a one-letter word. A gate that lets a subscriber
+		 * through even then does not depend on what is named, so "allowed"
+		 * is a real answer, and the usual open gate (any signed-in account,
+		 * one required field) was otherwise never found (#3221). A refusal
+		 * proves nothing, as a real id might be let through, so only the
+		 * "allowed" answer is kept.
+		 */
+		$placeholder = self::placeholder_input( $schema, false, true );
+
+		if ( null !== $placeholder && method_exists( $ability, 'validate_input' ) && true === $ability->validate_input( $placeholder ) ) {
+			return array(
+				'honest'       => true,
+				'input'        => $placeholder,
+				'allowed_only' => true,
+			);
 		}
 
 		return array(
@@ -421,10 +447,12 @@ final class AgentSurface {
 	 * `enum`, an object field is filled the same way in turn, and a field
 	 * with neither makes the whole answer null.
 	 *
+	 * With `$absent`, a number is one no object on the site has.
+	 *
 	 * @param array<string, mixed> $schema
 	 * @return array<string, mixed>|null
 	 */
-	private static function placeholder_input( array $schema, bool $choices_only = false ): ?array {
+	private static function placeholder_input( array $schema, bool $choices_only = false, bool $absent = false ): ?array {
 		if ( 'object' !== ( $schema['type'] ?? '' ) || ! isset( $schema['properties'] ) || ! is_array( $schema['properties'] ) ) {
 			return null;
 		}
@@ -439,7 +467,7 @@ final class AgentSurface {
 			}
 
 			if ( ! $choices_only ) {
-				$input[ $key ] = self::placeholder_value( $property );
+				$input[ $key ] = self::placeholder_value( $property, $absent );
 				continue;
 			}
 
@@ -465,9 +493,10 @@ final class AgentSurface {
 
 	/**
 	 * @param array<string, mixed> $property
+	 * @param bool                 $absent   A number that names nothing: the largest allowed.
 	 * @return mixed
 	 */
-	private static function placeholder_value( array $property ) {
+	private static function placeholder_value( array $property, bool $absent = false ) {
 		if ( isset( $property['enum'] ) && is_array( $property['enum'] ) && array() !== $property['enum'] ) {
 			return reset( $property['enum'] );
 		}
@@ -475,6 +504,10 @@ final class AgentSurface {
 		switch ( (string) ( $property['type'] ?? 'string' ) ) {
 			case 'integer':
 			case 'number':
+				if ( $absent ) {
+					return isset( $property['maximum'] ) ? $property['maximum'] : PHP_INT_MAX;
+				}
+
 				return isset( $property['minimum'] ) ? $property['minimum'] : 1;
 			case 'boolean':
 				return false;
