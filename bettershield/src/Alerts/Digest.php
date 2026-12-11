@@ -769,7 +769,8 @@ final class Digest {
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		$areas_of = Types::areas();
-		$labels   = Areas::all();
+		// The summary goes out by mail, which keeps the plugin's name.
+		$labels   = Areas::all( false );
 		$buckets  = array();
 		$total    = 0;
 		$carried  = self::carried_since( $since, $types );

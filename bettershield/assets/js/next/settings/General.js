@@ -49,6 +49,7 @@ import { panelProps } from '../ui/tabKeys';
 import { changeLines, putBackLines } from './changes';
 import Switch from './Switch';
 import SwitchLine from '../agents/SwitchLine';
+import brand from '../setup/brand';
 
 /** The tabs' id base, which ties each tab to the panel it shows. */
 const TABS_ID = 'bs-ds-settings';
@@ -565,6 +566,49 @@ function VulnerabilityChecks() {
 				/>
 			) : null }
 		</SettingRow>
+	);
+}
+
+/**
+ * The checksum lookup for WPDeveloper's own paid plugins: on by default, as
+ * WordPress.org's is for every other plugin, and the one outside call the
+ * file check makes that an owner may turn off. Off, those plugins are listed
+ * as not checked, never as checked.
+ */
+function PublisherChecksums() {
+	const { resource, reload } = useResource( 'publisherChecksums' );
+	const { savePublisherChecksums, busy } = useStore();
+	const saving = busy === 'publisherChecksums';
+
+	return (
+		<RowResource resource={ resource } onRetry={ reload } loading={ <RowBone label={ __( 'Loading the checksum setting…', 'bettershield' ) } toggle /> }>
+			{ ( data ) => (
+				<SettingRow
+					title={ __( 'Checksums for WPDeveloper’s paid plugins', 'bettershield' ) }
+					about={ __(
+						'WordPress.org has no checksums for WPDeveloper’s paid plugins, so the file check asks WPDeveloper’s checksum servers. Each request carries the plugin’s name and version, nothing else.',
+						'bettershield'
+					) }
+					tip={ __( 'Turned off, their files are compared with how they were when first checked, as for any plugin not on WordPress.org.', 'bettershield' ) }
+					control={
+						<>
+							<Saved forKey="publisherChecksums" />
+							<Switch
+								label={ __( 'Check WPDeveloper’s paid plugins against their publisher’s checksums', 'bettershield' ) }
+								checked={ data.enabled }
+								disabled={ saving || false === data.can_change }
+								onChange={ ( enabled ) => savePublisherChecksums( enabled ) }
+							/>
+						</>
+					}
+				>
+					{ /* One file check serves a network, so one answer does. */ }
+					{ false === data.can_change ? (
+						<p className="bs-ds-gen__note">{ __( 'On a network, a network administrator decides this for every site.', 'bettershield' ) }</p>
+					) : null }
+				</SettingRow>
+			) }
+		</RowResource>
 	);
 }
 
@@ -1171,7 +1215,7 @@ function HubRow() {
 
 	if ( false === hub ) {
 		return (
-			<SettingsCard icon="link" title={ __( 'BetterShield Hub', 'bettershield' ) }>
+			<SettingsCard icon="link" title={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s Hub', 'bettershield' ), brand() ) }>
 				<div className="bs-ds-setting">
 					<ErrorState title={ __( 'Whether this site is connected could not be read.', 'bettershield' ) } onRetry={ () => setAttempt( ( n ) => n + 1 ) } />
 				</div>
@@ -1182,7 +1226,7 @@ function HubRow() {
 	const connected = Boolean( hub && hub.connected );
 
 	return (
-		<SettingsCard icon="link" title={ __( 'BetterShield Hub', 'bettershield' ) }>
+		<SettingsCard icon="link" title={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s Hub', 'bettershield' ), brand() ) }>
 			<SettingRow
 				title={ __( 'Connection', 'bettershield' ) }
 				badge={ hub ? <Badge tone={ connected ? 'brand' : 'neutral' }>{ connected ? __( 'Connected', 'bettershield' ) : __( 'Not connected', 'bettershield' ) }</Badge> : null }
@@ -1191,7 +1235,7 @@ function HubRow() {
 					null === hub
 						? null
 						: connected
-						? __( 'This site shares its security score and findings with BetterShield Hub.', 'bettershield' )
+						? sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'This site shares its security score and findings with %s Hub.', 'bettershield' ), brand() )
 						: __( 'Nothing is sent to the hub until you connect.', 'bettershield' )
 				}
 				control={
@@ -2234,9 +2278,10 @@ export function SettingsUndo() {
 function Records( { ai } ) {
 	const facts = [
 		__(
-			'By default, only WordPress.org is contacted, to check official files.',
+			'By default, the only services contacted are WordPress.org, to check official files, and WPDeveloper’s checksum servers, for its own paid plugins.',
 			'bettershield'
 		),
+		__( 'WPDeveloper’s checksum servers can be turned off under Checks & passwords.', 'bettershield' ),
 		__( 'Those requests carry only installed versions, never your address, email, usernames or keys. No account is needed.', 'bettershield' ),
 		__(
 			'With “Leaked password check” on, a password being chosen is checked with Pwned Passwords.',
@@ -2250,9 +2295,15 @@ function Records( { ai } ) {
 			  )
 			: null,
 		ai ? __( 'Web and email addresses are removed first.', 'bettershield' ) : null,
-		__(
-			'Fixes that edit server files change only the lines BetterShield added.',
-			'bettershield'
+		sprintf(
+			/* translators: %s: the plugin's name, or the label the site owner gave it. */
+			__( 'Vulnerability checks, usage sharing and %s Hub send nothing until you turn them on. Each one’s setting says what it sends.', 'bettershield' ),
+			brand()
+		),
+		sprintf(
+			/* translators: %s: the plugin's name, or the label the site owner gave it. */
+			__( 'Fixes that edit server files change only the lines %s added.', 'bettershield' ),
+			brand()
 		),
 		__( 'Undo puts those lines back exactly as they were.', 'bettershield' ),
 		__( 'IP addresses are shortened before storage, never kept in full.', 'bettershield' ),
@@ -2262,7 +2313,11 @@ function Records( { ai } ) {
 	return (
 		<SettingsCard
 			icon="scroll-text"
-			title={ __( 'What BetterShield records and contacts', 'bettershield' ) }
+			title={ sprintf(
+				/* translators: %s: the plugin's name, or the label the site owner gave it. */
+				__( 'What %s records and contacts', 'bettershield' ),
+				brand()
+			) }
 		>
 			<SettingRow
 				title={ __( 'What this version records', 'bettershield' ) }
@@ -2299,7 +2354,7 @@ function Records( { ai } ) {
 			{ /* One line in sight; each fact opens on request. */ }
 			<SettingRow
 				title={ __( 'Data and connections', 'bettershield' ) }
-				about={ __( 'Contacts only WordPress.org, unless you turn on a setting that sends more.', 'bettershield' ) }
+				about={ __( 'Contacts WordPress.org, and WPDeveloper for its own paid plugins (you can turn this off), unless you turn on a setting that sends more.', 'bettershield' ) }
 				topics={ [
 					{
 						key: 'contacts',
@@ -2368,7 +2423,11 @@ function shelves() {
 		{ key: 'checks', label: __( 'Checks & passwords', 'bettershield' ) },
 		{ key: 'leaves', label: __( 'Privacy & sharing', 'bettershield' ) },
 		{ key: 'install', label: __( 'Plugin data & tools', 'bettershield' ) },
-		{ key: 'record', label: __( 'What BetterShield records', 'bettershield' ) },
+		{
+			key: 'record',
+			/* translators: %s: the plugin's name, or the label the site owner gave it. */
+			label: sprintf( __( 'What %s records', 'bettershield' ), brand() ),
+		},
 	];
 }
 
@@ -2667,11 +2726,16 @@ export default function General() {
 						<SettingsCard
 							icon="list-checks"
 							title={ __( 'Checks & passwords', 'bettershield' ) }
-							intro={ __( 'Password rules and the automatic checks BetterShield runs.', 'bettershield' ) }
+							intro={ sprintf(
+								/* translators: %s: the plugin's name, or the label the site owner gave it. */
+								__( 'Password rules and the automatic checks %s runs.', 'bettershield' ),
+								brand()
+							) }
 						>
 							<PasswordPolicy />
 							<ScheduledAudits data={ data } />
 							<VulnerabilityChecks />
+							<PublisherChecksums />
 						</SettingsCard>
 					),
 					leaves: (

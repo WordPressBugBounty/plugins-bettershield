@@ -187,7 +187,10 @@ final class AgentSurface {
 		return $answer;
 	}
 
-	/** Test seam: forget this request's probe answers. */
+	/**
+	 * Forget this request's probe answers: for tests, and for a change that
+	 * makes them stale, such as Admin-only plugin actions turning on or off.
+	 */
 	public static function forget_probes(): void {
 		self::$probe_memo = array();
 		self::$probe_user = null;
@@ -359,7 +362,7 @@ final class AgentSurface {
 
 		if ( array_key_exists( 'default', $schema ) ) {
 			$input = $schema['default'];
-		} elseif ( 'object' === ( $schema['type'] ?? '' ) || isset( $schema['properties'] ) ) {
+		} elseif ( 'object' === self::type_of( $schema ) || isset( $schema['properties'] ) ) {
 			$input = array();
 		} else {
 			$input = null;
@@ -453,7 +456,7 @@ final class AgentSurface {
 	 * @return array<string, mixed>|null
 	 */
 	private static function placeholder_input( array $schema, bool $choices_only = false, bool $absent = false ): ?array {
-		if ( 'object' !== ( $schema['type'] ?? '' ) || ! isset( $schema['properties'] ) || ! is_array( $schema['properties'] ) ) {
+		if ( 'object' !== self::type_of( $schema ) || ! isset( $schema['properties'] ) || ! is_array( $schema['properties'] ) ) {
 			return null;
 		}
 
@@ -475,7 +478,7 @@ final class AgentSurface {
 				$input[ $key ] = $property['default'];
 			} elseif ( isset( $property['enum'] ) && is_array( $property['enum'] ) && array() !== $property['enum'] ) {
 				$input[ $key ] = reset( $property['enum'] );
-			} elseif ( 'object' === ( $property['type'] ?? '' ) ) {
+			} elseif ( 'object' === self::type_of( $property ) ) {
 				$nested = self::placeholder_input( $property, true );
 
 				if ( null === $nested ) {
@@ -492,6 +495,26 @@ final class AgentSurface {
 	}
 
 	/**
+	 * The type a schema declares. JSON Schema lets `type` be a list, such as
+	 * `["integer", "null"]`, and core validates either form; read as a plain
+	 * string, a list was "Array", matched nothing and logged a warning on
+	 * every probe. The first type that is not null is the one a placeholder
+	 * has to fill.
+	 *
+	 * @param array<string, mixed> $schema
+	 */
+	private static function type_of( array $schema, string $fallback = '' ): string {
+		$type = $schema['type'] ?? $fallback;
+
+		if ( is_array( $type ) ) {
+			$named = array_values( array_diff( array_filter( $type, 'is_string' ), array( 'null' ) ) );
+			$type  = $named[0] ?? $fallback;
+		}
+
+		return is_string( $type ) ? $type : $fallback;
+	}
+
+	/**
 	 * @param array<string, mixed> $property
 	 * @param bool                 $absent   A number that names nothing: the largest allowed.
 	 * @return mixed
@@ -501,7 +524,7 @@ final class AgentSurface {
 			return reset( $property['enum'] );
 		}
 
-		switch ( (string) ( $property['type'] ?? 'string' ) ) {
+		switch ( self::type_of( $property, 'string' ) ) {
 			case 'integer':
 			case 'number':
 				if ( $absent ) {

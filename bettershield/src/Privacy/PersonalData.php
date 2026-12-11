@@ -56,6 +56,7 @@ use BetterShield\Support\Ip;
 use BetterShield\Support\Tier;
 use BetterShield\Support\Time;
 use BetterShield\TwoFactor;
+use BetterShield\Vulnerabilities\Scanner;
 
 final class PersonalData {
 
@@ -508,7 +509,12 @@ final class PersonalData {
 
 		$contacted = array(
 			__( 'WordPress.org, to read the published checksums for this version of WordPress and of the plugins installed, so files can be compared with the copies their publishers shipped. Nothing about a visitor is sent.', 'bettershield' ),
+			__( 'WPDeveloper’s checksum servers (checksums.wpdeveloper.com and bettershield.ai), only for WPDeveloper’s own paid plugins, which WordPress.org has no checksums for, if any are installed. Each request carries that plugin’s name and version, nothing else. The site owner can turn this off in BetterShield’s settings. Privacy policies: https://wpdeveloper.com/privacy-policy and https://bettershield.ai/privacy', 'bettershield' ),
 		);
+
+		if ( Scanner::consented() ) {
+			$contacted[] = __( 'BetterShield’s published vulnerability advisories (hub.bettershield.ai), because vulnerability checks are on. Once a day, on request and after updates, it receives the names and versions of WordPress and of the plugins and themes installed, nothing else. Privacy policy: https://bettershield.ai/privacy', 'bettershield' );
+		}
 
 		if ( Manager::instance()->is_active( 'breached_passwords' ) ) {
 			$contacted[] = __( 'The Pwned Passwords service, only while somebody is choosing a password, and only the first five characters of that password’s hash, which match several hundred published hashes, not one. The comparison happens on this site.', 'bettershield' );

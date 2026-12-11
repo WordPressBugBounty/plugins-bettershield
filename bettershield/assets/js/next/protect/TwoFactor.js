@@ -306,6 +306,9 @@ function Enabled( { status, onDone } ) {
 	// the way back when the phone and the codes are both gone. The server
 	// says when; the screen follows.
 	const byPassword = true === status.password_turn_off;
+	// The site's rule keeps two-factor on for this account: the route refuses
+	// a turn-off, so none is offered, and where the rule is set is said (#788).
+	const held = false === status.self_disable?.allowed;
 
 	const reissue = () =>
 		reissueBackupCodes( fresh, ( result ) => {
@@ -442,6 +445,11 @@ function Enabled( { status, onDone } ) {
 						</FieldRow>
 					</CodeForm>
 				</SettingRow>
+			) : held ? (
+				<SettingRow
+					title={ __( 'Turn off', 'bettershield' ) }
+					about={ status.self_disable.refusal || __( 'Your role requires two-factor, so you cannot turn it off.', 'bettershield' ) }
+				/>
 			) : (
 				<SettingRow title={ __( 'Turn off', 'bettershield' ) }>
 					<CodeForm ready={ ! working && Boolean( code.trim() ) } onSubmit={ offByCode }>

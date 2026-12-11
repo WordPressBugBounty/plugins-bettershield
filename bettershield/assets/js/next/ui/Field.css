@@ -317,6 +317,19 @@
 	align-items: flex-start;
 }
 
+/*
+ * A long name with no spaces in it (a role called by a formula, a URL)
+ * wraps inside its own cell rather than running over the next choice.
+ */
+.bs-ds-field__options > *,
+.bs-ds-app .bs-ds-field__options .components-checkbox-control__label {
+	min-width: 0;
+}
+
+.bs-ds-app .bs-ds-field__options .components-checkbox-control__label {
+	overflow-wrap: anywhere;
+}
+
 /* ---- fields side by side ---- */
 
 .bs-ds-fieldrow {

@@ -237,6 +237,61 @@ final class PasswordPolicyController {
 
 		register_rest_route(
 			'bettershield/v1',
+			'/settings/publisher-checksums',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => static function (): \WP_REST_Response {
+						return rest_ensure_response(
+							array(
+								'enabled'    => \BetterShield\Integrity\Manifest::publisher_lookups(),
+								'can_change' => \BetterShield\Integrity\Manifest::may_change_publisher_lookups(),
+							)
+						);
+					},
+					'permission_callback' => $manage,
+				),
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => static function ( \WP_REST_Request $request ) {
+						$body = $request->get_json_params();
+
+						// A yes or a no, as the password confirmation switch
+						// takes: a body that names neither changes nothing.
+						if ( ! is_array( $body ) || ! is_bool( $body['enabled'] ?? null ) ) {
+							return new \WP_Error(
+								'bettershield_missing_enabled',
+								__( 'Say whether to check WPDeveloper’s paid plugins against their publisher’s checksums.', 'bettershield' ),
+								array( 'status' => 400 )
+							);
+						}
+
+						// One file check serves the whole network, so one answer does.
+						if ( ! \BetterShield\Integrity\Manifest::may_change_publisher_lookups() ) {
+							return new \WP_Error(
+								'bettershield_network_decides',
+								__( 'On a network, a network administrator decides this for every site.', 'bettershield' ),
+								array( 'status' => 403 )
+							);
+						}
+
+						$saved = \BetterShield\Integrity\Manifest::set_publisher_lookups( $body['enabled'] );
+
+						return is_wp_error( $saved ) ? $saved : rest_ensure_response(
+							array(
+								'enabled'    => \BetterShield\Integrity\Manifest::publisher_lookups(),
+								'can_change' => \BetterShield\Integrity\Manifest::may_change_publisher_lookups(),
+							)
+						);
+					},
+					// Turning it off stops a check, so it takes the stricter rule.
+					'permission_callback' => $interactive_manage,
+				),
+			)
+		);
+
+		register_rest_route(
+			'bettershield/v1',
 			'/settings/abilities',
 			array(
 				array(

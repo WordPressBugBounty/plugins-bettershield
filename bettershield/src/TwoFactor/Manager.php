@@ -244,7 +244,7 @@ final class Manager {
 	}
 
 	/**
-	 * @return array{enabled: bool, pending: bool, confirmed: bool, backup_remaining: int, password_turn_off: bool}
+	 * @return array{enabled: bool, pending: bool, confirmed: bool, backup_remaining: int, password_turn_off: bool, self_disable: array{allowed: bool, refusal: string}}
 	 */
 	public function status( int $user_id ): array {
 		$enabled = $this->enabled( $user_id );
@@ -258,6 +258,9 @@ final class Manager {
 			// only while safe mode is on, the way back for an account whose
 			// phone and backup codes are both gone.
 			'password_turn_off' => $enabled && self::paused_for( $user_id ),
+			// Whether Turn off is offered at all, and why not when it isn't:
+			// the Protection tab offered one the route then refused (#788).
+			'self_disable'      => $enabled ? $this->self_disable_state( $user_id ) : array( 'allowed' => true, 'refusal' => '' ),
 		);
 	}
 
@@ -542,6 +545,84 @@ final class Manager {
 	}
 
 	/**
+	 * Why this account may not turn its own factor off, said where it can be
+	 * changed: on the turn-off's refusal, the Protection tab and the profile.
+	 *
+	 * Somebody who sets that requirement on this site is told how to lift it.
+	 * Sent to "an administrator", the site's only one was sent to nobody: the
+	 * administrator's route refuses one's own account (#1794). A requirement
+	 * another plugin holds through `bettershield_two_factor_self_disable_allowed`
+	 * is named by that plugin, through the filter below: these words name
+	 * only this plugin's own settings.
+	 *
+	 * @return array{allowed: bool, refusal: string}
+	 */
+	private function self_disable_state( int $user_id ): array {
+		$user = get_userdata( $user_id );
+
+		if ( ! $user instanceof \WP_User || $this->self_disable_allowed( $user ) ) {
+			return array(
+				'allowed' => true,
+				'refusal' => '',
+			);
+		}
+
+		return array(
+			'allowed' => false,
+			'refusal' => $this->self_disable_refusal( $user ),
+		);
+	}
+
+	public function self_disable_refusal( \WP_User $user ): string {
+		return $this->refusal_said( $user )[0];
+	}
+
+	/**
+	 * The refusal when it names a way out this person can take, or '' when it
+	 * only sends them to an administrator: the profile then says to ask one,
+	 * rather than "do that" after a sentence with nothing to do (#788).
+	 */
+	public function self_disable_way_out( \WP_User $user ): string {
+		list( $said, $to_an_administrator ) = $this->refusal_said( $user );
+
+		return $to_an_administrator ? '' : $said;
+	}
+
+	/**
+	 * @return array{0: string, 1: bool} The refusal, and whether it is still
+	 *                                   this plugin's "an administrator can do
+	 *                                   it for you", unchanged by the filter.
+	 */
+	private function refusal_said( \WP_User $user ): array {
+		$own     = array_intersect( (array) $user->roles, (array) Policy::instance()->settings()['roles'] );
+		$manages = user_can( $user, \BetterShield\Capabilities::MANAGE );
+
+		// An account required by name, in no required role, is not told
+		// its role is the reason (#3220).
+		if ( Policy::instance()->required_by_name_only( $user ) ) {
+			$named   = $manages;
+			$message = $named
+				? __( 'Your site requires two-factor for your account. To turn it off, first remove yourself under "Also require it for these people".', 'bettershield' )
+				: __( 'Your site requires two-factor for your account, so you cannot turn it off. An administrator can do it for you.', 'bettershield' );
+		} else {
+			$named   = array() !== $own && $manages;
+			$message = $named
+				? __( 'Your role requires two-factor. To turn it off, first untick your role under "Require two-factor for these roles".', 'bettershield' )
+				: __( 'Your role requires two-factor, so you cannot turn it off. An administrator can do it for you.', 'bettershield' );
+		}
+
+		/**
+		 * Filters why an account may not turn its own two-factor off.
+		 *
+		 * @param string   $message The sentence, naming where the requirement can be changed.
+		 * @param \WP_User $user    The account.
+		 */
+		$said = (string) apply_filters( 'bettershield_two_factor_self_disable_refusal', $message, $user );
+
+		return array( $said, ! $named && $said === $message );
+	}
+
+	/**
 	 * Self-service disable, proving possession with a current code or a
 	 * backup code. An administrator disabling someone else goes through
 	 * disable_for() instead, which requires the capability and not the code
@@ -555,33 +636,7 @@ final class Manager {
 		}
 
 		if ( ! $this->self_disable_allowed( $user ) ) {
-			/*
-			 * Somebody who sets that requirement on this site is told how to
-			 * lift it. Sent to "an administrator", the site's only one was
-			 * sent to nobody: the administrator's route refuses one's own
-			 * account (#1794).
-			 */
-			$own = array_intersect( (array) $user->roles, (array) Policy::instance()->settings()['roles'] );
-
-			// An account required by name, in no required role, is not told
-			// its role is the reason (#3220).
-			if ( Policy::instance()->required_by_name_only( $user ) ) {
-				return new \WP_Error(
-					'bettershield_two_factor_required_by_policy',
-					user_can( $user, \BetterShield\Capabilities::MANAGE )
-						? __( 'Your site requires two-factor for your account. To turn it off, first remove yourself under "Also require it for these people".', 'bettershield' )
-						: __( 'Your site requires two-factor for your account, so you cannot turn it off. An administrator can do it for you.', 'bettershield' ),
-					array( 'status' => 403 )
-				);
-			}
-
-			return new \WP_Error(
-				'bettershield_two_factor_required_by_policy',
-				array() !== $own && user_can( $user, \BetterShield\Capabilities::MANAGE )
-					? __( 'Your role requires two-factor. To turn it off, first untick your role under "Require two-factor of a role".', 'bettershield' )
-					: __( 'Your role requires two-factor, so you cannot turn it off. An administrator can do it for you.', 'bettershield' ),
-				array( 'status' => 403 )
-			);
+			return new \WP_Error( 'bettershield_two_factor_required_by_policy', $this->self_disable_refusal( $user ), array( 'status' => 403 ) );
 		}
 
 		$checked = self::offers_a_code( $code ) ? $this->check_code( $user->ID, $code ) : false;

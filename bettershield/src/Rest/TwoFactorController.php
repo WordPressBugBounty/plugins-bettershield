@@ -535,7 +535,17 @@ final class TwoFactorController {
 					// comes off through the route that asks for a current code,
 					// so nobody at an unlocked screen can remove it.
 					if ( get_current_user_id() === $user_id ) {
-						return new \WP_Error( 'bettershield_own_two_factor', __( 'To turn off your own two-factor, use Turn off in your two-factor settings.', 'bettershield' ), array( 'status' => 403 ) );
+						// A rule that holds the account offers no Turn off
+						// there, so it is told where the rule is instead (#788).
+						$own = wp_get_current_user();
+
+						return new \WP_Error(
+							'bettershield_own_two_factor',
+							Manager::instance()->self_disable_allowed( $own )
+								? __( 'To turn off your own two-factor, use Turn off in your two-factor settings.', 'bettershield' )
+								: Manager::instance()->self_disable_refusal( $own ),
+							array( 'status' => 403 )
+						);
 					}
 
 					// Managing this plugin is not the same as having any say

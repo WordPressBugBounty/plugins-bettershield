@@ -453,7 +453,11 @@ final class Items {
 			'own_auto_updates' => array(
 				'group'       => 'execution',
 				'reversible'  => true,
-				'title'       => __( 'BetterShield auto-updates', 'bettershield' ),
+				'title'       => sprintf(
+					/* translators: %s: the plugin's name, or the label the site owner gave it. */
+					__( '%s auto-updates', 'bettershield' ),
+					\BetterShield\Support\Branding::name()
+				),
 				'description' => sprintf(
 					/* translators: %s: the plugin's name. */
 					__( 'Turns on auto-updates for %s only.', 'bettershield' ),
@@ -462,7 +466,11 @@ final class Items {
 				'detail'      => __( 'Each release, and the fixes in it, then arrives without waiting for someone to press Update.', 'bettershield' ),
 				'reverts'     => static function (): array {
 					return array(
-						__( 'BetterShield waits for someone to press Update again, unless its auto-updates were switched off since.', 'bettershield' ),
+						sprintf(
+							/* translators: %s: the plugin's name, or the label the site owner gave it. */
+							__( '%s waits for someone to press Update again, unless its auto-updates were switched off since.', 'bettershield' ),
+							\BetterShield\Support\Branding::name()
+						),
 					);
 				},
 				'effect'      => static function (): array {

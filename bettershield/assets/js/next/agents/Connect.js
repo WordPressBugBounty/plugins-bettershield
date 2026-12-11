@@ -28,6 +28,7 @@ import './Connect.css';
 import apiFetch from '@wordpress/api-fetch';
 import { Fragment, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import brand from '../setup/brand';
 import { READ_ONLY, READ_WRITE, appScopePhrase, neverDone, prettyRoutedState, scopePhrase, testSentence } from '../../agents/phrases';
 import { tabUrl } from '../../nav';
 import { formatTime, isWorking, useResource, useStore } from '../../store';
@@ -517,13 +518,13 @@ export function hubToolWarnings( app, unticked ) {
 	if ( unticked.includes( 'get-hub-link' ) ) {
 		warnings.push(
 			app.hub_link_on
-				? __( 'BetterShield Hub will keep getting this site’s events until the Hub link is turned off and on.', 'bettershield' )
-				: __( 'If the Hub link is turned on later, BetterShield Hub won’t take this site’s events.', 'bettershield' )
+				? sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s Hub will keep getting this site’s events until the Hub link is turned off and on.', 'bettershield' ), brand() )
+				: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'If the Hub link is turned on later, %s Hub won’t take this site’s events.', 'bettershield' ), brand() )
 		);
 	}
 
 	if ( unticked.includes( 'get-security-overview' ) && unticked.includes( 'get-security-posture' ) ) {
-		warnings.push( __( 'BetterShield Hub will stop getting this site’s score and findings.', 'bettershield' ) );
+		warnings.push( sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s Hub will stop getting this site’s score and findings.', 'bettershield' ), brand() ) );
 	}
 
 	return warnings;

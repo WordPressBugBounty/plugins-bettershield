@@ -3,12 +3,13 @@
  * An owner's label on the admin chrome of their own site.
  *
  * The plugin draws its own name in a handful of places an owner looks at
- * every day: the admin menu, the screens' sidebar, the dashboard widget and
- * the Quick Setup. An add-on may answer `bettershield_branding` with a name,
+ * every day: the admin menu, the screens' sidebar, the dashboard widget, the
+ * Quick Setup, and the plugin's own name on Settings and Findings, the
+ * vulnerability feed's name included. An add-on may answer `bettershield_branding` with a name,
  * an image and whether the support links are shown, and those places use
  * them. Without an answer nothing here changes anything.
  *
- * Only that chrome. Everything a person reads when something has gone
+ * Only those screens. Everything a person reads when something has gone
  * wrong, or has to recognize to get back in, keeps this plugin's name
  * whatever the filter says: the Plugins screen rows, the add-on's license
  * notice, Site Health, alert and recovery mail, the recovery pages, notices

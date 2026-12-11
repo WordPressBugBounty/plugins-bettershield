@@ -496,6 +496,17 @@ final class Listeners {
 	 * @param mixed $user     The WP_User being removed.
 	 */
 	public function on_user_deleted( int $user_id, $reassign = null, $user = null ): void {
+		/*
+		 * On a network `wp_delete_user()` takes the person off one site and
+		 * still fires this, with the account and its other memberships left
+		 * in place; `remove_user_from_blog` has already recorded that and
+		 * cleared what was kept for this site. Only `wpmu_delete_user()`,
+		 * which fires this after the row is gone, deletes the account.
+		 */
+		if ( ! self::account_gone( $user_id ) ) {
+			return;
+		}
+
 		// A check may read what this changed.
 		\BetterShield\Plugin::owe_audit_for_change();
 
@@ -537,6 +548,15 @@ final class Listeners {
 		// can never be used and never be removed by its owner. On a network the
 		// table holding it is the network's, so this is the only moment it goes.
 		\BetterShield\Passkeys\Store::forget_user( $user_id );
+	}
+
+	/**
+	 * Whether `deleted_user` is the end of the account rather than of one
+	 * membership: always on a single site, and on a network only once the
+	 * account row is gone.
+	 */
+	public static function account_gone( int $user_id ): bool {
+		return ! is_multisite() || false === get_userdata( $user_id );
 	}
 
 	/**

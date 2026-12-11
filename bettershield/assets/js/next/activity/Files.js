@@ -599,7 +599,11 @@ function PackageRow( { change, onAdopt, busy, column = false } ) {
 								{ pkg.files.map( ( file ) => (
 									<li key={ file.path } className="bs-ds-files__pkgfile">
 										<Path path={ file.path } />
-										{ mayManage() && comparable ? (
+										{ /* Added by this copy, or published and not in it: named, and
+										     with no two sides to compare (#3248). */ }
+										{ 'added' === file.kind ? <span className="bs-ds-files__line">{ __( 'Not in the official download', 'bettershield' ) }</span> : null }
+										{ 'missing' === file.kind ? <span className="bs-ds-files__line">{ __( 'Missing from this copy', 'bettershield' ) }</span> : null }
+										{ mayManage() && comparable && ( ! file.kind || 'changed' === file.kind ) ? (
 											<Button
 												type="secondary"
 												size="sm"
@@ -3630,14 +3634,15 @@ export default function Files() {
 
 	const watchedNote = watched.length
 		? sprintf(
-				/* translators: %s: how many plugins have no published copy. */
+				/* translators: 1: how many plugins have no published copy, 2: the plugin's name, or the label the site owner gave it. */
 				_n(
-					'%s plugin isn’t on WordPress.org, so its files are compared with how they were when BetterShield first checked them.',
-					'%s plugins aren’t on WordPress.org, so their files are compared with how they were when BetterShield first checked them.',
+					'%1$s plugin isn’t on WordPress.org, so its files are compared with how they were when %2$s first checked them.',
+					'%1$s plugins aren’t on WordPress.org, so their files are compared with how they were when %2$s first checked them.',
 					watched.length,
 					'bettershield'
 				),
-				formatCount( watched.length )
+				formatCount( watched.length ),
+				brand()
 		  )
 		: '';
 	const missedNote = notCompared.length

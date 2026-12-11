@@ -55,6 +55,7 @@ const ENDPOINTS = {
 	passwordPolicy: '/bettershield/v1/settings/password-policy',
 	uninstall: '/bettershield/v1/settings/uninstall',
 	sudo: '/bettershield/v1/settings/sudo',
+	publisherChecksums: '/bettershield/v1/settings/publisher-checksums',
 	lockdown: '/bettershield/v1/lockdown',
 	securityTxt: '/bettershield/v1/settings/security-txt',
 	loginProtection: '/bettershield/v1/login-protection',
@@ -86,6 +87,7 @@ export function StoreProvider( { children } ) {
 		passwordPolicy: IDLE,
 		uninstall: IDLE,
 		sudo: IDLE,
+		publisherChecksums: IDLE,
 		lockdown: IDLE,
 		securityTxt: IDLE,
 		loginProtection: IDLE,
@@ -1452,7 +1454,7 @@ export function StoreProvider( { children } ) {
 						// rather than patched: what came back is whatever the
 						// validator accepted, which is not always what was
 						// asked for.
-						[ 'loginProtection', 'passwordPolicy', 'alerts', 'securityTxt', 'twoFactorPolicy', 'sudo', 'uninstall', 'abilities' ].forEach(
+						[ 'loginProtection', 'passwordPolicy', 'alerts', 'securityTxt', 'twoFactorPolicy', 'sudo', 'publisherChecksums', 'uninstall', 'abilities' ].forEach(
 							( key ) => load( key, { force: true } )
 						);
 						postureMoved();
@@ -1595,6 +1597,7 @@ export function StoreProvider( { children } ) {
 								'passkeyPolicy',
 								'securityTxt',
 								'sudo',
+								'publisherChecksums',
 								'abilities',
 								'alerts',
 								'uninstall',
@@ -1700,6 +1703,23 @@ export function StoreProvider( { children } ) {
 					then: ( data ) => {
 						if ( data ) {
 							put( 'sudo', { status: 'ready', data } );
+						}
+
+						// The switch records a way back on the undo list.
+						if ( resources.settingsUndo.status !== 'idle' ) {
+							load( 'settingsUndo', { force: true } );
+						}
+					},
+				} ),
+
+			savePublisherChecksums: ( enabled ) =>
+				act( {
+					path: '/bettershield/v1/settings/publisher-checksums',
+					key: 'publisherChecksums',
+					data: { enabled },
+					then: ( data ) => {
+						if ( data ) {
+							put( 'publisherChecksums', { status: 'ready', data } );
 						}
 
 						// The switch records a way back on the undo list.

@@ -305,8 +305,21 @@ final class PasswordHold {
 		}
 	}
 
-	/** An account that is deleted takes its hold with it. */
+	/**
+	 * An account that is deleted takes its hold with it. On a network
+	 * `deleted_user` also fires when somebody is only taken off one site,
+	 * and the hold is the account's on every site, so it stays then.
+	 */
 	public static function account_deleted( int $id ): void {
+		if ( ! \BetterShield\Events\Listeners::account_gone( $id ) ) {
+			return;
+		}
+
+		self::forget( $id );
+	}
+
+	/** The network deletes the account: its hold goes before the row does. */
+	public static function forget( int $id ): void {
 		if ( ! self::has( $id ) ) {
 			return;
 		}
@@ -325,6 +338,6 @@ final class PasswordHold {
 		add_action( 'validate_password_reset', array( self::class, 'check_reset' ), 10, 2 );
 		add_action( 'profile_update', array( self::class, 'profile_updated' ), 10, 3 );
 		add_action( 'deleted_user', array( self::class, 'account_deleted' ) );
-		add_action( 'wpmu_delete_user', array( self::class, 'account_deleted' ) );
+		add_action( 'wpmu_delete_user', array( self::class, 'forget' ) );
 	}
 }

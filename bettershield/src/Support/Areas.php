@@ -58,9 +58,12 @@ final class Areas {
 	 *
 	 * Translated, so this must not be called before init.
 	 *
+	 * @param bool $labeled Whether the plugin's own area carries the owner's
+	 *                      label. Mail keeps the plugin's name whatever the
+	 *                      label says, so what it sends asks for false.
 	 * @return array<string, string>
 	 */
-	public static function all(): array {
+	public static function all( bool $labeled = true ): array {
 		return array(
 			self::ACCESS        => __( 'Sign-in & accounts', 'bettershield' ),
 			self::EXPOSURE      => __( 'Public information about your site', 'bettershield' ),
@@ -68,7 +71,7 @@ final class Areas {
 			self::CONFIGURATION => __( 'Site settings', 'bettershield' ),
 			self::EXTENSIONS    => __( 'Updates & extensions', 'bettershield' ),
 			/* translators: %s: the plugin's name, or the label the site owner gave it. */
-			self::PLUGIN        => sprintf( __( '%s itself', 'bettershield' ), \BetterShield\Support\Branding::name() ),
+			self::PLUGIN        => sprintf( __( '%s itself', 'bettershield' ), $labeled ? \BetterShield\Support\Branding::name() : __( 'BetterShield', 'bettershield' ) ),
 		);
 	}
 

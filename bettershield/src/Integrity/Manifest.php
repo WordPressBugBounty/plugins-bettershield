@@ -114,6 +114,9 @@ final class Manifest {
 	private const THEME_FILE_MAX_BYTES      = 16777216;
 	private const THEME_PACKAGE_MAX_ENTRIES = 10000;
 
+	/** Whether WPDeveloper's checksum servers may be asked: '1' or '0', on when absent. */
+	public const PUBLISHER_OPTION = 'bettershield_publisher_checksums';
+
 	/** The publisher's checksums, in wordpress.org's own format. */
 	private const PUBLISHER_URL = 'https://checksums.wpdeveloper.com/plugin-checksums/%s/%s.json';
 
@@ -343,7 +346,9 @@ final class Manifest {
 
 		$key    = self::cache_key( self::CONTEXT_PLUGIN, $slug, $version );
 		$cached = self::cached( $key );
-		if ( null !== $cached ) {
+		// A publisher's list kept from before the lookup was turned off is
+		// not used: the plugin is not checked while it is off.
+		if ( null !== $cached && ( self::SOURCE_PUBLISHER !== $cached['source'] || self::publisher_lookups() ) ) {
 			return $cached;
 		}
 
@@ -691,13 +696,86 @@ final class Manifest {
 	}
 
 	/**
+	 * Whether WPDeveloper's checksum servers may be asked for its own paid
+	 * plugins. On unless the owner turned it off.
+	 */
+	public static function publisher_lookups(): bool {
+		// On a network with one file check for every site, the main site runs
+		// it, so the main site's answer is the network's.
+		return '0' !== (string) Shared::option( self::PUBLISHER_OPTION, '1' );
+	}
+
+	/**
+	 * Whether the current account may turn the lookup on or off. On a network
+	 * with one file check for every site, that is a network administrator's
+	 * choice, as the check itself is.
+	 */
+	public static function may_change_publisher_lookups(): bool {
+		return ! Shared::applies() || is_super_admin();
+	}
+
+	/**
+	 * Turn the lookup on or off, with its way back and its record.
+	 *
+	 * Every manifest cached so far is forgotten, so a list fetched while it
+	 * was on doesn't keep a plugin checked after it is off, and a plugin
+	 * remembered as not published while it was off is asked again once it is
+	 * on.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function set_publisher_lookups( bool $enabled ) {
+		// Saved where it is read: on the main site, for a shared check.
+		if ( Shared::elsewhere() ) {
+			switch_to_blog( (int) get_main_site_id() );
+
+			try {
+				return self::set_publisher_lookups( $enabled );
+			} finally {
+				restore_current_blog();
+			}
+		}
+
+		$was  = self::publisher_lookups();
+		$undo = \BetterShield\Undo\SettingsLedger::record( 'publisher_checksums', array( 'enabled' => $was ), array( 'enabled' => $enabled ) );
+
+		if ( false === $undo ) {
+			return new \WP_Error(
+				'bettershield_ledger_failed',
+				__( 'Nothing was changed: the undo record could not be saved.', 'bettershield' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		update_option( self::PUBLISHER_OPTION, $enabled ? '1' : '0', false );
+
+		if ( $was !== $enabled ) {
+			self::forget_all();
+		}
+
+		\BetterShield\Events\Writer::instance()->record(
+			'setting_changed',
+			\BetterShield\Events\Writer::SEVERITY_MEDIUM,
+			array(
+				'object_type' => 'setting',
+				'object_id'   => self::PUBLISHER_OPTION,
+				'context'     => array( 'enabled' => $enabled ),
+			)
+		);
+
+		return true;
+	}
+
+	/**
 	 * Where a plugin's publisher lists its checksums, in the order to ask.
-	 * Nothing for a plugin off the fixed list.
+	 * Nothing for a plugin off the fixed list, and nothing at all while the
+	 * owner has the lookup turned off: those plugins are then not checked,
+	 * as any plugin WordPress.org has no checksums for.
 	 *
 	 * @return string[] Addresses with a slug and a version still to fill in.
 	 */
 	private static function publisher_urls( string $slug ): array {
-		if ( ! self::from_publisher( $slug ) ) {
+		if ( ! self::from_publisher( $slug ) || ! self::publisher_lookups() ) {
 			return array();
 		}
 

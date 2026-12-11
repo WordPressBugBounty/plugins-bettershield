@@ -123,6 +123,12 @@ final class IncomingPackage {
 	private const MAX_SHOWN = 10;
 
 	/**
+	 * What a trusted copy records for a published file it does not have, in
+	 * place of a hash. No hash is this word.
+	 */
+	public const MISSING = 'missing';
+
+	/**
 	 * Seconds this request has already spent looking things up.
 	 *
 	 * Static because the unit being bounded is the request, not the plugin:
@@ -432,6 +438,16 @@ final class IncomingPackage {
 			return;
 		}
 
+		/*
+		 * Something published arrived changed, so the copy is one the owner
+		 * reviews and may trust. What the copy adds, and the published files
+		 * it does not have, are part of that copy: the file check raises them
+		 * as well, and a trust that left them out came back on the next check
+		 * as an added file that can run, at Critical (#3248). Without a
+		 * changed file they are left to the file check, as before.
+		 */
+		$result['differs'] += $result['extra'];
+
 		$adoption = self::adoption( $slug );
 		$adopted  = null !== $adoption && (string) ( $adoption['version'] ?? '' ) === $version
 			? (array) ( $adoption['files'] ?? array() )
@@ -628,14 +644,24 @@ final class IncomingPackage {
 
 		$files = array();
 
+		/*
+		 * Every file kept, not the first few: trusting covers each one, so
+		 * the list to review names each one. Ten were named while the trust
+		 * took up to 200, files the copy adds among them (#3248).
+		 */
 		foreach ( (array) ( $open['files'] ?? array() ) as $path => $pair ) {
-			if ( count( $files ) >= self::MAX_SHOWN ) {
+			if ( count( $files ) >= self::MAX_MISMATCH_FILES ) {
 				break;
 			}
+
+			$found = (string) ( $pair['found'] ?? '' );
 
 			$files[] = array(
 				'path'      => (string) $path,
 				'published' => (string) ( $pair['published'] ?? '' ),
+				// Changed, added by this copy, or published and not in it:
+				// only a changed file has two sides to compare.
+				'kind'      => self::MISSING === $found ? 'missing' : ( '' === (string) ( $pair['published'] ?? '' ) ? 'added' : 'changed' ),
 			);
 		}
 
@@ -971,17 +997,29 @@ final class IncomingPackage {
 				continue;
 			}
 
-			$ids = $wpdb->get_col(
-				$wpdb->prepare(
-					"SELECT id FROM %i WHERE site_id = 0 AND path_hash = %s AND slug = %s AND version = %s AND hash_after = %s AND change_type <> %s AND status = 'suppressed'",
-					$table,
-					hash( 'sha256', $prefix . (string) $relative ),
-					$slug,
-					$version,
-					(string) $hash,
-					self::CHANGE_TYPE
+			// A published file the copy did not have was closed as a removed
+			// row, which holds no hash to match (#3248).
+			$ids = self::MISSING === (string) $hash
+				? $wpdb->get_col(
+					$wpdb->prepare(
+						"SELECT id FROM %i WHERE site_id = 0 AND path_hash = %s AND slug = %s AND version = %s AND hash_after IS NULL AND change_type = 'removed' AND status = 'suppressed'",
+						$table,
+						hash( 'sha256', $prefix . (string) $relative ),
+						$slug,
+						$version
+					)
 				)
-			);
+				: $wpdb->get_col(
+					$wpdb->prepare(
+						"SELECT id FROM %i WHERE site_id = 0 AND path_hash = %s AND slug = %s AND version = %s AND hash_after = %s AND change_type <> %s AND status = 'suppressed'",
+						$table,
+						hash( 'sha256', $prefix . (string) $relative ),
+						$slug,
+						$version,
+						(string) $hash,
+						self::CHANGE_TYPE
+					)
+				);
 
 			foreach ( array_map( 'intval', is_array( $ids ) ? $ids : array() ) as $id ) {
 				if ( isset( $kept[ $id ] ) ) {
@@ -1099,7 +1137,7 @@ final class IncomingPackage {
 	 *
 	 * @param string      $version  The version the file is being compared at.
 	 * @param string      $relative The file's path inside the package.
-	 * @param string|null $hash     The hash found on disk, or null when it is gone.
+	 * @param string|null $hash     The hash found on disk, MISSING when the file is not there, or null when it can't be read.
 	 */
 	public static function covers( string $slug, string $version, string $relative, ?string $hash ): bool {
 		if ( '' === $version || null === $hash || '' === $hash ) {
@@ -1252,11 +1290,12 @@ final class IncomingPackage {
 	/**
 	 * Hash what arrived and compare it with what was published.
 	 *
-	 * A file the manifest does not mention is not reported. Publishers ship
-	 * things the checksum list does not carry, and the question being asked
-	 * here is whether what was published arrived intact — not whether the
-	 * package holds anything extra, which the file check answers later and
-	 * with the site's own context.
+	 * Whether what was published arrived intact is `differs`. What the
+	 * package holds besides, and the published files it does not have, are
+	 * `extra`: not a difference on their own, since publishers ship things
+	 * the checksum list does not carry, but part of the copy the owner
+	 * reviews and trusts when something did differ, because the file check
+	 * reports them too.
 	 *
 	 * Three counts come back rather than one, because "no differences" is not
 	 * a result on its own: how many paths were reachable, how many of those
@@ -1270,14 +1309,16 @@ final class IncomingPackage {
 	 * to become the site.
 	 *
 	 * @param array{algo: string, files: array<string, string>, version: string} $manifest
-	 * @return array{differs: array<string, string>, partial: bool, checked: int, considered: int, present: int}
+	 * @return array{differs: array<string, string>, extra: array<string, string>, partial: bool, checked: int, considered: int, present: int}
 	 */
 	private static function compare( string $source, array $manifest ): array {
 		$root       = trailingslashit( $source );
 		$differs    = array();
+		$extra      = array();
 		$considered = 0;
 		$present    = 0;
 		$checked    = 0;
+		$hashed     = 0;
 		$bytes      = 0;
 		$partial    = false;
 
@@ -1307,10 +1348,12 @@ final class IncomingPackage {
 
 			$absolute = $root . $relative;
 
-			// Absent from the package. Publishers drop files between versions
-			// and the manifest is per version, so this is only interesting
-			// when it is present and different.
+			// Absent from the package. Not a difference on its own, as
+			// publishers drop files the list still carries; it joins the copy
+			// to trust when something else differs, as the file check reports
+			// it then too.
 			if ( ! is_file( $absolute ) ) {
+				$extra[ $relative ] = self::MISSING;
 				continue;
 			}
 
@@ -1332,8 +1375,57 @@ final class IncomingPackage {
 			}
 		}
 
+		/*
+		 * The files the list does not carry, walked as the file check walks
+		 * a plugin, so the same files it would report as added are named
+		 * here. Inside the same budget: a package past it is partial. Only
+		 * when something published differs, the one case they are used in:
+		 * a clean package is not walked, nor called partial for its size.
+		 */
+		if ( ! $partial && array() !== $differs ) {
+			$walk = Targets::walk(
+				array(
+					'root'    => untrailingslashit( $root ),
+					'context' => Manifest::CONTEXT_PLUGIN,
+				),
+				array_map( 'strval', array_keys( $manifest['files'] ) ),
+				self::MAX_FILES
+			);
+
+			// A folder the walk sets aside is one the file check does not
+			// report from either.
+			$partial = $partial || $walk['truncated'];
+
+			foreach ( $walk['paths'] as $relative ) {
+				$relative = (string) $relative;
+
+				if ( isset( $manifest['files'][ $relative ] ) || ! Manifest::is_safe_relative_path( $relative ) || Targets::is_expected_extra( array( 'context' => Manifest::CONTEXT_PLUGIN ), $relative ) ) {
+					continue;
+				}
+
+				if ( $checked + $hashed >= self::MAX_FILES || $bytes >= self::MAX_BYTES ) {
+					$partial = true;
+					break;
+				}
+
+				$absolute = $root . $relative;
+				$bytes   += max( 0, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) );
+				$actual   = Manifest::hash_file( $absolute, (string) $manifest['algo'] );
+
+				// Counted apart from `checked`, which is of the published
+				// files: an added file read is not a published one read, and
+				// counting it there hid a package none of whose published
+				// files could be read.
+				if ( null !== $actual ) {
+					++$hashed;
+					$extra[ $relative ] = $actual;
+				}
+			}
+		}
+
 		return array(
 			'differs'    => $differs,
+			'extra'      => $extra,
 			'partial'    => $partial,
 			'checked'    => $checked,
 			'considered' => $considered,

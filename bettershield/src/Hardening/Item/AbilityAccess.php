@@ -69,6 +69,12 @@ final class AbilityAccess {
 	 * the finding runs. Whatever was passed is not a list anybody may hand
 	 * this item.
 	 *
+	 * While the item is on, what it covers reads as refused to the probe, so
+	 * the probe alone finds nothing open once everything is covered: that
+	 * read as "nothing to limit", and a settings copy of the site, or a
+	 * comparison with one, refused the item it had just saved (#3249). The
+	 * covered list stands, with anything opened since added to it.
+	 *
 	 * @param array<string, mixed> $options Ignored.
 	 * @return array{abilities: string[]}|\WP_Error
 	 */
@@ -76,6 +82,14 @@ final class AbilityAccess {
 		unset( $options );
 
 		$open = AgentSurface::low_privilege_writes();
+
+		if ( Manager::instance()->is_active( self::ITEM ) ) {
+			$all = array_values( array_unique( array_merge( self::covered( Manager::instance()->item_state( self::ITEM ) ), array_values( $open ) ) ) );
+
+			if ( array() !== $all ) {
+				return array( 'abilities' => $all );
+			}
+		}
 
 		if ( array() === $open ) {
 			return new \WP_Error( 'bettershield_no_open_abilities', self::nothing_open() );
@@ -138,6 +152,9 @@ final class AbilityAccess {
 	public static function enforce( array $state ): void {
 		unset( $state );
 
+		// The probe's answers in this request were given before the change.
+		AgentSurface::forget_probes();
+
 		if ( self::filters_every_check() ) {
 			add_filter( 'wp_ability_permission_result', array( self::class, 'refuse' ), PHP_INT_MAX, 2 );
 
@@ -155,6 +172,15 @@ final class AbilityAccess {
 
 		remove_filter( 'wp_ability_permission_result', array( self::class, 'refuse' ), PHP_INT_MAX );
 		remove_filter( 'wp_register_ability_args', array( self::class, 'wrap' ), PHP_INT_MAX );
+
+		/*
+		 * What was covered is open again, but the probe remembers it as
+		 * refused for the rest of the request. A settings copy undoes the
+		 * item and applies it again in one request: read from that memory,
+		 * the new list held only what had been open before, and every
+		 * ability the item covered was open to non-admins again.
+		 */
+		AgentSurface::forget_probes();
 	}
 
 	/**
@@ -187,6 +213,13 @@ final class AbilityAccess {
 	 * A covered ability's own permission callback, asked only of an account
 	 * that can manage the site.
 	 *
+	 * The wrapped callback asks, each time it runs, whether the item is on
+	 * and still covers the ability, as `refuse()` does. A wrap cannot be taken
+	 * back once the ability has registered, so a wrap that refused for good
+	 * kept refusing after the item was turned off in the same request: a
+	 * settings copy that undoes the item and applies it again then read every
+	 * covered ability as refused, and applied it again without them.
+	 *
 	 * @param array<string, mixed>|mixed $args The registration arguments.
 	 * @param mixed                      $name The ability.
 	 * @return array<string, mixed>|mixed
@@ -198,8 +231,14 @@ final class AbilityAccess {
 
 		$own = $args['permission_callback'];
 
-		$args['permission_callback'] = static function ( ...$input ) use ( $own ) {
-			return current_user_can( 'manage_options' ) ? $own( ...$input ) : false;
+		$name = (string) $name;
+
+		$args['permission_callback'] = static function ( ...$input ) use ( $own, $name ) {
+			if ( Manager::instance()->is_active( self::ITEM ) && self::is_covered( $name ) && ! current_user_can( 'manage_options' ) ) {
+				return false;
+			}
+
+			return $own( ...$input );
 		};
 
 		return $args;

@@ -104,6 +104,9 @@ function settingNames() {
 					comment: __( 'Send floods of comments to moderation', 'bettershield' ),
 					reset: __( 'Slow repeated password reset requests', 'bettershield' ),
 					register: __( 'Slow repeated sign-ups', 'bettershield' ),
+					// Not a form, but limited the same way (#690). Unnamed, its
+					// lines read as the bare key "probe".
+					probe: __( 'Block visitors scanning for hidden files', 'bettershield' ),
 				},
 				fields: {
 					enabled: { own: true, weakens: off },
@@ -120,6 +123,7 @@ function settingNames() {
 		},
 		passkey_policy: {
 			roles: { label: __( 'Roles that sign in with a passkey only', 'bettershield' ), weakens: removed },
+			autofill: { label: __( 'Offer passkeys in the username field', 'bettershield' ) },
 		},
 		network_two_factor_policy: {
 			roles: { label: __( 'Roles that need a second factor', 'bettershield' ), weakens: removed },
@@ -179,6 +183,9 @@ function settingNames() {
 		},
 		sudo: {
 			enabled: { label: __( 'Password confirmation', 'bettershield' ), weakens: off },
+		},
+		publisher_checksums: {
+			enabled: { label: __( 'Checksums for WPDeveloper’s paid plugins', 'bettershield' ), weakens: off },
 		},
 		alerts: {
 			muted: { label: __( 'Mute all alerts', 'bettershield' ), weakens: on },
@@ -268,6 +275,46 @@ function said( value, spoken ) {
 	}
 
 	return String( value );
+}
+
+/**
+ * A setting's name, as this screen and the import preview give it, for a
+ * section of the settings document. The add-on's settings watch names a
+ * difference by it, rather than by its stored key.
+ *
+ * @param {string} section The section's key, e.g. `password_policy`.
+ * @param {string} key     The setting's key, plain or dotted.
+ * @return {string} Its name, or '' where this plugin has none for it.
+ */
+export function settingLabel( section, key ) {
+	const names = settingNames()[ section ];
+
+	if ( ! names ) {
+		return '';
+	}
+
+	const label = nameOf( names, key ).label;
+
+	return label === readable( key ) ? '' : label;
+}
+
+/**
+ * A setting's value in this screen's own words, where the setting has them:
+ * "1 hour" for a window of 60, a weekday for the summary day. The add-on's
+ * settings watch says a difference's values by it, so a label that leaves
+ * the unit out ("Counted within") is not read with a bare number.
+ *
+ * @param {string} section The section's key, e.g. `login_protection`.
+ * @param {string} key     The setting's key, plain or dotted.
+ * @param {*}      value   What the setting holds.
+ * @return {string} The value in words, or '' where this plugin has none for it.
+ */
+export function settingValue( section, key, value ) {
+	const names = settingNames()[ section ];
+	const spoken = names ? nameOf( names, key ).value : null;
+	const words = spoken ? spoken( value ) : undefined;
+
+	return undefined === words || null === words ? '' : String( words );
 }
 
 /**

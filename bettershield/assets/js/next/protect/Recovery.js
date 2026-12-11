@@ -16,6 +16,7 @@ import './Recovery.css';
 
 import { createPortal, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import brand from '../setup/brand';
 import { formatTime, isWorking, useResource, useStore } from '../../store';
 import { copyToClipboard } from '../../ui/copy';
 import { whenPhrase } from '../../ui/when';
@@ -165,6 +166,8 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 	const [ shownId, setShownId ] = useState( '' );
 	const [ copyState, setCopyState ] = useState( 'idle' );
 	const generating = isWorking( busy, 'recovery' );
+	// Which of the two link controls is asking, if either.
+	const [ asking, setAsking ] = useState( '' );
 	const copyRef = useRef( null );
 
 	// The button that made the link is replaced by it, so focus dropped to
@@ -273,24 +276,32 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 				// Replacing a link retires the one the owner holds at once, so
 				// it is asked first, as replacing printed codes is (#3059).
 				! url && exists ? (
+					// While one of the two asks, it has the row: the other
+					// button beside its question read as a third choice.
 					<div className="bs-ds-wayback__controls">
-						<Armed
-							type="primary"
-							label={ __( 'Generate a New Link', 'bettershield' ) }
-							consequence={ __( 'Replace your recovery link? The link you have now stops working at once.', 'bettershield' ) }
-							confirm={ __( 'Replace It', 'bettershield' ) }
-							busy={ generating }
-							disabled={ generating || emailing }
-							onConfirm={ generate }
-						/>
-						<Armed
-							label={ __( 'Email a New Link', 'bettershield' ) }
-							consequence={ __( 'Email a new link to the administration address? The link you have now stops working at once.', 'bettershield' ) }
-							confirm={ __( 'Email It', 'bettershield' ) }
-							busy={ emailing }
-							disabled={ generating || emailing }
-							onConfirm={ email }
-						/>
+						{ 'email' === asking ? null : (
+							<Armed
+								type="primary"
+								label={ __( 'Generate a New Link', 'bettershield' ) }
+								consequence={ __( 'Replace your recovery link? The link you have now stops working at once.', 'bettershield' ) }
+								confirm={ __( 'Replace It', 'bettershield' ) }
+								busy={ generating }
+								disabled={ generating || emailing }
+								onConfirm={ generate }
+								onArmedChange={ ( open ) => setAsking( ( was ) => ( open ? 'generate' : 'generate' === was ? '' : was ) ) }
+							/>
+						) }
+						{ 'generate' === asking ? null : (
+							<Armed
+								label={ __( 'Email a New Link', 'bettershield' ) }
+								consequence={ __( 'Email a new link to the administration address? The link you have now stops working at once.', 'bettershield' ) }
+								confirm={ __( 'Email It', 'bettershield' ) }
+								busy={ emailing }
+								disabled={ generating || emailing }
+								onConfirm={ email }
+								onArmedChange={ ( open ) => setAsking( ( was ) => ( open ? 'email' : 'email' === was ? '' : was ) ) }
+							/>
+						) }
 					</div>
 				) : ! url ? (
 					<div className="bs-ds-wayback__controls">
@@ -812,7 +823,7 @@ function LockdownSwitch() {
 													__( 'Signs out every other dashboard session, including yours on other devices.', 'bettershield' ),
 													__( 'Refuses sign-ins from every account that cannot manage this site.', 'bettershield' ),
 													__( 'Turns off remote publishing (XML-RPC) and passwords used by apps.', 'bettershield' ),
-													__( 'Disconnects AI assistants, connected apps and BetterShield Hub until you lift it.', 'bettershield' ),
+													sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Disconnects AI assistants, connected apps and %s Hub until you lift it.', 'bettershield' ), brand() ),
 													__( 'Stops new registrations.', 'bettershield' ),
 													__( 'Stops installing or updating from the dashboard. Automatic updates still run.', 'bettershield' ),
 													__( 'Still lets you deactivate or delete plugins, and switch or delete themes.', 'bettershield' ),

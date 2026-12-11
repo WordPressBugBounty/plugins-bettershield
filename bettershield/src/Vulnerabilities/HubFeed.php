@@ -34,8 +34,10 @@ final class HubFeed implements Feed {
 		return 'hub-wordfence';
 	}
 
+	/** Named as the sidebar names the Hub, under the owner's label where one is set. */
 	public function label(): string {
-		return __( 'BetterShield Hub', 'bettershield' );
+		/* translators: %s: the plugin's name, or the label the site owner gave it. */
+		return sprintf( __( '%s Hub', 'bettershield' ), \BetterShield\Support\Branding::name() );
 	}
 
 	/** Fetch only with consent, keeping refusals distinct and retries scheduled. */
@@ -80,7 +82,14 @@ final class HubFeed implements Feed {
 	public static function error( string $code = 'intelligence_invalid_response' ): \WP_Error {
 		// What failed, and only that: whether an earlier result is kept is the
 		// screen's to say, and a site that never had one has none (#2136).
-		return new \WP_Error( $code, __( 'BetterShield Hub did not return vulnerability data', 'bettershield' ) );
+		return new \WP_Error(
+			$code,
+			sprintf(
+				/* translators: %s: the plugin's name, or the label the site owner gave it. */
+				__( '%s Hub did not return vulnerability data', 'bettershield' ),
+				\BetterShield\Support\Branding::name()
+			)
+		);
 	}
 
 	/** Validate the complete response before any state is replaced. */

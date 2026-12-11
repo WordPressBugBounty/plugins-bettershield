@@ -10,6 +10,7 @@ import './SiteCard.css';
 
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import brand from '../setup/brand';
 import { tabUrl } from '../../nav';
 import { isWorking, useStore } from '../../store';
 import Alert from '../ui/Alert';
@@ -187,11 +188,16 @@ export default function SiteCard( { identity, onGone } ) {
 					<p className="bs-ds-site__text">
 						{ identity.original
 							? sprintf(
-									/* translators: %s: the live site's address. */
-									__( 'A copy of %s. Alerts are muted, BetterShield Hub can’t connect, and no usage data is sent.', 'bettershield' ),
-									identity.original
+									/* translators: 1: the live site's address, 2: the plugin's name, or the label the site owner gave it. */
+									__( 'A copy of %1$s. Alerts are muted, %2$s Hub can’t connect, and no usage data is sent.', 'bettershield' ),
+									identity.original,
+									brand()
 							  )
-							: __( 'Alerts are muted, BetterShield Hub can’t connect, and no usage data is sent.', 'bettershield' ) }
+							: sprintf(
+									/* translators: %s: the plugin's name, or the label the site owner gave it. */
+									__( 'Alerts are muted, %s Hub can’t connect, and no usage data is sent.', 'bettershield' ),
+									brand()
+							  ) }
 					</p>
 				</div>
 			</Card>

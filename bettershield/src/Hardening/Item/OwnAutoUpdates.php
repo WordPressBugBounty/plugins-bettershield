@@ -64,14 +64,22 @@ final class OwnAutoUpdates {
 			case 'forced':
 				return array(
 					'available' => false,
-					'note'      => __( 'Code on this site already decides whether BetterShield updates itself.', 'bettershield' ),
+					'note'      => sprintf(
+						/* translators: %s: the plugin's name, or the label the site owner gave it. */
+						__( 'Code on this site already decides whether %s updates itself.', 'bettershield' ),
+						\BetterShield\Support\Branding::name()
+					),
 				);
 		}
 
 		if ( self::listed() ) {
 			return array(
 				'available' => false,
-				'note'      => __( 'BetterShield already updates itself.', 'bettershield' ),
+				'note'      => sprintf(
+					/* translators: %s: the plugin's name, or the label the site owner gave it. */
+					__( '%s already updates itself.', 'bettershield' ),
+					\BetterShield\Support\Branding::name()
+				),
 			);
 		}
 
@@ -118,7 +126,11 @@ final class OwnAutoUpdates {
 
 		return new \WP_Error(
 			'bettershield_network_admin_only',
-			__( 'On a network, only a network administrator can turn BetterShield’s auto-updates off.', 'bettershield' ),
+			sprintf(
+				/* translators: %s: the plugin's name, or the label the site owner gave it. */
+				__( 'On a network, only a network administrator can turn %s’s auto-updates off.', 'bettershield' ),
+				\BetterShield\Support\Branding::name()
+			),
 			array( 'status' => 403 )
 		);
 	}
@@ -133,7 +145,15 @@ final class OwnAutoUpdates {
 		unset( $state );
 
 		if ( ! self::listed() ) {
-			return array( 'notes' => array( __( 'BetterShield’s auto-updates were already switched off, so nothing else changed.', 'bettershield' ) ) );
+			return array(
+				'notes' => array(
+					sprintf(
+						/* translators: %s: the plugin's name, or the label the site owner gave it. */
+						__( '%s’s auto-updates were already switched off, so nothing else changed.', 'bettershield' ),
+						\BetterShield\Support\Branding::name()
+					),
+				),
+			);
 		}
 
 		$file = plugin_basename( BETTERSHIELD_FILE );

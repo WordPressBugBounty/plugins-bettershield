@@ -778,6 +778,16 @@ final class Scanner {
 			 * one file outranks the adoption's on the package, and the row
 			 * stays open until the file changes or they mark it again.
 			 */
+			// A published file the trusted copy does not have either (#3248),
+			// unless the owner put its row back in the list.
+			if ( null === $actual && ! file_exists( $absolute ) && self::adoption_covers( $target, $relative, IncomingPackage::MISSING ) ) {
+				if ( ! Restore::taken_back( (string) $target['prefix'] . $relative, IncomingPackage::MISSING ) ) {
+					$closing['suppressed'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
+				}
+
+				continue;
+			}
+
 			if ( self::adoption_covers( $target, $relative, $actual ) ) {
 				self::remember_baseline( $target, $manifest, $relative, (string) $actual, (int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) ); // As above.
 
@@ -920,6 +930,9 @@ final class Scanner {
 			return self::next_target( $state );
 		}
 
+		// Added files a trusted copy covers, closed together once the slice is done.
+		$closing = array();
+
 		foreach ( $slice as $relative ) {
 			$state['cursor'] = (string) $relative;
 			// Counted for the record only: this pass resumes from the cursor
@@ -942,17 +955,37 @@ final class Scanner {
 				continue;
 			}
 
+			$hash = Manifest::hash_file( $absolute, $manifest['algo'] );
+
+			/*
+			 * A file the trusted copy adds, with the hash it had then. One
+			 * changed since is not that copy and is raised like any other
+			 * (#3248). Its row stays open where the owner put it back in the
+			 * list, as for a changed file the copy covers.
+			 */
+			if ( self::adoption_covers( $target, $relative, $hash ) ) {
+				if ( ! Restore::taken_back( (string) $target['prefix'] . $relative, (string) $hash ) ) {
+					$closing['suppressed'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
+				}
+
+				continue;
+			}
+
 			self::record(
 				$target,
 				$manifest,
 				$relative,
 				'added',
 				null,
-				Manifest::hash_file( $absolute, $manifest['algo'] ),
+				$hash,
 				(int) \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) ) // As above.
 			);
 
 			++$state['stats']['added'];
+		}
+
+		if ( array() !== $closing ) {
+			self::close_changes( $closing );
 		}
 
 		// More of this target's disk to walk: the next tick resumes here rather

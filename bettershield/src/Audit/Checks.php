@@ -1829,10 +1829,10 @@ final class Checks {
 
 			'lockouts_not_running'  => array(
 				'group'          => Areas::ACCESS,
-				'title'          => __( 'BetterShield can’t tell your visitors apart, so it may not stop one person guessing passwords, or may lock everyone out', 'bettershield' ),
+				'title'          => __( 'Sign-in protection can’t tell your visitors apart, so it may not stop one person guessing passwords, or may lock everyone out', 'bettershield' ),
 				'severity'       => 'high',
-				'why'            => __( 'Your host or CDN hides each visitor’s real address, so BetterShield either can’t block whoever keeps getting passwords wrong, or blocks everyone sharing that address, you included.', 'bettershield' ),
-				'break_note'     => __( 'Press Fix and tell BetterShield which service sits in front of your site, such as Cloudflare. Your host can give you the details.', 'bettershield' ),
+				'why'            => __( 'Your host or CDN hides each visitor’s real address, so sign-in protection either can’t block whoever keeps getting passwords wrong, or blocks everyone sharing that address, you included.', 'bettershield' ),
+				'break_note'     => __( 'Press Fix and choose which service sits in front of your site, such as Cloudflare. Your host can give you the details.', 'bettershield' ),
 				'hardening_item' => null,
 				'test'           => static function (): ?array {
 					$settings = \BetterShield\Login\Protection::instance()->settings();
@@ -2260,10 +2260,10 @@ final class Checks {
 
 			'own_auto_updates_off'  => array(
 				'group'          => Areas::EXTENSIONS,
-				'title'          => __( 'Automatic updates are off for BetterShield', 'bettershield' ),
+				'title'          => __( 'Automatic updates are off for the site’s security plugin', 'bettershield' ),
 				'severity'       => 'low',
 				'why'            => __( 'New releases, and the security fixes in them, wait until someone presses Update.', 'bettershield' ),
-				'break_note'     => __( 'This does the same as “Enable auto-updates” for BetterShield on the Plugins screen. On a network, a network administrator does this from the main site.', 'bettershield' ),
+				'break_note'     => __( 'This does the same as “Enable auto-updates” for this security plugin on the Plugins screen. On a network, a network administrator does this from the main site.', 'bettershield' ),
 				// One press on a network too, from the main site, where the
 				// network's list is set (#2568): no Open Plugins dead end.
 				'hardening_item' => 'own_auto_updates',
@@ -3099,7 +3099,7 @@ final class Checks {
 				// stalled only once something ran the audit, and stayed open
 				// for a day after the schedule caught up.
 				'live'           => true,
-				'title'          => __( 'BetterShield’s background jobs have stopped running', 'bettershield' ),
+				'title'          => __( 'Background security jobs have stopped running', 'bettershield' ),
 				'severity'       => 'medium',
 				'why'            => __( 'A background job is overdue. File checks, security checks, email summaries and cleanup won’t run until it catches up.', 'bettershield' ),
 				'break_note'     => __( 'Press Fix to try running them now. If it keeps happening, ask your host to set up a cron job; Fix shows the exact line.', 'bettershield' ),

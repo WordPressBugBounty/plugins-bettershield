@@ -593,7 +593,9 @@ final class Restore {
 		$status = in_array( $prior, array( 'new', 'acknowledged' ), true ) ? $prior : 'new';
 
 		if ( ! self::set_triage_status( $change, $status ) ) { return \BetterShield\Abilities\WriteTriage::moved(); }
-		self::take_back( (string) $change->path, (string) $change->hash_after );
+		// A missing file has no hash; a trusted copy that lacks it is told
+		// apart by the word it records in place of one (#3248).
+		self::take_back( (string) $change->path, null === $change->hash_after && 'removed' === (string) $change->change_type ? IncomingPackage::MISSING : (string) $change->hash_after );
 
 		foreach ( $tokens as $token ) {
 			Ledger::mark_reverted( $token );

@@ -325,6 +325,7 @@ if ( ! function_exists( 'bettershield_uninstall_site' ) ) {
 			'bettershield_security_txt',
 			'bettershield_certificate',
 			'bettershield_sudo',
+			'bettershield_publisher_checksums',
 			'bettershield_csp_reports',
 			'bettershield_csp_reach',
 			'bettershield_log_seals',

@@ -27,6 +27,7 @@ import Button from './Button';
  * @param {string}   props.confirm     The confirmation's words, where "Yes, Do It" is not the right ones.
  * @param {boolean}  props.held        The confirmation stays up while the action runs and after it fails, so a
  *                                     retry is one press; it goes with what it acted on.
+ * @param {Function} props.onArmedChange Told true when the question opens and false when it closes.
  * @param {string}   props.aria-label  The resting control's accessible name, where its words are the same on every row.
  * @param {string}   props.aria-describedby The id of a line that says why the resting control cannot be pressed now.
  * @param {Object}   ref               Takes the resting control, so a screen can put focus back on it.
@@ -43,6 +44,7 @@ function Armed(
 		icon = '',
 		confirm: confirmLabel = '',
 		held = false,
+		onArmedChange,
 		'aria-label': name,
 		'aria-describedby': describedBy,
 	},
@@ -53,6 +55,15 @@ function Armed(
 	const confirm = useRef( null );
 	const resting = useRef( null );
 	const wasArmed = useRef( false );
+
+	// A screen with more than one control in a row hears when the question
+	// opens and closes, so it can give the question the row.
+	useEffect( () => {
+		if ( 'function' === typeof onArmedChange ) {
+			onArmedChange( armed );
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- told on a change of state only.
+	}, [ armed ] );
 
 	useEffect( () => {
 		if ( armed ) {

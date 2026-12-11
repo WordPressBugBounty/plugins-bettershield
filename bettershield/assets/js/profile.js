@@ -821,12 +821,27 @@ function reissue() {
 	// Somebody who manages BetterShield lifts the requirement themselves:
 	// sent to "an administrator", a site's only one was sent to nobody.
 	if ( '0' === codesHolder.dataset.turnOff ) {
+		// Where the requirement is set, in the words the route refuses with,
+		// so a rule another plugin holds is named rather than "BetterShield",
+		// where nothing is ticked (#788).
+		// The refusal already says why and where, so it stands on its own:
+		// after "Another site on this network requires…", "Your site requires
+		// two-factor" said the opposite, and "do that" pointed at nothing.
+		const refusal = '1' === codesHolder.dataset.manages ? codesHolder.dataset.refusal : '';
 		const how =
 			'1' === codesHolder.dataset.manages
-				? __( 'To switch phones, first take your account out of the two-factor requirement in BetterShield, then turn it off and set it up again.', 'bettershield' )
+				? __( 'To switch phones, first take your account out of the two-factor requirement, then turn it off and set it up again.', 'bettershield' )
 				: __( 'To switch phones, ask an administrator to turn it off for you, then set it up again.', 'bettershield' );
 
-		codesHolder.append( el( 'p', 'description', __( 'Your site requires two-factor for your account, so you can’t turn it off here.', 'bettershield' ) + ' ' + how ) );
+		codesHolder.append(
+			el(
+				'p',
+				'description',
+				refusal
+					? refusal + ' ' + __( 'To switch phones, turn it off once you can, then set it up again.', 'bettershield' )
+					: __( 'Your site requires two-factor for your account, so you can’t turn it off here.', 'bettershield' ) + ' ' + how
+			)
+		);
 
 		return;
 	}

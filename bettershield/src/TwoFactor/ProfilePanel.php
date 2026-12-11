@@ -217,12 +217,19 @@ final class ProfilePanel {
 			// turn-off the route then refuses. Somebody who manages
 			// BetterShield is told to lift the requirement first: sent to "an
 			// administrator", a site's only one was sent to nobody (#1794).
+			// A refusal that only sends the person to an administrator gets
+			// the "ask an administrator" way to switch phones, even for a
+			// manager: an add-on without its own words says nothing else.
+			$way_out = user_can( $user, Capabilities::MANAGE ) && ! Manager::instance()->self_disable_allowed( $user ) ? Manager::instance()->self_disable_way_out( $user ) : '';
+
 			printf(
-				'<div id="bettershield-2fa-backup-codes" class="bs-profile-2fa" data-remaining="%s" data-password-off="%s" data-turn-off="%s" data-manages="%s"></div>',
+				'<div id="bettershield-2fa-backup-codes" class="bs-profile-2fa" data-remaining="%s" data-password-off="%s" data-turn-off="%s" data-manages="%s" data-refusal="%s"></div>',
 				esc_attr( (string) $remaining ),
 				Manager::instance()->status( (int) $user->ID )['password_turn_off'] ? '1' : '',
 				Manager::instance()->self_disable_allowed( $user ) ? '1' : '0',
-				user_can( $user, Capabilities::MANAGE ) ? '1' : ''
+				user_can( $user, Capabilities::MANAGE ) && '' !== $way_out ? '1' : '',
+				// Where the requirement is set, for somebody who can change it.
+				esc_attr( $way_out )
 			);
 			echo '<noscript><p>' . esc_html__( 'Issuing new backup codes needs JavaScript. Without it, ask an administrator to turn two-factor off for you.', 'bettershield' ) . '</p></noscript>';
 

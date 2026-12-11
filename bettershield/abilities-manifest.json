@@ -1,11 +1,11 @@
 {
     "schema": "bettershield.abilities-manifest/1",
     "plugin": "bettershield",
-    "plugin_version": "1.2.1",
+    "plugin_version": "1.2.2",
     "locale": "en_US",
     "catalog_hashes": {
-        "read": "sha256:7af8054fe2007d64c6b28c9a5e53db21c4b5cb4f700d2011b57c26be07b1cacf",
-        "write": "sha256:a23f7364557e8263de14b739fba56e8643e3188174be9de551b184c2c267cda0"
+        "read": "sha256:fc7ac63aec386e0fd82b7f82ee0e42cf685e7f980b3f4d98c2f26d013b548f2c",
+        "write": "sha256:934efe6ecd75de079201cad516bbeb7565a3dacd4542b9ad5d7a612c36ca4574"
     },
     "limits": {
         "write_per_hour": 5,
@@ -1894,6 +1894,17 @@
                                     },
                                     "first_seen_at": {
                                         "type": "string"
+                                    },
+                                    "severity": {
+                                        "type": "string",
+                                        "enum": [
+                                            "critical",
+                                            "high",
+                                            "medium",
+                                            "low",
+                                            "info"
+                                        ],
+                                        "description": "The grade the site gives this change, the same word the File Changes screen shows for it."
                                     },
                                     "hash_before": {
                                         "type": "string"

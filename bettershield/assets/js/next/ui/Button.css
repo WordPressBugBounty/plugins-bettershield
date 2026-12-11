@@ -253,6 +253,20 @@
 	animation: bs-ds-btn-turn 1s linear infinite;
 }
 
+/* Any other busy button: a small ring in the label's own color turns in
+   front of the label, in place of a leading icon. */
+.bs-ds-app .components-button.bs-ds-btn .bs-ds-btn__spinner {
+	display: inline-block;
+	flex: none;
+	box-sizing: border-box;
+	width: 1em;
+	height: 1em;
+	border: 2px solid currentcolor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: bs-ds-btn-turn 0.8s linear infinite;
+}
+
 @keyframes bs-ds-btn-turn {
 
 	to {
@@ -262,7 +276,8 @@
 
 @media (prefers-reduced-motion: reduce) {
 
-	.bs-ds-app .components-button.bs-ds-btn--turning > .bs-ds-icon:first-child {
+	.bs-ds-app .components-button.bs-ds-btn--turning > .bs-ds-icon:first-child,
+	.bs-ds-app .components-button.bs-ds-btn .bs-ds-btn__spinner {
 		animation: none;
 	}
 }

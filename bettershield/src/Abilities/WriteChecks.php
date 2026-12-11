@@ -12,6 +12,38 @@ final class WriteChecks {
 
 	public const NAMES = array( 'run-audit', 'run-file-check', 'run-recovery-check', 'refresh-incidents', 'monitor-hardening', 'run-vulnerability-check', 'run-scheduled-work', 'recheck-finding', 'recheck-package' );
 
+	/**
+	 * Checks and one-step actions an add-on declares, on the same gates as
+	 * the ones here: the write switch, the hourly allowance and the activity
+	 * record. Each is a name, a label, a description, its input and output
+	 * schemas, and a run callable; a validate callable may refuse an input
+	 * before the allowance is spent. A name this plugin uses is never taken.
+	 *
+	 * Only what needs no plan: an action that changes a protection, an
+	 * account or something outside the site is declared on
+	 * `bettershield_write_abilities` as a plan a person confirms.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function extensions(): array {
+		$filtered = apply_filters( 'bettershield_write_checks', array() );
+		$taken    = array_merge( self::NAMES, array_keys( WriteExtensions::extensions() ), array_column( WriteExtensions::extensions(), 'propose' ) );
+		$out      = array();
+
+		foreach ( is_array( $filtered ) ? $filtered : array() as $short => $spec ) {
+			if ( ! is_string( $short ) || in_array( $short, $taken, true ) || ! preg_match( '/^[a-z][a-z0-9-]{0,51}$/D', $short ) || ! is_array( $spec )
+				|| ! is_string( $spec['label'] ?? null ) || ! is_string( $spec['description'] ?? null )
+				|| ! is_array( $spec['output'] ?? null ) || ! is_callable( $spec['run'] ?? null )
+				|| ( isset( $spec['input'] ) && ! is_array( $spec['input'] ) ) || ( isset( $spec['validate'] ) && ! is_callable( $spec['validate'] ) ) ) {
+				continue;
+			}
+
+			$out[ $short ] = $spec;
+		}
+
+		return $out;
+	}
+
 	/** The findings Check again answers for: the guidance findings, and the domain's records. */
 	public static function recheckable(): array {
 		return array_merge( \BetterShield\Fixes\Guidance::KEYS, array( 'domain_mail_records' ) );
@@ -94,16 +126,38 @@ final class WriteChecks {
 		);
 		$out = array();
 		foreach ( $specs as $short => $spec ) {
-			$out[ 'bettershield/' . $short ] = array(
-				'category' => 'bettershield', 'permission_callback' => array( Registrar::class, 'can_write' ),
-				'label' => $spec['label'], 'description' => $spec['description'],
-				'meta' => array( 'annotations' => array( 'readonly' => false, 'destructive' => false, 'idempotent' => false ), 'show_in_rest' => true ),
-				'input_schema' => array( 'type' => 'object', 'properties' => $spec['input'] ?? array(), 'required' => $spec['required'] ?? array() ),
-				'output_schema' => $spec['output'],
-				'execute_callback' => static function ( $input ) use ( $execute, $short ) { return $execute( $short, $input ); },
-			);
+			$out[ 'bettershield/' . $short ] = self::definition( $short, $spec, $execute );
 		}
 		return $out;
+	}
+
+	/**
+	 * The checks an add-on declares, leaving out any name this plugin already
+	 * defines: the Registrar adds these after its own write abilities.
+	 *
+	 * @param string[] $taken The write ability names this plugin defines.
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function added( callable $execute, array $taken ): array {
+		$out = array();
+		foreach ( self::extensions() as $short => $spec ) {
+			if ( ! in_array( 'bettershield/' . $short, $taken, true ) ) {
+				$out[ 'bettershield/' . $short ] = self::definition( $short, $spec, $execute );
+			}
+		}
+		return $out;
+	}
+
+	/** @param array<string, mixed> $spec */
+	private static function definition( string $short, array $spec, callable $execute ): array {
+		return array(
+			'category' => 'bettershield', 'permission_callback' => array( Registrar::class, 'can_write' ),
+			'label' => $spec['label'], 'description' => $spec['description'],
+			'meta' => array( 'annotations' => array( 'readonly' => false, 'destructive' => false, 'idempotent' => false ), 'show_in_rest' => true ),
+			'input_schema' => array( 'type' => 'object', 'properties' => $spec['input'] ?? array(), 'required' => $spec['required'] ?? array() ),
+			'output_schema' => $spec['output'],
+			'execute_callback' => static function ( $input ) use ( $execute, $short ) { return $execute( $short, $input ); },
+		);
 	}
 
 	private static function object( array $properties ): array {
@@ -112,6 +166,21 @@ final class WriteChecks {
 
 	/** Validate before the hourly allowance is spent, including calls made directly in PHP. */
 	public static function validate( string $short, array $input ): ?\WP_Error {
+		$added = self::extensions()[ $short ] ?? null;
+
+		if ( null !== $added ) {
+			$schema = array( 'type' => 'object', 'properties' => $added['input'] ?? array(), 'required' => $added['required'] ?? array() );
+
+			// Only the declared fields, as the plan pairs take only theirs.
+			if ( array() !== array_diff( array_keys( $input ), array_keys( $schema['properties'] ) ) || true !== rest_validate_value_from_schema( $input, $schema ) ) {
+				return new \WP_Error( 'bettershield_check_input', __( 'That input isn’t one this action takes.', 'bettershield' ), array( 'status' => 400 ) );
+			}
+
+			$refused = isset( $added['validate'] ) ? call_user_func( $added['validate'], $input ) : null;
+
+			return $refused instanceof \WP_Error ? $refused : null;
+		}
+
 		if ( ! in_array( $short, self::NAMES, true ) ) {
 			return new \WP_Error( 'bettershield_unknown_check', __( 'There is no such check.', 'bettershield' ), array( 'status' => 400 ) );
 		}
@@ -134,6 +203,12 @@ final class WriteChecks {
 
 	/** Called only after Registrar has repeated the gate and taken the allowance. */
 	public static function run( string $short, array $input ) {
+		$added = self::extensions()[ $short ] ?? null;
+
+		if ( null !== $added ) {
+			return call_user_func( $added['run'], $input );
+		}
+
 		switch ( $short ) {
 			case 'run-audit':
 				\BetterShield\Audit\ExposedArtifacts::recheck_exposed();

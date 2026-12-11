@@ -213,6 +213,12 @@ final class SettingsLedger {
 				'read'  => static fn(): array => array( 'enabled' => \BetterShield\Rest\Sudo::enabled() ),
 				'write' => static fn( array $v ) => \BetterShield\Rest\Sudo::set_enabled( ! empty( $v['enabled'] ) ),
 			),
+			// The checksum lookup for WPDeveloper's own paid plugins.
+			'publisher_checksums' => array(
+				'label' => __( 'Checksums for WPDeveloper’s paid plugins', 'bettershield' ),
+				'read'  => static fn(): array => array( 'enabled' => \BetterShield\Integrity\Manifest::publisher_lookups() ),
+				'write' => static fn( array $v ) => \BetterShield\Integrity\Manifest::set_publisher_lookups( ! empty( $v['enabled'] ) ),
+			),
 			'uninstall'        => array(
 				'label' => __( 'When BetterShield is deleted', 'bettershield' ),
 				'read'  => static fn(): array => array( 'choice' => \BetterShield\Support\UninstallChoice::choice() ),

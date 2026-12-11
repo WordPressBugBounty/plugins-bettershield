@@ -54,12 +54,17 @@ function Button(
 	// A refresh icon turns while its button's request runs, on every button,
 	// so the press shows until the work it started is done.
 	const turning = Boolean( rest.isBusy ) && SPINNING.includes( icon );
+	// Any other busy button shows a small turning ring in front of its label,
+	// in place of its leading icon, so a press is seen to have started even
+	// where the label stays the same.
+	const working = Boolean( rest.isBusy ) && ! turning;
 	const classes = [
 		'bs-ds-btn',
 		`bs-ds-btn--${ type }`,
 		`bs-ds-btn--${ size }`,
 		iconOnly ? 'bs-ds-btn--icon' : '',
 		turning ? 'bs-ds-btn--turning' : '',
+		working ? 'bs-ds-btn--working' : '',
 		className,
 	]
 		.filter( Boolean )
@@ -67,7 +72,8 @@ function Button(
 
 	return (
 		<CoreButton ref={ ref } className={ classes } { ...rest } accessibleWhenDisabled={ focusable }>
-			{ icon ? <Icon name={ icon } size={ iconSize } tone={ iconTone } /> : null }
+			{ working ? <span className="bs-ds-btn__spinner" aria-hidden="true" /> : null }
+			{ icon && ! working ? <Icon name={ icon } size={ iconSize } tone={ iconTone } /> : null }
 			{ children }
 			{ trailing ? <Icon name={ trailing } size={ 14 } tone={ trailingTone } /> : null }
 		</CoreButton>

@@ -833,6 +833,11 @@ final class Registrar {
 									),
 									'slug'          => array( 'type' => 'string' ),
 									'first_seen_at' => array( 'type' => 'string' ),
+									'severity'      => array(
+										'type'        => 'string',
+										'enum'        => array( 'critical', 'high', 'medium', 'low', 'info' ),
+										'description' => 'The grade the site gives this change, the same word the File Changes screen shows for it.',
+									),
 									'hash_before'   => array( 'type' => 'string' ),
 									'hash_after'    => array( 'type' => 'string' ),
 								),
@@ -1490,7 +1495,7 @@ final class Registrar {
 		$definitions += WriteExtensions::definitions( array( $this, 'run_extension' ), $plan_meta, $act_meta, $plan_fields, $plan_required );
 
 		if ( ! self::deactivation_enabled() ) {
-			return $definitions;
+			return $definitions + $this->added_checks( $definitions );
 		}
 
 		return $definitions + array(
@@ -1546,7 +1551,20 @@ final class Registrar {
 				),
 				'execute_callback' => array( $this, 'deactivate_plugin' ),
 			),
-		);
+		) + $this->added_checks( $definitions );
+	}
+
+	/**
+	 * An add-on's checks, added after every write ability this plugin
+	 * defines, so a name this plugin uses is never one an add-on takes over:
+	 * a plan of this plugin's stays a plan. The reads are registered first,
+	 * and a name already registered is not registered again.
+	 *
+	 * @param array<string, array<string, mixed>> $definitions This plugin's write abilities.
+	 * @return array<string, array<string, mixed>>
+	 */
+	private function added_checks( array $definitions ): array {
+		return WriteChecks::added( array( $this, 'run_check' ), array_keys( $definitions ) );
 	}
 
 	/* ---- the write callbacks ---------------------------------------------------- */
@@ -4086,6 +4104,10 @@ final class Registrar {
 				'context'       => (string) ( $change['context'] ?? '' ),
 				'slug'          => (string) ( $change['slug'] ?? '' ),
 				'first_seen_at' => (string) ( $change['detected_at'] ?? '' ),
+				// The grade the screen shows for the row. Without it a reader
+				// guessed from the kind of change, and a changed translation
+				// or image read as Critical where the site says Low.
+				'severity'      => (string) ( $change['severity'] ?? \BetterShield\Integrity\Scanner::grade_of( (string) ( $change['change_type'] ?? '' ), (string) ( $change['context'] ?? '' ), (string) ( $change['path'] ?? '' ) ) ),
 			);
 		}
 

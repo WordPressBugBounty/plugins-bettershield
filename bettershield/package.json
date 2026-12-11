@@ -1,6 +1,6 @@
 {
 	"name": "bettershield",
-	"version": "1.2.1",
+	"version": "1.2.2",
 	"private": true,
 	"description": "Development tooling for the BetterShield plugin. The plugin itself ships no Node runtime code.",
 	"scripts": {

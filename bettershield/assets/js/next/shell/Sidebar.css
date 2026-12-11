@@ -56,6 +56,15 @@
 	display: flex;
 	align-items: center;
 	gap: var(--bs-ds-space-6);
+	min-width: 0;
+}
+
+/* A long name, an owner's label most of all, ends in an ellipsis inside its
+   column rather than running under the narrow screen's Menu button. */
+.bs-ds-brand__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .bs-ds-nav {

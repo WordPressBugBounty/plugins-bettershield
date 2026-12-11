@@ -332,11 +332,11 @@ export default function Sidebar( { route, collapsed = false } ) {
 				</span>
 				<span className="bs-ds-brand__name">
 					<span className="bs-ds-brand__row">
-						<span className="bs-ds-t14 bs-ds-m bs-ds-c1 bs-ds-nowrap">{ brand }</span>
+						<span className="bs-ds-brand__label bs-ds-t14 bs-ds-m bs-ds-c1 bs-ds-nowrap" title={ brand }>{ brand }</span>
 						{ /* The tier is this product's word, and a labeled chrome is the owner's. */ }
 						{ 'ultra' === tier && ! branded ? <Badge tone="brand">{ __( 'Ultra', 'bettershield' ) }</Badge> : null }
 					</span>
-					{ model.userName ? <span className="bs-ds-t12 bs-ds-r bs-ds-c3 bs-ds-nowrap">{ model.userName }</span> : null }
+					{ model.userName ? <span className="bs-ds-brand__label bs-ds-t12 bs-ds-r bs-ds-c3 bs-ds-nowrap">{ model.userName }</span> : null }
 				</span>
 				{ /* Shown only on a narrow screen, where the list is a strip's. */ }
 				<button type="button" className="bs-ds-side__menu" aria-expanded={ menuOpen } aria-controls={ LIST_ID } onClick={ () => setMenuOpen( ( was ) => ! was ) }>
