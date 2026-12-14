@@ -291,7 +291,18 @@ final class SettingsDocument {
 						$row                     = self::hardening_row( $item, $title, $current, $active, 'reconfigure', __( 'On here with different settings. It will be reapplied with this file’s settings.', 'bettershield' ) );
 						$row['options']          = $valid;
 						$row['conflict_warning'] = is_wp_error( $probe ) ? null : $probe['conflict_warning'];
-						$rows[]                  = $row;
+
+						/*
+						 * Which settings differ, so the screen can say so: "will
+						 * change its settings" alone had a newly open ability
+						 * found by hand on another screen (#3301).
+						 */
+						$differences = self::differences( $valid, is_array( $here ) ? $here : array() );
+						if ( array() !== $differences ) {
+							$row['differences'] = $differences;
+						}
+
+						$rows[] = $row;
 						++$changes;
 						continue;
 					}
@@ -847,6 +858,80 @@ final class SettingsDocument {
 	 */
 	public static function same_options( array $a, array $b ): bool {
 		return self::canonical( $a ) === self::canonical( $b );
+	}
+
+	/**
+	 * What differs between the settings a file asks for and those in place,
+	 * key by key. A list (such as the abilities an item covers) says which
+	 * entries the file adds and which it leaves out; anything else says what
+	 * it is now and what it would be. Keys that match are left out.
+	 *
+	 * @param array<string, mixed> $wanted The file's settings.
+	 * @param array<string, mixed> $here   The settings in place.
+	 * @return list<array<string, mixed>>
+	 */
+	public static function differences( array $wanted, array $here ): array {
+		$keys = array_map( 'strval', array_unique( array_merge( array_keys( $wanted ), array_keys( $here ) ) ) );
+		sort( $keys );
+
+		$out = array();
+
+		foreach ( $keys as $key ) {
+			$to   = $wanted[ $key ] ?? null;
+			$from = $here[ $key ] ?? null;
+
+			if ( self::canonical( $to ) === self::canonical( $from ) ) {
+				continue;
+			}
+
+			$to_list   = null === $to || self::is_list( $to );
+			$from_list = null === $from || self::is_list( $from );
+
+			if ( $to_list && $from_list && ( null !== $to || null !== $from ) ) {
+				$to   = (array) $to;
+				$from = (array) $from;
+
+				$out[] = array(
+					'key'     => $key,
+					'added'   => self::not_in( $to, $from ),
+					'missing' => self::not_in( $from, $to ),
+				);
+				continue;
+			}
+
+			$out[] = array(
+				'key'  => $key,
+				'from' => $from,
+				'to'   => $to,
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * @param mixed $value
+	 */
+	private static function is_list( $value ): bool {
+		return is_array( $value ) && array_values( $value ) === $value;
+	}
+
+	/**
+	 * The entries of one list that the other does not hold.
+	 *
+	 * @param array<int, mixed> $these
+	 * @param array<int, mixed> $those
+	 * @return list<mixed>
+	 */
+	private static function not_in( array $these, array $those ): array {
+		$held = array_map( static fn( $entry ) => wp_json_encode( self::canonical( $entry ) ), $those );
+
+		return array_values(
+			array_filter(
+				$these,
+				static fn( $entry ): bool => ! in_array( wp_json_encode( self::canonical( $entry ) ), $held, true )
+			)
+		);
 	}
 
 	/**

@@ -14,6 +14,7 @@ import { isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Alert from '../../ui/Alert';
 import Armed from '../../ui/Armed';
+import { quarantineOpenWarning } from '../defaults';
 
 const PATH = '/bettershield/v1/findings/inactive_extensions/extensions';
 
@@ -101,6 +102,8 @@ export default function InactiveExtensions() {
 			{ state.rows.length ? (
 				<>
 					<p className="bs-ds-fix__text">{ __( 'Move to quarantine keeps a copy no one can run and takes the folder away. Nothing is deleted, and settings stay.', 'bettershield' ) }</p>
+					{ /* Before any move, where its copies would be open to the web (#3264). */ }
+					{ state.quarantine_open ? <Alert layout="default" tone="warning" desc={ quarantineOpenWarning() } /> : null }
 					<ul className="bs-ds-fix__list">
 						{ state.rows.map( ( row ) => (
 							<li key={ `${ row.kind }:${ row.id }` } className="bs-ds-fix__done">

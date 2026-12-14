@@ -45,14 +45,14 @@ final class ReadSurface {
 		$specs = array(
 			'get-security-overview' => array(
 				'label' => __( 'Get the security overview', 'bettershield' ),
-				'description' => __( 'This site’s Overview as data, from the payload its Overview screen draws: the score and grade and what the one-click fixes would make them, the last 30 recorded days, open findings by severity with the snoozed ones counted apart, and how many are marked not applicable; each open and not-applicable finding with its area, points, status, first and last seen, snooze, whether the last audit could check it, and its fix (the protection that answers it, whether it is on and how a connection may apply it, or where the setting is); the last audit’s time and the checks it could not run; this week’s receipts and what the plugin costs a page view; safe mode, which pauses protections and never changes the score; and whether each way back in would work today. Fixed findings only with include_fixed. No evidence payloads.', 'bettershield' ),
+				'description' => __( 'This site’s Overview as data, from the payload its Overview screen draws: the score and grade and what the one-click fixes would make them, the last 30 recorded days, open findings by severity with the snoozed ones counted apart, and how many are set aside, split into the ones the owner manages themselves and the ones marked not applicable; each open and not-applicable finding with its area, points, status, first and last seen, snooze, whether the last audit could check it, and its fix (the protection that answers it, whether it is on and how a connection may apply it, or where the setting is); the last audit’s time and the checks it could not run; this week’s receipts and what the plugin costs a page view; safe mode, which pauses protections and never changes the score; and whether each way back in would work today. Fixed findings only with include_fixed. No evidence payloads.', 'bettershield' ),
 				'permission' => 'can_read', 'method' => 'overview',
 				'input' => array( 'include_fixed' => array( 'type' => 'boolean', 'description' => 'Also include findings that have been fixed.' ) ),
 				'output' => array(
 					'schema' => $string, 'plugin_version' => $string,
 					'score' => $integer, 'grade' => $string, 'projected_score' => $integer, 'projected_grade' => $string,
 					'history' => self::rows( array( 'at' => $string, 'score' => $integer ) ),
-					'counts' => self::object( array( 'open' => $by_severity, 'snoozed' => $by_severity, 'suppressed' => $integer ) ),
+					'counts' => self::object( array( 'open' => $by_severity, 'snoozed' => $by_severity, 'suppressed' => $integer, 'managed' => $integer, 'not_applicable' => $integer ) ),
 					'findings' => self::rows( $overview_finding ),
 					'audit' => self::object( array( 'generated_at' => $string, 'duration_ms' => $integer, 'checks_total' => $integer, 'checks_ran' => $integer, 'checks_unknown' => self::rows( array( 'check' => $string, 'title' => $string, 'reason_code' => $string, 'reason' => $string, 'last_answered_at' => $string ) ), 'next_check_at' => $string ) ),
 					'receipts' => self::object( array( 'audits_week' => $integer, 'hardening_active' => $integer, 'events_week' => $integer, 'last_change_at' => $string ) ),
@@ -495,6 +495,7 @@ final class ReadSurface {
 		$open     = array_fill_keys( array( 'critical', 'high', 'medium', 'low', 'info' ), 0 );
 		$snoozed  = $open;
 		$aside    = 0;
+		$managed  = 0;
 		$findings = array();
 		foreach ( (array) $overview['findings'] as $finding ) {
 			$findings[] = self::overview_row( $finding, $records[ (string) $finding['id'] ] ?? array(), $manager );
@@ -506,7 +507,8 @@ final class ReadSurface {
 		}
 		foreach ( $records as $record ) {
 			$status = (string) $record['status'];
-			$aside += 'suppressed' === $status ? 1 : 0;
+			$aside   += 'suppressed' === $status ? 1 : 0;
+			$managed += 'suppressed' === $status && Audit\Auditor::is_self_managed( (string) $record['id'] ) ? 1 : 0;
 			if ( 'suppressed' === $status || ( 'fixed' === $status && ! empty( $input['include_fixed'] ) ) ) {
 				$findings[] = self::overview_row( $record, $record, $manager );
 			}
@@ -523,7 +525,8 @@ final class ReadSurface {
 			'score' => (int) $overview['score'], 'grade' => (string) $overview['grade'],
 			'projected_score' => (int) $overview['projected_score'], 'projected_grade' => (string) $overview['projected_grade'],
 			'history' => array_map( static fn( array $point ): array => array( 'at' => (string) $point['at'], 'score' => (int) $point['score'] ), (array) $overview['history'] ),
-			'counts' => array( 'open' => $open, 'snoozed' => $snoozed, 'suppressed' => $aside ),
+			// The ones set aside, split as the Overview splits them (#3259).
+			'counts' => array( 'open' => $open, 'snoozed' => $snoozed, 'suppressed' => $aside, 'managed' => $managed, 'not_applicable' => $aside - $managed ),
 			'findings' => $findings,
 			'audit' => array( 'generated_at' => (string) ( $overview['generated_at'] ?? '' ), 'duration_ms' => (int) ( $overview['duration_ms'] ?? 0 ), 'checks_total' => (int) $overview['checks_count'], 'checks_ran' => (int) $overview['checks_ran'], 'checks_unknown' => $unknown, 'next_check_at' => (string) ( $overview['next_check_at'] ?? '' ) ),
 			'receipts' => array( 'audits_week' => (int) $overview['receipts']['audits_week'], 'hardening_active' => (int) $overview['receipts']['hardening_active'], 'events_week' => (int) $overview['receipts']['events_week'], 'last_change_at' => (string) ( $overview['receipts']['last_change_at'] ?? '' ) ),

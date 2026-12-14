@@ -70,7 +70,7 @@ final class Observed {
 	 * the server's, so a walk over a network's sites needs one answer, and a
 	 * site that refuses requests to itself is not waited for at each of them.
 	 *
-	 * @var array{php: string, display: bool, debug: string|null}|null|false False before it is asked.
+	 * @var array{php: string, display: bool, debug: string|null, server: string|null}|null|false False before it is asked.
 	 */
 	private static $answered = false;
 
@@ -211,6 +211,9 @@ final class Observed {
 			'display_errors'  => self::prints_errors(),
 			// The constants that answer was made under; see display_errors().
 			'debug'           => self::debug_constants(),
+			// The web server that serves the site, as this page names it, for
+			// an audit that has no web server in front of it (#3257).
+			'server_software' => self::live_server(),
 			'recorded_at'     => gmdate( 'c' ),
 		);
 
@@ -222,6 +225,7 @@ final class Observed {
 			&& ( $stored['cloudflare_seen'] ?? null ) === $now['cloudflare_seen']
 			&& ( $stored['display_errors'] ?? null ) === $now['display_errors']
 			&& ( $stored['debug'] ?? null ) === $now['debug']
+			&& ( $stored['server_software'] ?? null ) === $now['server_software']
 			&& (int) ( $stored['clean_since'] ?? 0 ) === $now['clean_since']
 			&& (int) ( $stored['clean_pages'] ?? 0 ) === $now['clean_pages']
 			&& $same ) {
@@ -259,7 +263,7 @@ final class Observed {
 			// which PHP it is but not what a page prints.
 			$page = ! wp_doing_ajax() && ! wp_is_json_request() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) && ! ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST );
 
-			self::learn( PHP_VERSION, $page ? self::prints_errors() : null );
+			self::learn( PHP_VERSION, $page ? self::prints_errors() : null, null, self::live_server() );
 
 			// Nothing on record answers for the constants as they are now.
 			if ( $page || null !== self::display_errors() ) {
@@ -272,7 +276,7 @@ final class Observed {
 		$answer = self::ask();
 
 		if ( null !== $answer ) {
-			self::learn( $answer['php'], $answer['display'], $answer['debug'] );
+			self::learn( $answer['php'], $answer['display'], $answer['debug'], $answer['server'] );
 		}
 	}
 
@@ -280,12 +284,18 @@ final class Observed {
 	 * Keep what was learned about PHP, beside whatever else is on record. A
 	 * write only when something changed.
 	 *
-	 * @param bool|null $display Whether pages print errors, or null to leave that as it is.
+	 * @param bool|null   $display Whether pages print errors, or null to leave that as it is.
+	 * @param string|null $server  The web server's name, or null to leave it as it is.
 	 */
-	private static function learn( string $php, ?bool $display, ?string $debug = null ): void {
+	private static function learn( string $php, ?bool $display, ?string $debug = null, ?string $server = null ): void {
 		$stored = get_option( self::OPTION );
 		$stored = is_array( $stored ) ? $stored : array();
 		$now    = array( 'php_version' => $php );
+
+		// An answer that named no server says nothing about which one it is.
+		if ( null !== $server && '' !== $server ) {
+			$now['server_software'] = $server;
+		}
 
 		if ( null !== $display ) {
 			$now['display_errors'] = $display;
@@ -307,7 +317,7 @@ final class Observed {
 	 * can make. Null where the site can't be asked, or something else (a page
 	 * cache, a sign-in prompt) answered; what is on record then stands.
 	 *
-	 * @return array{php: string, display: bool, debug: string|null}|null
+	 * @return array{php: string, display: bool, debug: string|null, server: string|null}|null
 	 */
 	private static function ask(): ?array {
 		if ( false !== self::$answered ) {
@@ -339,6 +349,7 @@ final class Observed {
 			'display' => $answer['display'],
 			// Absent from a site still answering in the older shape.
 			'debug'   => is_string( $answer['debug'] ?? null ) ? $answer['debug'] : null,
+			'server'  => is_string( $answer['server'] ?? null ) ? substr( sanitize_text_field( $answer['server'] ), 0, 200 ) : null,
 		);
 
 		return self::$answered;
@@ -372,7 +383,7 @@ final class Observed {
 	 * other: which PHP a site runs is not for whoever asks. This minute's
 	 * token and the last one's, so a request sent on the turn is answered.
 	 *
-	 * @return array{bettershield_runtime: string, php: string, display: bool, debug: string}|null
+	 * @return array{bettershield_runtime: string, php: string, display: bool, debug: string, server: string}|null
 	 */
 	public static function what_to_answer(): ?array {
 		$carried = isset( $_SERVER['HTTP_X_BETTERSHIELD_RUNTIME'] ) ? sanitize_text_field( wp_unslash( (string) $_SERVER['HTTP_X_BETTERSHIELD_RUNTIME'] ) ) : '';
@@ -387,6 +398,7 @@ final class Observed {
 			'php'                  => PHP_VERSION,
 			'display'              => self::prints_errors(),
 			'debug'                => self::debug_constants(),
+			'server'               => self::live_server(),
 		);
 	}
 
@@ -511,6 +523,36 @@ final class Observed {
 		}
 
 		return (bool) $stored['display_errors'];
+	}
+
+	/**
+	 * The name of the web server that serves the site, as `SERVER_SOFTWARE`
+	 * says it: this process's own where it names one, and otherwise the one
+	 * the site last answered with (a dashboard page, or the site asked at
+	 * the start of an audit). Empty where nothing has said.
+	 *
+	 * A WP-CLI or command-line cron audit has no web server in front of it,
+	 * so read from its own process the quarantine finding closed on such a
+	 * run and opened again on the next dashboard one (#3257).
+	 */
+	public static function server_software(): string {
+		$live = self::live_server();
+
+		// A process that names its server answers for it. WP-CLI, a
+		// command-line cron and a php-fpm that passes no name don't.
+		if ( '' !== $live ) {
+			return $live;
+		}
+
+		$stored = get_option( self::OPTION );
+
+		return is_array( $stored ) && is_string( $stored['server_software'] ?? null ) ? $stored['server_software'] : '';
+	}
+
+	/** This process's own SERVER_SOFTWARE, bounded. */
+	private static function live_server(): string {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized on this line.
+		return isset( $_SERVER['SERVER_SOFTWARE'] ) ? substr( sanitize_text_field( wp_unslash( (string) $_SERVER['SERVER_SOFTWARE'] ) ), 0, 200 ) : '';
 	}
 
 	/**

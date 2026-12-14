@@ -13,7 +13,10 @@ import { formatTime } from '../../store';
 import { brand } from '../../nav';
 
 /** Keys another part of the screen already says, so they are not repeated. */
-export const HIDDEN_KEYS = [ 'complete' ];
+// `identities` is what a Not applicable mark covers each item by: the
+// same items the evidence names for a person, keyed for comparison.
+// `quarantine_open` asks the fix to warn first (#3264); it is no fact to list.
+export const HIDDEN_KEYS = [ 'complete', 'identities', 'quarantine_open' ];
 
 /** Keys the Evidence table lists but a one-line summary leaves out: a list of advisory IDs reads as a dump there. */
 const SUMMARY_HIDDEN_KEYS = [ 'advisories' ];
@@ -24,7 +27,12 @@ const SUMMARY_HIDDEN_KEYS = [ 'advisories' ];
  * a panel that already says when the finding was last checked.
  */
 const CHECK_LABELS = {
-	plugin_updates_available: { count: () => __( 'Plugins with updates', 'bettershield' ) },
+	plugin_updates_available: {
+		count: () => __( 'Plugins with updates', 'bettershield' ),
+		updates: () => __( 'Updates on offer', 'bettershield' ),
+	},
+	inactive_extensions: { deactivated: () => __( 'Not in use', 'bettershield' ) },
+	files_altered: { paths: () => __( 'Worth a first look', 'bettershield' ) },
 	artifacts_downloadable: { checked_at: () => __( 'Files tested', 'bettershield' ) },
 	// The jobs nothing answers, beside the count of every job looked at:
 	// "In all" read as the same count as the jobs Remove offers (#3218).

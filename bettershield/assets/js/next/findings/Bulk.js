@@ -98,15 +98,20 @@ export function BulkBar( { count, total, all, points: off, fixable = 0, working,
  * @param {number}   props.points    What they take off the score.
  * @param {boolean}  props.managed   Whether it asks in the words of "I manage this myself".
  * @param {string}   props.also      The title of a second finding that choice covers.
+ * @param {string[]} props.kept      Titles of the chosen findings that offer "I manage this myself", whose mark lasts until it is put back.
  * @param {string}   props.id        Prefix for the ids that label the dialog.
  * @param {boolean}  props.working   Whether it is being carried out.
  * @param {Function} props.onConfirm Marks them.
  * @param {Function} props.onCancel  Asks nothing more.
  * @param {Object}   props.dialogRef Takes the question's element, for focus.
  */
-export function ConfirmBox( { count, name = '', points: off, managed = false, also = '', id = 'bs-ds-fconfirm', working, onConfirm, onCancel, dialogRef } ) {
+export function ConfirmBox( { count, name = '', points: off, managed = false, also = '', kept = [], id = 'bs-ds-fconfirm', working, onConfirm, onCancel, dialogRef } ) {
 	// One named finding is spoken of as one, whatever else it covers.
 	const said = name ? 1 : count;
+	// "I manage this myself" keeps its mark until it is put back, so only the
+	// other findings are told what their mark covers, and a selection of
+	// only those keeps the old words.
+	const covered = ! managed && kept.length < count;
 
 	// Escape answers no, as it does in any dialog.
 	const onKeyDown = ( event ) => {
@@ -172,6 +177,8 @@ export function ConfirmBox( { count, name = '', points: off, managed = false, al
 							),
 							ptsLabel( off )
 						) }
+						{ covered ? ' ' + coversLine( said ) : null }
+						{ covered && kept.length ? ' ' + keptLine( kept ) : null }
 						{ also
 							? ' ' +
 							  sprintf(
@@ -200,6 +207,40 @@ export function Confirm( props ) {
 		<WholeRow className="bs-ds-fblock">
 			<ConfirmBox { ...props } />
 		</WholeRow>
+	);
+}
+
+/**
+ * What a Not applicable mark covers, and when it ends.
+ *
+ * @param {number} count How many findings it marks.
+ * @return {string} The line.
+ */
+export function coversLine( count ) {
+	return _n(
+		'The mark covers what it shows now. It ends when the problem goes away, and the finding comes back if something new turns up or it gets worse.',
+		'Each mark covers what its finding shows now. It ends when the problem goes away, and the finding comes back if something new turns up or it gets worse.',
+		count,
+		'bettershield'
+	);
+}
+
+/**
+ * Which chosen findings keep their mark until it is put back.
+ *
+ * @param {string[]} titles Their titles.
+ * @return {string} The line.
+ */
+export function keptLine( titles ) {
+	return sprintf(
+		/* translators: %s: the titles of findings, each in quotes, joined by commas. */
+		_n(
+			'Not for %s: you manage it yourself, so it stays marked until you restore it.',
+			'Not for %s: you manage them yourself, so they stay marked until you restore them.',
+			titles.length,
+			'bettershield'
+		),
+		titles.map( ( title ) => `“${ title }”` ).join( ', ' )
 	);
 }
 
@@ -327,6 +368,7 @@ export function FixConfirm( { count, names, cautions = [], working, onConfirm, o
  * @param {Object}   props
  * @param {string}   props.kind      na, managed, snooze or fix (one, or several from the bulk bar).
  * @param {number}   props.count     How many findings it changed.
+ * @param {number}   props.kept      Of those, how many offer "I manage this myself" and keep their mark until it is put back; na only.
  * @param {number}   props.failed    How many it could not change.
  * @param {string}   props.reason    Why the first of those could not be changed.
  * @param {boolean}  props.undoing   Whether those are ones Undo could not put back.
@@ -339,7 +381,7 @@ export function FixConfirm( { count, names, cautions = [], working, onConfirm, o
  * @param {Function} props.onDismiss Hides the alerts.
  * @param {Object}   props.alertRef  Takes the first alert's element, for focus.
  */
-export function Done( { kind = 'na', count, failed = 0, reason = '', partial = '', named = '', undoing = false, until = '', name = '', changed = false, stillOpen = 0, working, onUndo, onDismiss, alertRef } ) {
+export function Done( { kind = 'na', count, kept = 0, failed = 0, reason = '', partial = '', named = '', undoing = false, until = '', name = '', changed = false, stillOpen = 0, working, onUndo, onDismiss, alertRef } ) {
 	const snoozed = 'snooze' === kind;
 	// A fix applied from its row, which was taken away with no word and no
 	// way back but the Hardening switch (#1914).
@@ -352,7 +394,7 @@ export function Done( { kind = 'na', count, failed = 0, reason = '', partial = '
 					_n( '%d finding marked not applicable.', '%d findings marked not applicable.', count, 'bettershield' ),
 					count
 			  );
-	let desc = movedLine( count );
+	let desc = 'na' === kind && count > kept ? `${ movedLine( count ) } ${ coversLine( count - kept ) }` : movedLine( count );
 
 	if ( snoozed ) {
 		title = sprintf(

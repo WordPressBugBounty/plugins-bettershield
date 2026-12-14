@@ -1396,6 +1396,96 @@ final class Query {
 	}
 
 	/**
+	 * A finding's row where it is about a Not applicable mark: what the mark
+	 * covers, that it ended, or what brought the finding back from it.
+	 *
+	 * @param array<string, mixed> $context The row's context.
+	 */
+	private static function mark_label( string $event, string $title, array $context ): string {
+		if ( 'finding_mark_covered' === $event ) {
+			$covers = self::named_list( (array) ( $context['covers'] ?? array() ), (int) ( $context['more'] ?? 0 ) );
+
+			return '' === $covers
+				? $title
+				/* translators: 1: a finding's title, 2: the things its Not applicable mark covers, e.g. "Akismet 5.4, Hello Dolly 1.8". */
+				: sprintf( __( '%1$s (the mark covers %2$s)', 'bettershield' ), $title, $covers );
+		}
+
+		if ( empty( $context['not_applicable'] ) ) {
+			return $title;
+		}
+
+		if ( 'finding_resolved' === $event ) {
+			/* translators: %s: a finding's title. */
+			return sprintf( __( '%s (the problem is gone, so its Not applicable mark ended)', 'bettershield' ), $title );
+		}
+
+		if ( 'finding_opened' !== $event ) {
+			return $title;
+		}
+
+		$parts   = array();
+		$changed = self::named_list( (array) ( $context['changed'] ?? array() ), (int) ( $context['more'] ?? 0 ) );
+
+		if ( '' !== $changed ) {
+			$parts[] = $changed;
+		}
+
+		if ( isset( $context['count_to'], $context['count_from'] ) ) {
+			/* translators: 1: how many there are now, 2: how many there were at the audit before. */
+			$parts[] = sprintf( __( '%1$d, up from %2$d', 'bettershield' ), (int) $context['count_to'], (int) $context['count_from'] );
+		}
+
+		$words = \BetterShield\Operator\Widget::severity_labels();
+		$to    = (string) ( $context['to'] ?? '' );
+
+		if ( '' !== $to ) {
+			$from = (string) ( $context['from'] ?? '' );
+
+			$parts[] = '' !== $from
+				/* translators: 1: the severity when the finding was marked, 2: its severity now. */
+				? sprintf( __( '%1$s → %2$s', 'bettershield' ), ucfirst( $words[ $from ] ?? $from ), ucfirst( $words[ $to ] ?? $to ) )
+				/* translators: %s: the finding's severity now. */
+				: sprintf( __( 'now %s', 'bettershield' ), $words[ $to ] ?? $to );
+		}
+
+		return array() === $parts
+			/* translators: %s: a finding's title. */
+			? sprintf( __( '%s (back from Not applicable)', 'bettershield' ), $title )
+			/* translators: 1: a finding's title, 2: what brought it back, e.g. "WordPress 7.2.1" or "Medium → High". */
+			: sprintf( __( '%1$s (back from Not applicable: %2$s)', 'bettershield' ), $title, implode( '; ', $parts ) );
+	}
+
+	/**
+	 * Names as one list, with how many more there are.
+	 *
+	 * @param array<int, mixed> $names The names.
+	 */
+	private static function named_list( array $names, int $more ): string {
+		$names = array_values( array_filter( array_map( static fn( $name ): string => is_scalar( $name ) ? wp_strip_all_tags( (string) $name ) : '', $names ), 'strlen' ) );
+
+		if ( array() === $names ) {
+			return '';
+		}
+
+		$list = implode( ', ', $names );
+
+		return $more > 0
+			/* translators: 1: a list of names, 2: how many more there are. */
+			? sprintf( _n( '%1$s and %2$d more', '%1$s and %2$d more', $more, 'bettershield' ), $list, $more )
+			: $list;
+	}
+
+	/**
+	 * A severity as the findings screen names it.
+	 *
+	 * @param string $severity `critical`, `high`, `medium`, `low` or `info`.
+	 */
+	private static function severity_word( string $severity ): string {
+		return ucfirst( \BetterShield\Operator\Widget::severity_labels()[ $severity ] ?? $severity );
+	}
+
+	/**
 	 * This plugin's own name for a row's object, where it has one.
 	 *
 	 * @param string      $event   The event type.
@@ -1428,7 +1518,24 @@ final class Query {
 				self::$checks = Checks::all();
 			}
 
-			return isset( self::$checks[ $id ] ) ? Checks::title_of( self::$checks[ $id ] ) : null;
+			if ( ! isset( self::$checks[ $id ] ) ) {
+				return null;
+			}
+
+			$title = Checks::title_of( self::$checks[ $id ] );
+
+			// A finding that got worse, with the severity it had and has now.
+			if ( 'finding_worsened' === $event && is_array( $context ) && isset( $context['from'], $context['to'] ) ) {
+				return sprintf(
+					/* translators: 1: a finding's title, 2: the severity it had, e.g. Medium, 3: the severity it has now, e.g. Critical. */
+					__( '%1$s (%2$s → %3$s)', 'bettershield' ),
+					$title,
+					self::severity_word( (string) $context['from'] ),
+					self::severity_word( (string) $context['to'] )
+				);
+			}
+
+			return is_array( $context ) ? self::mark_label( $event, $title, $context ) : $title;
 		}
 
 		// An assistant's connection by its application's name, read now, and

@@ -72,6 +72,20 @@ final class Links {
 		return admin_url( 'admin.php?page=bettershield-agents&tab=connect&' . self::FROM_ALERT );
 	}
 
+	/**
+	 * File Changes, where each change is shown line by line and restored or
+	 * accepted. Files are the network's, so on a network it is the main
+	 * site's screen.
+	 */
+	public static function file_changes(): string {
+		return get_admin_url( (int) get_main_site_id(), 'admin.php?page=bettershield-activity&tab=files&' . self::FROM_ALERT );
+	}
+
+	/** Dashboard › Updates, the network's on a network, where updates are run. */
+	public static function updates(): string {
+		return is_multisite() ? network_admin_url( 'update-core.php' ) : admin_url( 'update-core.php' );
+	}
+
 	public static function activity(): string {
 		return admin_url( 'admin.php?page=bettershield-activity&' . self::FROM_ALERT );
 	}

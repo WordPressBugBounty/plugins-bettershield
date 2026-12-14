@@ -100,6 +100,16 @@ export const DEFAULTS = {
 };
 
 /**
+ * Said before a fix keeps copies in quarantine on a server that can't keep
+ * that folder private by itself (nginx, IIS, OpenLiteSpeed), and nobody has
+ * seen it refuse a copy (#3264).
+ *
+ * @return {string} The warning.
+ */
+export const quarantineOpenWarning = () =>
+	__( 'This server can’t keep the quarantine folder private by itself. Until your host adds a rule for that folder, the copies kept there can be opened from the web.', 'bettershield' );
+
+/**
  * The finding's safe default, or null where it has none.
  *
  * @param {Object} finding The finding.
@@ -114,7 +124,16 @@ export const defaultOf = ( finding ) => {
 		return null;
 	}
 
-	return entry && entry.shared && sharedCodeHeld() ? null : entry;
+	if ( entry && entry.shared && sharedCodeHeld() ) {
+		return null;
+	}
+
+	// Asked once first, with the warning, where the copies would be open to the web (#3264).
+	if ( entry && ( finding.evidence || {} ).quarantine_open ) {
+		return { ...entry, confirm: true, caution: quarantineOpenWarning };
+	}
+
+	return entry;
 };
 
 /**

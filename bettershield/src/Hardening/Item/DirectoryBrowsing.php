@@ -51,12 +51,12 @@ final class DirectoryBrowsing {
 	private const GUARD_FILE = 'index.html';
 
 	/**
-	 * The transient that rests the daily full walk once a pass found nothing
-	 * bare, and the mark it holds. Releases before the index.html guards
-	 * wrote '1' after a pass that counted index.php guards as guards, which
-	 * the uploads code block makes useless (#3001): that rest is not this
-	 * one's, so an updated site walks the tree again and puts an index.html
-	 * beside each of them (#3053).
+	 * The transient a pass that found nothing bare leaves, and the mark it
+	 * holds. Releases before the index.html guards wrote '1' after a pass
+	 * that counted index.php guards as guards, which the uploads code block
+	 * makes useless (#3001): that mark is not this one's, so an updated site
+	 * walks the tree again and puts an index.html beside each of them
+	 * (#3053). The daily pass no longer rests on it (#3263).
 	 */
 	private const COMPLETE = 'bettershield_guards_complete';
 
@@ -145,8 +145,8 @@ final class DirectoryBrowsing {
 			return new \WP_Error( 'bettershield_no_uploads', __( 'The change was not applied: the uploads directory does not exist.', 'bettershield' ) );
 		}
 
-		// A fresh apply starts the count over; a rest the previous life of
-		// the item earned must not stop the top-up finishing this one.
+		// A fresh apply starts the count over: the mark a previous life of
+		// the item left is not this one's.
 		delete_transient( self::COMPLETE );
 
 		$placed   = self::place_guards( $base );
@@ -239,37 +239,6 @@ final class DirectoryBrowsing {
 	}
 
 	/**
-	 * The current month's uploads folder and its year folder, guarded if
-	 * bare: two file checks, and a pass over the year's few folders only
-	 * when one of them has no guard. Only folders inside uploads: with
-	 * year/month folders switched off, the "month" is the uploads folder
-	 * itself, and its parent is not this item's to touch.
-	 *
-	 * @return array{tokens: string[], failures: int}
-	 */
-	private static function guard_this_month(): array {
-		$uploads = wp_get_upload_dir();
-		$base    = wp_normalize_path( untrailingslashit( (string) $uploads['basedir'] ) );
-		$month   = wp_normalize_path( untrailingslashit( (string) $uploads['path'] ) );
-		$placed  = array(
-			'tokens'   => array(),
-			'failures' => 0,
-		);
-
-		foreach ( array( dirname( $month ), $month ) as $dir ) {
-			if ( ! str_starts_with( $dir, trailingslashit( $base ) ) || ! is_dir( $dir ) || self::guarded( $dir ) ) {
-				continue;
-			}
-
-			$pass                = self::place_guards( $dir );
-			$placed['tokens']    = array_merge( $placed['tokens'], $pass['tokens'] );
-			$placed['failures'] += $pass['failures'];
-		}
-
-		return $placed;
-	}
-
-	/**
 	 * A site updated from a release whose guards were index.php: once, on
 	 * the first BetterShield screen after the update, the pass that puts an
 	 * index.html beside each of them runs now rather than on tomorrow's
@@ -292,19 +261,14 @@ final class DirectoryBrowsing {
 			return;
 		}
 
-		// Once a pass finds nothing bare, the daily walk of the whole tree (a
-		// stat per entry, large on big media libraries) rests for a week
-		// instead of re-confirming "complete" every day forever. It cannot
-		// rest blind, though: core makes the month's folder the first time
-		// something asks for it, which can be after that pass, and plugins
-		// make folders of their own at any time. The month's folder and its
-		// year are looked at every day, and the week brings the rest in.
-		if ( self::COMPLETE_MARK === get_transient( self::COMPLETE ) ) {
-			self::record_continued( self::guard_this_month() );
-
-			return;
-		}
-
+		/*
+		 * Every day, the whole covered tree. A plugin makes a folder of its
+		 * own at any time, and one that empties its folder (a CSS rebuild)
+		 * deletes the guard with the rest: a week's rest after a complete
+		 * pass left either listed, and reported, for up to that week (#3263).
+		 * The walk reads only the uploads folder and its children, never the
+		 * month folders the media is in, and stops at the cap.
+		 */
 		$uploads = wp_get_upload_dir();
 		$base    = untrailingslashit( (string) $uploads['basedir'] );
 
@@ -315,11 +279,9 @@ final class DirectoryBrowsing {
 		$placed = self::place_guards( $base );
 
 		/*
-		 * Read from the pass that just ran rather than by walking the tree a
-		 * second time: a pass that was not capped saw every bare directory
-		 * there was, and if none of them refused the write then none of them
-		 * is bare now. The second walk cost a full pass over a media library
-		 * to learn what this one had already established.
+		 * A pass that was not capped and wrote every guard it tried left
+		 * nothing bare, with this release's guards: what catch_up() reads to
+		 * tell this release's passes from an older one's.
 		 */
 		if ( ! $placed['capped'] && 0 === $placed['failures'] ) {
 			set_transient( self::COMPLETE, self::COMPLETE_MARK, WEEK_IN_SECONDS );

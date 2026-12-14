@@ -29,6 +29,29 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Text {
 
 	/**
+	 * A value from outside (a path, a file, plugin, theme or vulnerability
+	 * name, a login or display name) made safe to print inside one line of
+	 * an email subject or body: every control character (CR, LF, tab, the
+	 * rest of C0 and C1, DEL) and the Unicode line and paragraph separators
+	 * become a space, so nothing in the value can start a line or a header
+	 * of its own (#3304). A value with none comes back unchanged.
+	 */
+	public static function one_line( string $value ): string {
+		if ( '' === $value ) {
+			return '';
+		}
+
+		$clean = preg_replace( '/[\x00-\x1F\x7F\x{0080}-\x{009F}\x{2028}\x{2029}]/u', ' ', $value );
+
+		// Not valid UTF-8: the byte-wise pass still takes every C0 and DEL.
+		if ( null === $clean ) {
+			$clean = (string) preg_replace( '/[\x00-\x1F\x7F]/', ' ', $value );
+		}
+
+		return $clean;
+	}
+
+	/**
 	 * The first `$characters` characters — never bytes, never a partial one.
 	 */
 	public static function clip( string $value, int $characters ): string {

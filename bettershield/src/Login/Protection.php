@@ -2288,11 +2288,13 @@ final class Protection {
 		// In the account holder's own language. Written in the request's, the
 		// language was the one whoever was guessing picked on the sign-in screen.
 		$switched = switch_to_user_locale( (int) $account->ID );
-		$site     = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
+		$site     = \BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES ) );
 
 		if ( 'password_right' === $why ) {
+			// What happened, not a guess about who: an owner who mistyped
+			// their own two-factor code gets this email too (#3271).
 			/* translators: %s: site name. */
-			$subject = sprintf( __( '[%s] Action needed: someone has your password', 'bettershield' ), $site );
+			$subject = sprintf( __( '[%s] Action needed: your password was entered, then wrong two-factor codes', 'bettershield' ), $site );
 			$body    = __( 'Action needed.', 'bettershield' ) . ' ' . sprintf(
 				/* translators: 1: number of minutes. */
 				_n(
@@ -2302,7 +2304,7 @@ final class Protection {
 					'bettershield'
 				),
 				$minutes
-			);
+			) . "\n" . admin_url( 'profile.php' );
 		} elseif ( 'requested' === $why ) {
 			/* translators: %s: site name. */
 			$subject = sprintf( __( '[%s] Your unlock link', 'bettershield' ), $site );

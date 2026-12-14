@@ -1436,6 +1436,98 @@ function planWord( action ) {
 }
 
 /**
+ * One setting's value in words, for a line saying what it changes from and to.
+ *
+ * @param {*} value The value.
+ * @return {string} The value in words.
+ */
+function differenceValue( value ) {
+	if ( null === value || undefined === value || '' === value ) {
+		return __( 'not set', 'bettershield' );
+	}
+
+	if ( true === value ) {
+		return __( 'on', 'bettershield' );
+	}
+
+	if ( false === value ) {
+		return __( 'off', 'bettershield' );
+	}
+
+	return 'object' === typeof value ? JSON.stringify( value ) : String( value );
+}
+
+/**
+ * The settings a reconfigured item would change, one line each: for a list
+ * (such as the abilities an item covers) what the file adds and what it
+ * leaves out; for anything else, from and to. A row without them, from an
+ * older version, has no lines.
+ *
+ * @param {string} item        The item's key.
+ * @param {Array}  differences The plan's differences for the row.
+ * @return {Array<{key: string, text: string}>} The lines.
+ */
+function differenceLines( item, differences ) {
+	if ( ! Array.isArray( differences ) ) {
+		return [];
+	}
+
+	const lines = [];
+
+	differences.forEach( ( difference ) => {
+		if ( ! difference || 'object' !== typeof difference ) {
+			return;
+		}
+
+		const name = String( difference.key ?? '' );
+
+		if ( Array.isArray( difference.added ) || Array.isArray( difference.missing ) ) {
+			const added = ( difference.added || [] ).map( differenceValue );
+			const missing = ( difference.missing || [] ).map( differenceValue );
+
+			if ( added.length ) {
+				lines.push( {
+					key: item + ':' + name + ':added',
+					text: sprintf(
+						/* translators: 1: a setting's name, such as "abilities". 2: a list of entries, such as "shop/refund and shop/send-message". */
+						__( '%1$s: adds %2$s', 'bettershield' ),
+						name,
+						listOf( added )
+					),
+				} );
+			}
+
+			if ( missing.length ) {
+				lines.push( {
+					key: item + ':' + name + ':missing',
+					text: sprintf(
+						/* translators: 1: a setting's name, such as "abilities". 2: a list of entries this site has that the file does not, such as "shop/refund". */
+						__( '%1$s: removes %2$s', 'bettershield' ),
+						name,
+						listOf( missing )
+					),
+				} );
+			}
+
+			return;
+		}
+
+		lines.push( {
+			key: item + ':' + name,
+			text: sprintf(
+				/* translators: 1: a setting's name, such as "slug". 2: its value on this site. 3: its value in the file. */
+				__( '%1$s: from %2$s to %3$s', 'bettershield' ),
+				name,
+				differenceValue( difference.from ),
+				differenceValue( difference.to )
+			),
+		} );
+	} );
+
+	return lines;
+}
+
+/**
  * @param {string} result What applying did to the row.
  * @return {string} The result in words.
  */
@@ -1471,6 +1563,8 @@ function ImportPlan( { plan } ) {
 			// nothing to warn about, so its refusal stands alone.
 			note: [ row.note, 'failed' === row.result ? null : row.conflict_warning ].filter( Boolean ).join( ' ' ) || null,
 			quiet: row.action === 'keep',
+			// Which of its settings differ, where the plan names them (#3301).
+			lines: 'reconfigure' === row.action ? differenceLines( row.item, row.differences ) : [],
 		} ) ),
 		...plan.settings.map( ( row ) => ( {
 			key: 's:' + row.section,

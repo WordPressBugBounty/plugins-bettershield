@@ -12,7 +12,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { announce } from '../../ui/announce';
 import useMutationFocus from '../../ui/useMutationFocus';
 import { formatTime, isWorking, useStore } from '../../store';
-import { entryText, evidenceLabel, evidenceText, isNamespaceEntry, isPathKey } from '../../screens/findings/evidence';
+import { entryText, evidenceLabel, evidenceText, HIDDEN_KEYS, isNamespaceEntry, isPathKey } from '../../screens/findings/evidence';
 import Badge, { kindTone } from '../ui/Badge';
 import Button from '../ui/Button';
 import { focusIfLost } from '../ui/focus';
@@ -121,7 +121,7 @@ export function Explanation( { finding } ) {
 	const working = isWorking( busy, `explain-${ finding.id }` );
 
 	if ( result ) {
-		const evidence = Object.entries( result.evidence || {} );
+		const evidence = Object.entries( result.evidence || {} ).filter( ( [ key ] ) => ! HIDDEN_KEYS.includes( key ) );
 
 		return (
 			<div className="bs-ds-fdetail__card bs-ds-fx-wide bs-ds-fexplain" role="status" ref={ answerRef } tabIndex={ -1 }>

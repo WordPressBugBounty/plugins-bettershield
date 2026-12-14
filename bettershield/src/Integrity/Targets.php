@@ -67,13 +67,11 @@ final class Targets {
 	 * @return array<int, array{context: string, slug: string, version: string, root: string, prefix: string}>
 	 */
 	public static function all(): array {
-		global $wp_version;
-
 		$targets = array(
 			array(
 				'context' => Manifest::CONTEXT_CORE,
 				'slug'    => '',
-				'version' => (string) $wp_version,
+				'version' => self::core_version(),
 				// Core's manifest paths are relative to the WordPress root.
 				'root'    => untrailingslashit( ABSPATH ),
 				'prefix'  => '',
@@ -136,9 +134,7 @@ final class Targets {
 		$context = (string) ( $target['context'] ?? '' );
 
 		if ( Manifest::CONTEXT_CORE === $context ) {
-			global $wp_version;
-
-			return (string) $wp_version;
+			return self::core_version();
 		}
 
 		if ( Manifest::CONTEXT_PLUGIN === $context ) {
@@ -146,6 +142,30 @@ final class Targets {
 		}
 
 		return '';
+	}
+
+	/**
+	 * The WordPress version installed on disk now, read from core's own
+	 * version file.
+	 *
+	 * Not the `$wp_version` global: WordPress updates itself inside its
+	 * scheduled update check, and leaves the global at the version being left
+	 * for the rest of that process. A file check run later in the same
+	 * process compared the new files with the old version's list, and every
+	 * file the release changed read as tampering (#3260). The global answers
+	 * only where the file can't be read.
+	 */
+	public static function core_version(): string {
+		$file   = ABSPATH . WPINC . '/version.php';
+		$source = is_readable( $file ) ? (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, 16384 ) ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- core's version file, read as text so no cached copy of it answers.
+
+		if ( 1 === preg_match( '/^\$wp_version\s*=\s*[\'"]([^\'"]+)[\'"]\s*;/m', $source, $match ) ) {
+			return $match[1];
+		}
+
+		global $wp_version;
+
+		return (string) $wp_version;
 	}
 
 	/**
@@ -589,5 +609,331 @@ final class Targets {
 		);
 
 		return in_array( $relative, $expected, true ) || in_array( basename( $relative ), array( '.DS_Store', 'error_log' ), true );
+	}
+
+	/**
+	 * The most of a sitemap that is read, unpacked. A bigger file is not
+	 * taken for a sitemap and is reported, as any other added file is.
+	 *
+	 * Below the protocol's own 50 MB on purpose: the checks below hold a
+	 * few copies of the document at once, about five times its size, and
+	 * a 48 MB file (or an 840 KB .gz that unpacks to one) ran the hourly
+	 * check out of memory at 256 MB, at the same file every hour. Writers
+	 * split their sitemaps long before this.
+	 */
+	private const SITEMAP_MAX_BYTES = 10485760;
+
+	/** How many times a document's size the checks may hold at once. */
+	private const SITEMAP_MEMORY_FACTOR = 8;
+
+	/**
+	 * The namespaces a sitemap's first element may be in: the protocol, the
+	 * https form some writers use and its older address. A browser renders
+	 * nothing in any of them.
+	 */
+	private const SITEMAP_ROOT_NAMESPACES = array(
+		'http://www.sitemaps.org/schemas/sitemap/0.9',
+		'https://www.sitemaps.org/schemas/sitemap/0.9',
+		'http://www.google.com/schemas/sitemap/0.84',
+	);
+
+	/**
+	 * The namespaces every element of a sitemap may be in: the protocol and
+	 * its image, video, news, mobile and PageMap extensions.
+	 */
+	private const SITEMAP_NAMESPACES = array(
+		'http://www.sitemaps.org/schemas/sitemap/0.9',
+		'https://www.sitemaps.org/schemas/sitemap/0.9',
+		'http://www.google.com/schemas/sitemap/0.84',
+		'http://www.google.com/schemas/sitemap-image/1.1',
+		'http://www.google.com/schemas/sitemap-video/1.1',
+		'http://www.google.com/schemas/sitemap-news/0.9',
+		'http://www.google.com/schemas/sitemap-mobile/1.0',
+		'http://www.google.com/schemas/sitemap-pagemap/1.0',
+	);
+
+	/**
+	 * The namespaces a sitemap's attributes may be in, beyond none:
+	 * declarations, `xml:lang` and the schema location.
+	 */
+	private const SITEMAP_ATTRIBUTE_NAMESPACES = array(
+		'http://www.w3.org/2000/xmlns/',
+		'http://www.w3.org/XML/1998/namespace',
+		'http://www.w3.org/2001/XMLSchema-instance',
+	);
+
+	private const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+	/**
+	 * Whether a file at the install root is a sitemap a plugin wrote, which
+	 * is expected there whatever it is called, as `sitemap.xml` is.
+	 *
+	 * SEO plugins write their sitemaps as files beside WordPress and rewrite
+	 * them whenever content changes, so each was reported as added, and an
+	 * accept lasted only until the next post was published. Only a file that
+	 * is plainly one counts: directly in the root, a name holding "sitemap"
+	 * and ending in .xml or .xml.gz, a first element of <urlset> or
+	 * <sitemapindex>, and no script in it, neither a script element in any
+	 * namespace nor a javascript: address, read after entities are decoded.
+	 * A document type is refused too, since its entities could spell either
+	 * one. So is anything else a browser or PHP would run: an event handler
+	 * attribute, an SVG or XSLT document, a processing instruction other than
+	 * the declaration and a stylesheet (a PHP open tag is one), and a name
+	 * with a PHP extension inside it, which some servers hand to PHP. Beyond
+	 * that, every element must be sitemap markup (see
+	 * holds_only_sitemap_markup()), so page markup such as a refresh, a form
+	 * or a frame is never passed over. Anything else named like a sitemap is
+	 * reported as before.
+	 *
+	 * @param array<string, mixed> $target   The target being walked.
+	 * @param string               $relative The file's path under its root.
+	 * @param string               $absolute The file's path on disk.
+	 */
+	public static function is_root_sitemap( array $target, string $relative, string $absolute ): bool {
+		if ( Manifest::CONTEXT_CORE !== ( $target['context'] ?? '' ) || false !== strpos( $relative, '/' ) ) {
+			return false;
+		}
+
+		$name   = strtolower( $relative );
+		$packed = '.xml.gz' === substr( $name, -7 );
+
+		if ( false === strpos( $name, 'sitemap' ) || ( ! $packed && '.xml' !== substr( $name, -4 ) ) ) {
+			return false;
+		}
+
+		// `sitemap.php.xml` runs as PHP where a server maps the extension
+		// anywhere in the name.
+		if ( 1 === preg_match( '#' . Packages::INNER_PHP_PATTERN . '#i', $name ) ) {
+			return false;
+		}
+
+		$size = \BetterShield\Support\Quiet::run( static fn() => filesize( $absolute ) );
+		$most = self::sitemap_read_ceiling();
+
+		if ( ! is_int( $size ) || $size < 1 || $size > $most || ! is_file( $absolute ) || is_link( $absolute ) ) {
+			return false;
+		}
+
+		$body = \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $absolute, false, null, 0, self::SITEMAP_MAX_BYTES ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local file, read to look at, never served.
+
+		if ( ! is_string( $body ) ) {
+			return false;
+		}
+
+		if ( $packed ) {
+			$body = function_exists( 'gzdecode' ) ? \BetterShield\Support\Quiet::run( static fn() => gzdecode( $body, $most ) ) : false;
+
+			// The length gzdecode() is given bounds its work, not its answer:
+			// a copy a little over it still comes back whole.
+			if ( ! is_string( $body ) || strlen( $body ) > $most ) {
+				return false;
+			}
+		}
+
+		return self::reads_as_sitemap( $body );
+	}
+
+	/**
+	 * The most of a sitemap this request can afford to read: the ceiling, or
+	 * less where the memory left would not hold the copies the checks make.
+	 * A file over it is reported rather than read.
+	 */
+	private static function sitemap_read_ceiling(): int {
+		$limit = function_exists( 'wp_convert_hr_to_bytes' ) ? (int) wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) ) : -1;
+
+		if ( $limit <= 0 ) {
+			return self::SITEMAP_MAX_BYTES;
+		}
+
+		return (int) max( 0, min( self::SITEMAP_MAX_BYTES, intdiv( $limit - memory_get_usage(), self::SITEMAP_MEMORY_FACTOR ) ) );
+	}
+
+	/**
+	 * Whether a document is a sitemap with no script in it.
+	 */
+	private static function reads_as_sitemap( string $body ): bool {
+		// A byte-order mark, the declaration, comments and processing
+		// instructions may come before the first element; nothing else may.
+		$head = preg_replace( '/^\xEF\xBB\xBF/', '', $body );
+		$head = is_string( $head ) ? preg_replace( '/^(?:\s+|<\?.*?\?>|<!--.*?-->)*/s', '', $head ) : null;
+
+		if ( ! is_string( $head ) || 1 !== preg_match( '/^<(?:[A-Za-z_][\w.-]*:)?(urlset|sitemapindex)[\s>\/]/', $head ) ) {
+			return false;
+		}
+
+		if ( false !== stripos( $body, '<!DOCTYPE' ) || false !== stripos( $body, '<!ENTITY' ) ) {
+			return false;
+		}
+
+		// The declaration and a stylesheet are the only processing
+		// instructions a sitemap has. Any other `<?` is a PHP open tag to a
+		// server that maps the name to PHP and to an include.
+		if ( 1 === preg_match( '/<\?(?!xml(?:-stylesheet)?[\s?])/i', $body ) ) {
+			return false;
+		}
+
+		$decoded = html_entity_decode( $body, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+		foreach ( array( $body, $decoded ) as $text ) {
+			// A script element under any prefix, including one XML allows
+			// beyond ASCII letters.
+			if ( 1 === preg_match( '/<\s*(?:[^\s<>\/:="\']+:)?script[\s>\/]/i', $text ) ) {
+				return false;
+			}
+
+			// An event handler runs on an XHTML or SVG element in an XML
+			// document. Matched anywhere, since an attribute value may hold `>`.
+			if ( 1 === preg_match( '/[\s\/"\']on[a-z]+\s*=/i', $text ) ) {
+				return false;
+			}
+
+			// SVG runs script of its own, and an XSLT document can build a
+			// script element that is never spelled out.
+			if ( false !== stripos( $text, 'http://www.w3.org/2000/svg' ) || false !== stripos( $text, 'http://www.w3.org/1999/XSL/Transform' ) ) {
+				return false;
+			}
+
+			// Browsers skip whitespace and control characters inside the scheme.
+			$squeezed = preg_replace( '/[\x00-\x20]+/', '', $text );
+
+			if ( ! is_string( $squeezed ) || false !== stripos( $squeezed, 'javascript:' ) ) {
+				return false;
+			}
+		}
+
+		return self::holds_only_sitemap_markup( $body );
+	}
+
+	/**
+	 * Whether every element of a document is sitemap markup: an element in
+	 * a sitemap namespace, or an XHTML `link` with rel="alternate", the one
+	 * XHTML element sitemaps use. A browser renders any other XHTML element
+	 * in an XML document as a page would (a refresh, a form, a frame), so a
+	 * file holding one, or an element in any other namespace, is not a
+	 * sitemap. Nor is a document that does not parse.
+	 *
+	 * The document is read as UTF-8 whatever it declares, and one that
+	 * declares another encoding is refused: a browser decodes the file by
+	 * its declaration, so with any other the elements read here and the
+	 * elements a browser shows could differ.
+	 */
+	private static function holds_only_sitemap_markup( string $body ): bool {
+		if ( ! class_exists( \XMLReader::class ) || ! self::declares_utf8( $body ) ) {
+			return false;
+		}
+
+		$previous = libxml_use_internal_errors( true );
+
+		// Errors other code left in the list are not this document's.
+		libxml_clear_errors();
+
+		$clean = \BetterShield\Support\Quiet::run(
+			static function () use ( $body ): bool {
+				$reader = new \XMLReader();
+
+				// No entity substitution and nothing fetched: a document type
+				// was refused before this.
+				if ( ! $reader->XML( $body, 'UTF-8', LIBXML_NONET ) ) {
+					return false;
+				}
+
+				$clean = self::walk_sitemap_markup( $reader );
+				$reader->close();
+
+				return $clean;
+			}
+		);
+
+		if ( array() !== libxml_get_errors() ) {
+			$clean = false;
+		}
+
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+
+		return $clean;
+	}
+
+	/**
+	 * Whether a document's XML declaration, if it has one, names UTF-8 by
+	 * one of the labels browsers read as UTF-8. No declaration, or one
+	 * without an encoding, means UTF-8.
+	 */
+	private static function declares_utf8( string $body ): bool {
+		if ( 1 !== preg_match( '/^(?:\xEF\xBB\xBF)?<\?xml[\s][^>]*?\bencoding\s*=\s*(["\'])(.*?)\1/i', $body, $match ) ) {
+			return true;
+		}
+
+		return in_array( strtolower( trim( $match[2] ) ), array( 'utf-8', 'utf8', 'unicode-1-1-utf-8', 'unicode11utf8', 'unicode20utf8', 'x-unicode20utf8' ), true );
+	}
+
+	/**
+	 * Read every element and its attributes against the allowed markup.
+	 */
+	private static function walk_sitemap_markup( \XMLReader $reader ): bool {
+		$first = true;
+
+		while ( $reader->read() ) {
+			if ( \XMLReader::ELEMENT !== $reader->nodeType ) {
+				continue;
+			}
+
+			$space = (string) $reader->namespaceURI;
+			$name  = (string) $reader->localName;
+
+			if ( $first ) {
+				$first = false;
+
+				if ( ! in_array( $space, self::SITEMAP_ROOT_NAMESPACES, true ) || ! in_array( $name, array( 'urlset', 'sitemapindex' ), true ) ) {
+					return false;
+				}
+			}
+
+			$link = self::XHTML_NAMESPACE === $space && 'link' === $name;
+
+			if ( ! $link && ! in_array( $space, self::SITEMAP_NAMESPACES, true ) ) {
+				return false;
+			}
+
+			if ( $link && 'alternate' !== strtolower( trim( (string) $reader->getAttribute( 'rel' ) ) ) ) {
+				return false;
+			}
+
+			if ( ! self::sitemap_attributes_allowed( $reader, $link ) ) {
+				return false;
+			}
+		}
+
+		return ! $first;
+	}
+
+	/**
+	 * Whether an element's attributes are ones a sitemap carries. Namespace
+	 * declarations, `xml:` and `xsi:` attributes are; one in any other
+	 * namespace is not. An alternate link carries only its four plain
+	 * attributes, and its address is a web address or a path.
+	 */
+	private static function sitemap_attributes_allowed( \XMLReader $reader, bool $link ): bool {
+		if ( ! $reader->hasAttributes ) {
+			return true;
+		}
+
+		$allowed = true;
+
+		while ( $allowed && $reader->moveToNextAttribute() ) {
+			$space = (string) $reader->namespaceURI;
+			$name  = (string) $reader->localName;
+
+			if ( '' !== $space ) {
+				$allowed = in_array( $space, self::SITEMAP_ATTRIBUTE_NAMESPACES, true );
+			} elseif ( $link ) {
+				$allowed = in_array( $name, array( 'rel', 'hreflang', 'href', 'media' ), true )
+					&& ( 'href' !== $name || 1 === preg_match( '#^(?:https?://|/|[^:/?\#]*(?:[/?\#]|$))#i', trim( (string) $reader->value ) ) );
+			}
+		}
+
+		$reader->moveToElement();
+
+		return $allowed;
 	}
 }

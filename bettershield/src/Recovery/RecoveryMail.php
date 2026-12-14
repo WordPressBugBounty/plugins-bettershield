@@ -55,7 +55,7 @@ final class RecoveryMail {
 		try {
 			return (bool) wp_mail(
 				$to,
-				$subject,
+				\BetterShield\Support\Text::one_line( $subject ),
 				self::html( $heading, $lead, $url, $lines, $last, $button ),
 				array( 'Content-Type: text/html; charset=UTF-8' )
 			);

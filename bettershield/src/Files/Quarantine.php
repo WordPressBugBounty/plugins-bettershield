@@ -780,16 +780,22 @@ final class Quarantine {
 	 * the weekly sweep, and not where the rule is known to be in force, or
 	 * nothing is kept.
 	 *
-	 * Not asked, and nothing forgotten, where this request cannot name its
-	 * server — WP-CLI has no web server in front of it — because the answer
-	 * is about the web server, and the one it has is the web's.
+	 * The server is the one that serves the site: a command-line run, which
+	 * has none in front of it, reads the one a dashboard page or the site
+	 * itself last named, so a site whose scheduler runs from the command line
+	 * is still asked each week (#3257). Not asked, and nothing forgotten,
+	 * where no server has been named at all.
 	 */
 	public static function ask_the_server(): void {
-		if ( Server::UNKNOWN === Server::kind() ) {
+		// The site's own web server, which a command-line run reads from the
+		// record a dashboard page or the site itself left (#3257).
+		$software = \BetterShield\Support\Observed::server_software();
+
+		if ( Server::UNKNOWN === Server::kind( $software ) ) {
 			return;
 		}
 
-		if ( 0 === self::count() || false !== Guarded::quarantine_is_sealed() ) {
+		if ( 0 === self::count() || false !== Guarded::quarantine_is_sealed( $software ) ) {
 			delete_option( self::SERVED_OPTION );
 
 			return;
@@ -829,7 +835,7 @@ final class Quarantine {
 			array(
 				'code'   => $code,
 				'at'     => time(),
-				'server' => Server::kind(),
+				'server' => Server::kind( $software ),
 			),
 			false
 		);
@@ -849,13 +855,24 @@ final class Quarantine {
 	}
 
 	/**
+	 * Whether a copy kept in quarantine here can be opened from the web, as
+	 * far as anybody knows: the server can't read the folder's deny rule
+	 * (nginx, IIS, OpenLiteSpeed) and has not refused a kept copy lately.
+	 * Said before a fix moves anything there, so the warning is given where
+	 * it is true and nowhere else (#3264).
+	 */
+	public static function open_to_the_web(): bool {
+		return false === Server::honors_redirect_rules( \BetterShield\Support\Observed::server_software() ) && ! self::server_refuses();
+	}
+
+	/**
 	 * Whether the web server itself refused a kept copy, recently, on the
 	 * server this site runs on now. A request that did not complete, or any
 	 * answer that is not a refusal, is not a seal.
 	 */
 	public static function server_refuses(): bool {
 		$served = get_option( self::SERVED_OPTION );
-		$kind   = Server::kind();
+		$kind   = Server::kind( \BetterShield\Support\Observed::server_software() );
 
 		return is_array( $served )
 			&& in_array( (int) ( $served['code'] ?? 0 ), self::REFUSALS, true )

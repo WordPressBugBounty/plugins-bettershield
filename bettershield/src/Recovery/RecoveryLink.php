@@ -474,7 +474,16 @@ final class RecoveryLink {
 	 * reads: the emails said "one hour" whatever it was set to (#3059, #3125).
 	 */
 	public static function pause_length(): string {
-		$seconds = max( MINUTE_IN_SECONDS, (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) );
+		return self::length_of( (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) );
+	}
+
+	/**
+	 * A length of time in words, exact: "1 hour", "1 hour and 30 minutes",
+	 * "45 minutes". One formatter for every recovery email, so a pause is
+	 * not "1 hour" in one and "60 minutes" in another (#3271).
+	 */
+	public static function length_of( int $seconds ): string {
+		$seconds = max( MINUTE_IN_SECONDS, $seconds );
 		$minutes = (int) ceil( $seconds / MINUTE_IN_SECONDS );
 		$hours   = intdiv( $minutes, 60 );
 		$minutes = $minutes % 60;

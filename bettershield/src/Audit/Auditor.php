@@ -282,7 +282,7 @@ final class Auditor {
 			 * not be checked" for two checks that had answered.
 			 */
 			if ( is_wp_error( $evidence ) && 'bettershield_audit_not_applicable' === $evidence->get_error_code() ) {
-				self::mark_resolved( $key, $now );
+				self::mark_resolved( $key, $now, true );
 
 				$inapplicable[ $key ] = array(
 					'title'  => Checks::title_of( $check ),
@@ -343,7 +343,7 @@ final class Auditor {
 			$answered[ $key ] = (string) Time::utc_iso( $now );
 
 			if ( null === $evidence ) {
-				self::mark_resolved( $key, $now );
+				self::mark_resolved( $key, $now, true );
 				continue;
 			}
 
@@ -355,7 +355,7 @@ final class Auditor {
 			 * it is the worst place for that number to be wrong — and both
 			 * counts are recorded rather than the difference being dropped.
 			 */
-			if ( 'suppressed' === self::mark_open( $key, self::SEVERITY_LEVELS[ Checks::severity_of( $check ) ], $evidence, $now, $baseline ) ) {
+			if ( 'suppressed' === self::mark_open( $key, self::SEVERITY_LEVELS[ Checks::severity_of( $check ) ], $evidence, $now, $baseline, true ) ) {
 				++$suppressed;
 				continue;
 			}
@@ -769,6 +769,7 @@ final class Auditor {
 		$serious_left    = array();
 		$findings        = array();
 		$marked          = 0;
+		$managed         = 0;
 		$severity_labels = array_flip( self::SEVERITY_LEVELS );
 
 		foreach ( $rows as $row ) {
@@ -778,6 +779,7 @@ final class Auditor {
 
 			if ( 'suppressed' === $row->status ) {
 				++$marked;
+				$managed += self::is_self_managed( (string) $row->finding_key ) ? 1 : 0;
 				continue;
 			}
 
@@ -945,7 +947,12 @@ final class Auditor {
 			'snoozed_findings' => count( array_filter( array_column( $findings, 'snoozed_until' ) ) ),
 			// What the owner took out of the score on their own word, which
 			// the Not applicable tab lists: the score says so beside itself.
+			// Split by what the owner said (#3259): "I manage this myself",
+			// offered only on the findings another plugin or the host can
+			// answer, and Not applicable, every other one.
 			'marked_findings'  => $marked,
+			'managed_findings' => $managed,
+			'not_applicable_findings' => $marked - $managed,
 			'findings'         => $findings,
 			'receipts'         => array(
 				'audits_week'      => $audits_week,
@@ -1406,8 +1413,11 @@ final class Auditor {
 	}
 
 	/**
-	 * Mark a finding not applicable to this site. It stops scoring and stops
-	 * reappearing, and the decision is logged.
+	 * Mark a finding not applicable to this site. It stops scoring, and the
+	 * decision is logged. The mark covers what the finding shows now (Cover):
+	 * it ends when the problem goes away, and the finding comes back when it
+	 * shows something new or gets worse. One the owner manages themselves
+	 * stays marked until they put it back.
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -1418,6 +1428,21 @@ final class Auditor {
 		// later returns open rather than still set aside.
 		if ( true === $result ) {
 			Snooze::release( $key );
+
+			if ( Cover::applies( $key ) ) {
+				$row = self::row_of( $key );
+
+				// Details saved before they named their items (an audit
+				// before the update) are read again now, so the mark covers
+				// what the finding shows as it is made, not at the next audit.
+				if ( null !== $row && null === Cover::take( $key, (int) $row->severity, (array) json_decode( (string) $row->evidence, true ) ) ) {
+					$fresh = self::reading_of( $key );
+
+					if ( null !== $fresh ) {
+						Cover::take( $key, (int) $row->severity, $fresh );
+					}
+				}
+			}
 		}
 
 		return $result;
@@ -1436,6 +1461,8 @@ final class Auditor {
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
+
+		Cover::forget( $key );
 
 		self::run();
 
@@ -1637,9 +1664,12 @@ final class Auditor {
 	/**
 	 * @param bool $baseline Whether this is the site's first audit, on which
 	 *                       nothing that opens is news.
+	 * @param bool $audit    Whether an audit is reading it, the one reader that
+	 *                       may end a Not applicable mark or bring the finding
+	 *                       back from it.
 	 * @return string The status the finding was left in: `open` or `suppressed`.
 	 */
-	private static function mark_open( string $key, int $severity, array $evidence, string $now, bool $baseline = false ): string {
+	private static function mark_open( string $key, int $severity, array $evidence, string $now, bool $baseline = false, bool $audit = false ): string {
 		global $wpdb;
 
 		$table    = Schema::table( 'findings' );
@@ -1671,9 +1701,21 @@ final class Auditor {
 			return 'open';
 		}
 
-		// A suppressed finding stays suppressed; it never resurfaces on
-		// its own, only its freshness updates.
+		/*
+		 * A finding marked not applicable stays so while it shows nothing
+		 * the mark doesn't cover and is no worse than when it was marked;
+		 * only its freshness updates. Anything else brings it back, as an
+		 * audit reads it: a screen or an assistant asking about one finding
+		 * does not end the owner's mark. One the owner manages themselves
+		 * stays marked whatever it shows.
+		 */
 		$status = 'suppressed' === $existing->status ? 'suppressed' : 'open';
+		$back   = null;
+
+		if ( 'suppressed' === $status && $audit && Cover::applies( $key ) ) {
+			$back   = self::judge_mark( $key, $severity, $evidence );
+			$status = null === $back ? 'suppressed' : 'open';
+		}
 
 		$wpdb->update(
 			$table,
@@ -1695,7 +1737,288 @@ final class Auditor {
 			self::record_opened( $key, $severity, $baseline, self::is_repeat( $key, $existing, $severity, $evidence ) );
 		}
 
+		// Back from Not applicable, saying what brought it back. Never a
+		// repeat: it is news the mark did not cover.
+		if ( null !== $back ) {
+			self::record_opened( $key, $severity, $baseline, false, $back );
+		}
+
+		// An open finding back at a higher severity is news too: a certificate
+		// that has now expired, a changed file that can run. Without a row the
+		// score dropped and nothing said why.
+		if ( 'open' === $existing->status && 'open' === $status && $severity > (int) $existing->severity ) {
+			self::record_worsened( $key, (int) $existing->severity, $severity, $baseline );
+		}
+
 		return $status;
+	}
+
+	/**
+	 * Whether a finding marked not applicable stays so at this audit: null
+	 * when it does, or what brought it back.
+	 *
+	 * A mark made before marks covered anything is given a cover at its
+	 * first audit, with one Activity row saying what it now covers and no
+	 * email, unless the finding is already worse than when it was marked:
+	 * more severe than the Activity row that marked it, critical where that
+	 * row has aged out, or, for known security issues, with an advisory
+	 * found for one of its plugins or themes since.
+	 *
+	 * @param array<string, mixed> $evidence What the finding shows now.
+	 * @return array<string, mixed>|null The Activity row's context when it comes back.
+	 */
+	private static function judge_mark( string $key, int $severity, array $evidence ): ?array {
+		$cover = Cover::get( $key );
+		$now   = Cover::reading( $key, $severity, $evidence );
+
+		if ( null === $cover ) {
+			$back = self::worse_than_marked( $key, $severity, $evidence );
+
+			if ( null !== $back ) {
+				return $back;
+			}
+
+			$cover  = Cover::take( $key, $severity, $evidence );
+			$labels = null === $cover ? array() : Cover::labels( $cover, $key );
+
+			Writer::instance()->record(
+				'finding_mark_covered',
+				Writer::SEVERITY_INFO,
+				array(
+					'object_type' => 'finding',
+					'object_id'   => $key,
+					'context'     => array(
+						'covers' => array_slice( $labels, 0, Cover::MAX_NAMED ),
+						'more'   => max( 0, count( $labels ) - Cover::MAX_NAMED ),
+					),
+				)
+			);
+
+			return null;
+		}
+
+		$news = Cover::news( $cover, $now, $severity );
+
+		if ( ! Cover::is_news( $news ) ) {
+			Cover::carry( $key, $now['counts'] );
+			return null;
+		}
+
+		Cover::forget( $key );
+
+		return self::back_context( $news );
+	}
+
+	/**
+	 * For a mark made before marks covered anything: what makes the finding
+	 * worse than when it was marked, or null.
+	 *
+	 * @param array<string, mixed> $evidence What the finding shows now.
+	 * @return array<string, mixed>|null
+	 */
+	private static function worse_than_marked( string $key, int $severity, array $evidence ): ?array {
+		global $wpdb;
+
+		$events = Schema::table( 'events' );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- this plugin's own table, read fresh; the site predicate is integers assembled by Schema::site_where().
+		$marked = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT severity, occurred_at FROM %i WHERE ' . Schema::site_where( 'events' ) . " AND event_type = 'finding_suppressed' AND object_id = %s ORDER BY occurred_at DESC, id DESC LIMIT 1",
+				$events,
+				$key
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		if ( null === $marked ) {
+			// The row that marked it has aged out of Activity: only a
+			// critical finding is surely worse than whatever it was.
+			return self::SEVERITY_LEVELS['critical'] === $severity ? self::back_context( array( 'changed' => array(), 'more' => 0, 'to' => $severity ) ) : null;
+		}
+
+		if ( $severity > (int) $marked->severity ) {
+			return self::back_context(
+				array(
+					'changed' => array(),
+					'more'    => 0,
+					'from'    => (int) $marked->severity,
+					'to'      => $severity,
+				)
+			);
+		}
+
+		if ( 'vulnerabilities_known' !== $key ) {
+			return null;
+		}
+
+		$names = array();
+
+		foreach ( (array) ( $evidence['items'] ?? array() ) as $item ) {
+			if ( is_array( $item ) && '' !== (string) ( $item['slug'] ?? '' ) ) {
+				$names[ (string) $item['slug'] ] = (string) ( '' !== (string) ( $item['name'] ?? '' ) ? $item['name'] : $item['slug'] );
+			}
+		}
+
+		if ( array() === $names ) {
+			return null;
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- this plugin's own table; one placeholder per slug, every value bound; the site predicate is integers assembled by Schema::site_where().
+		$found = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT object_id FROM %i WHERE ' . Schema::site_where( 'events' ) . " AND event_type = 'vulnerability_found' AND occurred_at > %s AND object_id IN (" . implode( ', ', array_fill( 0, count( $names ), '%s' ) ) . ')',
+				array_merge( array( $events, (string) $marked->occurred_at ), array_keys( $names ) )
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		if ( ! is_array( $found ) || array() === $found ) {
+			return null;
+		}
+
+		return self::back_context(
+			array(
+				'changed' => array_values( array_map( static fn( $slug ): string => $names[ (string) $slug ] ?? (string) $slug, array_slice( $found, 0, Cover::MAX_NAMED ) ) ),
+				'more'    => max( 0, count( $found ) - Cover::MAX_NAMED ),
+			)
+		);
+	}
+
+	/**
+	 * The Activity row's context for a finding back from Not applicable:
+	 * what it shows that the mark did not cover, with severities as words.
+	 *
+	 * @param array<string, mixed> $news What Cover::news() found.
+	 * @return array<string, mixed>
+	 */
+	private static function back_context( array $news ): array {
+		$words   = array_flip( self::SEVERITY_LEVELS );
+		$context = array(
+			'not_applicable' => true,
+			'changed'        => array_values( (array) ( $news['changed'] ?? array() ) ),
+		);
+
+		if ( ! empty( $news['more'] ) ) {
+			$context['more'] = (int) $news['more'];
+		}
+
+		if ( isset( $news['to'] ) ) {
+			$context['to'] = $words[ (int) $news['to'] ] ?? '';
+
+			if ( isset( $news['from'] ) ) {
+				$context['from'] = $words[ (int) $news['from'] ] ?? '';
+			}
+		}
+
+		if ( isset( $news['count_to'] ) ) {
+			$context['count_from'] = (int) $news['count_from'];
+			$context['count_to']   = (int) $news['count_to'];
+		}
+
+		return $context;
+	}
+
+	/**
+	 * What a finding's check reads now, or null when it finds nothing or
+	 * cannot answer. Nothing is written.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private static function reading_of( string $key ): ?array {
+		$check = Checks::all()[ $key ] ?? null;
+
+		if ( ! isset( $check['test'] ) ) {
+			return null;
+		}
+
+		try {
+			$evidence = ( $check['test'] )();
+		} catch ( \Throwable $failure ) {
+			return null;
+		}
+
+		return is_array( $evidence ) ? $evidence : null;
+	}
+
+	/**
+	 * A finding's row on this site, or null when it has none.
+	 */
+	private static function row_of( string $key ): ?object {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- read fresh from this plugin's own table; the site predicate is integers assembled by Schema::site_where().
+		$row = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT severity, status, evidence FROM %i WHERE ' . Schema::site_where( 'findings' ) . ' AND finding_key = %s', Schema::table( 'findings' ), $key )
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		return is_object( $row ) ? $row : null;
+	}
+
+	/**
+	 * Say that an open finding is now more severe, at the severity it has now,
+	 * so it reaches the same alerts as a finding opening at that severity.
+	 *
+	 * Rising again within two weeks to a severity it was already told at is
+	 * marked a repeat. The row is written either way; the email is left out
+	 * for a high one, as for a high finding back within two weeks.
+	 */
+	private static function record_worsened( string $key, int $from, int $to, bool $baseline ): void {
+		if ( $baseline ) {
+			return;
+		}
+
+		$words   = array_flip( self::SEVERITY_LEVELS );
+		$context = array(
+			'from' => $words[ $from ] ?? (string) $from,
+			'to'   => $words[ $to ] ?? (string) $to,
+		);
+
+		if ( self::told_at( $key, $to ) ) {
+			$context['repeat'] = true;
+		}
+
+		// Snoozed at this severity or above and not run out: the owner set it
+		// aside at that weight, so the row is written and no email goes. A
+		// rise past it ends the snooze, and is told as any other.
+		$snooze = Snooze::all()[ $key ] ?? null;
+
+		if ( null !== $snooze && $snooze['until'] > time() && $to <= $snooze['severity'] ) {
+			$context['snoozed'] = true;
+		}
+
+		Writer::instance()->record(
+			'finding_worsened',
+			$to,
+			array(
+				'object_type' => 'finding',
+				'object_id'   => $key,
+				'context'     => $context,
+			)
+		);
+	}
+
+	/**
+	 * Whether a finding was told at this severity or above within the last two
+	 * weeks, by opening or by getting worse.
+	 */
+	private static function told_at( string $key, int $severity ): bool {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the site predicate is integers assembled by Schema::site_where(); nothing from a request reaches the string.
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM %i WHERE " . Schema::site_where( 'events' ) . " AND event_type IN ('finding_opened', 'finding_worsened') AND object_type = 'finding' AND object_id = %s AND severity >= %d AND occurred_at > %s LIMIT 1",
+				Schema::table( 'events' ),
+				$key,
+				$severity,
+				gmdate( 'Y-m-d H:i:s', time() - self::REPEAT_DAYS * DAY_IN_SECONDS )
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		return null !== $found;
 	}
 
 	/**
@@ -1706,7 +2029,7 @@ final class Auditor {
 	 * instant path and a low one waits for the summary, which is the whole
 	 * point of recording it at its own level rather than at a fixed one.
 	 */
-	private static function record_opened( string $key, int $severity, bool $baseline, bool $repeat = false ): void {
+	private static function record_opened( string $key, int $severity, bool $baseline, bool $repeat = false, array $context = array() ): void {
 		if ( $baseline ) {
 			return;
 		}
@@ -1717,7 +2040,11 @@ final class Auditor {
 		);
 
 		if ( $repeat ) {
-			$event['context'] = array( 'repeat' => true );
+			$context['repeat'] = true;
+		}
+
+		if ( array() !== $context ) {
+			$event['context'] = $context;
 		}
 
 		Writer::instance()->record( 'finding_opened', $severity, $event );
@@ -1795,13 +2122,23 @@ final class Auditor {
 		return is_string( $evidence ) && '' !== $evidence ? array( $path . '=' . $evidence ) : array();
 	}
 
-	private static function mark_resolved( string $key, string $now ): void {
+	/**
+	 * Close a finding whose problem is gone.
+	 *
+	 * @param bool $audit Whether an audit found it gone. Then a Not applicable
+	 *                    mark ends with it, as a snooze does, and the finding
+	 *                    closes; one the owner manages themselves keeps its mark.
+	 */
+	private static function mark_resolved( string $key, string $now, bool $audit = false ): void {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the site predicate is integers assembled by Schema::site_where(); nothing from a request reaches the string.
+		$ends = $audit && Cover::applies( $key );
+		$was  = $ends ? self::row_of( $key ) : null;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the site predicate is integers assembled by Schema::site_where(); the status list is fixed; nothing from a request reaches the string.
 		$closed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE %i SET status = 'fixed', resolved_at = %s, last_seen_at = %s WHERE " . Schema::site_where( 'findings' ) . " AND finding_key = %s AND status = 'open'",
+				"UPDATE %i SET status = 'fixed', resolved_at = %s, last_seen_at = %s WHERE " . Schema::site_where( 'findings' ) . ' AND finding_key = %s AND status ' . ( $ends ? "IN ('open', 'suppressed')" : "= 'open'" ),
 				Schema::table( 'findings' ),
 				$now,
 				$now,
@@ -1809,6 +2146,10 @@ final class Auditor {
 			)
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		if ( $ends ) {
+			Cover::forget( $key );
+		}
 
 		// Only when a row actually moved. Every audit runs this for every
 		// check that passes, and most of those have no row at all — recording
@@ -1826,13 +2167,16 @@ final class Auditor {
 			Snooze::release( $key );
 		}
 
-		Writer::instance()->record(
-			'finding_resolved',
-			Writer::SEVERITY_INFO,
-			array(
-				'object_type' => 'finding',
-				'object_id'   => $key,
-			)
+		$event = array(
+			'object_type' => 'finding',
+			'object_id'   => $key,
 		);
+
+		// Said, so Activity tells a mark that ended from a fix.
+		if ( null !== $was && 'suppressed' === $was->status ) {
+			$event['context'] = array( 'not_applicable' => true );
+		}
+
+		Writer::instance()->record( 'finding_resolved', Writer::SEVERITY_INFO, $event );
 	}
 }

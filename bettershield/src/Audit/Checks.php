@@ -591,6 +591,32 @@ final class Checks {
 	}
 
 	/**
+	 * Whether application passwords are available on this site, judged for
+	 * the site rather than for the request running the audit.
+	 *
+	 * Core answers from whether this request came over HTTPS, so on an HTTPS
+	 * site a WP-CLI run without an https address, `php wp-cron.php` or a
+	 * plain-HTTP request to wp-cron.php said "unavailable" and closed the
+	 * app-password finding, and the next dashboard run opened it again
+	 * (#3258). The site is served over HTTPS when its address or its
+	 * WordPress address is https, or the dashboard is forced onto HTTPS; a
+	 * site marked local counts as core counts it. Core's own filter is still
+	 * asked, so another plugin, a lockdown or this plugin's own setting that
+	 * turns them off still does.
+	 *
+	 * @param string $environment The environment type to answer for; the site's own when empty.
+	 */
+	public static function app_passwords_available_for_site( string $environment = '' ): bool {
+		$environment = '' === $environment ? wp_get_environment_type() : $environment;
+		$https = 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME )
+			|| 'https' === wp_parse_url( site_url(), PHP_URL_SCHEME )
+			|| ( defined( 'FORCE_SSL_ADMIN' ) && FORCE_SSL_ADMIN );
+
+		/** This filter is documented in wp-includes/user.php */
+		return (bool) apply_filters( 'wp_is_application_passwords_available', $https || 'local' === $environment );
+	}
+
+	/**
 	 * Whether a display_errors value prints into the page.
 	 *
 	 * PHP takes On, 1, yes and true, and also `stdout`, which prints into the
@@ -704,12 +730,14 @@ final class Checks {
 	 * cache offering the very version it already runs.
 	 */
 	private static function core_offer( object $data ): string {
-		global $wp_version;
+		// The version on disk: in the process that just updated, the global
+		// still names the version left behind (#3260).
+		$installed = \BetterShield\Integrity\Targets::core_version();
 
 		foreach ( (array) ( $data->updates ?? array() ) as $update ) {
 			$version = is_object( $update ) ? (string) ( $update->version ?? '' ) : '';
 
-			if ( is_object( $update ) && 'upgrade' === ( $update->response ?? '' ) && '' !== $version && version_compare( $version, (string) $wp_version, '>' ) ) {
+			if ( is_object( $update ) && 'upgrade' === ( $update->response ?? '' ) && '' !== $version && version_compare( $version, $installed, '>' ) ) {
 				return $version;
 			}
 		}
@@ -722,12 +750,24 @@ final class Checks {
 	 * against the version each one has now, for the same reason.
 	 */
 	private static function plugin_offers( object $data ): int {
+		return count( self::plugin_offer_list( $data ) );
+	}
+
+	/**
+	 * Each installed plugin the cache offers a newer version of, by its
+	 * folder and the version on offer, with the name and version a person
+	 * reads. The folder and version are what the update is; a plugin that
+	 * renames itself is offering the same update.
+	 *
+	 * @return array<string, string> "folder@version" => "Name version".
+	 */
+	private static function plugin_offer_list( object $data ): array {
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
 
 		$installed = get_plugins();
-		$count     = 0;
+		$offers    = array();
 
 		foreach ( (array) ( $data->response ?? array() ) as $file => $offer ) {
 			$offer   = (array) $offer;
@@ -735,11 +775,14 @@ final class Checks {
 			$running = (string) ( $installed[ (string) $file ]['Version'] ?? '' );
 
 			if ( '' !== $new && '' !== $running && version_compare( $new, $running, '>' ) ) {
-				++$count;
+				$folder = dirname( (string) $file );
+				$name   = wp_strip_all_tags( (string) ( $installed[ (string) $file ]['Name'] ?? '' ) );
+
+				$offers[ ( '.' === $folder ? (string) $file : $folder ) . '@' . $new ] = ( '' !== $name ? $name : (string) $file ) . ' ' . $new;
 			}
 		}
 
-		return $count;
+		return $offers;
 	}
 
 	/**
@@ -794,8 +837,10 @@ final class Checks {
 		 * left its folder bare. A bare folder it never guarded (made by a
 		 * plugin after the last pass, or the new month's) is not a guard
 		 * somebody removed, so the walk for bare folders is not the question.
+		 * Where the web server refused, when last asked, to list a folder
+		 * with no index file, a guard gone shows nobody anything (#3263).
 		 */
-		if ( $manager->is_active( 'directory_browsing' ) && array() !== \BetterShield\Hardening\Item\DirectoryBrowsing::removed_guards() ) {
+		if ( $manager->is_active( 'directory_browsing' ) && ! FolderListing::refused() && array() !== \BetterShield\Hardening\Item\DirectoryBrowsing::removed_guards() ) {
 			$broken['directory_browsing'] = 'guards_missing';
 		}
 
@@ -877,6 +922,9 @@ final class Checks {
 
 	/** How many roles one read names, so a site with dozens of them stays one short line. */
 	private const MAX_ROLES_NAMED = 10;
+
+	/** How many plugins and themes a finding's details name; the count says how many in all. */
+	private const MAX_NAMED_UPDATES = 10;
 
 	/** Upload types that run as script when served from the site's own address. */
 	public const SCRIPT_TYPES = array( 'svg', 'svgz', 'htm', 'html', 'js' );
@@ -2146,7 +2194,7 @@ final class Checks {
 				'test'           => static function (): ?array {
 					// The block item refuses administrators' passwords in both
 					// of its modes, so an unlimited one cannot be used.
-					if ( ! wp_is_application_passwords_available() || \BetterShield\Hardening\Manager::instance()->is_active( 'application_passwords' ) ) {
+					if ( ! self::app_passwords_available_for_site() || \BetterShield\Hardening\Manager::instance()->is_active( 'application_passwords' ) ) {
 						return null;
 					}
 
@@ -2252,9 +2300,15 @@ final class Checks {
 						return $data;
 					}
 
-					$count = self::plugin_offers( $data );
+					$offers = self::plugin_offer_list( $data );
 
-					return 0 === $count ? null : array( 'count' => $count );
+					// Named as well as counted, so the finding says which
+					// plugins it is about, and a mark on it covers those.
+					return array() === $offers ? null : array(
+						'count'      => count( $offers ),
+						'updates'    => array_values( array_slice( $offers, 0, self::MAX_NAMED_UPDATES ) ),
+						'identities' => $offers,
+					);
 				},
 			),
 
@@ -3812,6 +3866,14 @@ final class Checks {
 						return null;
 					}
 
+					// The ones most worth a first look, named, so the
+					// finding says what it counts and not only how many.
+					try {
+						$paths = array_column( \BetterShield\Integrity\Report::loudest_open( self::MAX_NAMED_UPDATES ), 'path' );
+					} catch ( \RuntimeException $e ) {
+						$paths = array();
+					}
+
 					return array_filter(
 						array(
 							'files'      => $open['total'],
@@ -3828,8 +3890,9 @@ final class Checks {
 							// so the parts add up to it (#1817).
 							'unreadable' => $open['unreadable'] ?? 0,
 							'packages'   => $open['packages'] ?? 0,
+							'paths'      => $paths,
 						),
-						static fn( $value, string $key ): bool => ! in_array( $key, array( 'unreadable', 'packages' ), true ) || $value > 0,
+						static fn( $value, string $key ): bool => ! in_array( $key, array( 'unreadable', 'packages', 'paths' ), true ) || ( is_array( $value ) ? array() !== $value : $value > 0 ),
 						ARRAY_FILTER_USE_BOTH
 					);
 				},
@@ -3956,7 +4019,7 @@ final class Checks {
 				'why'            => __( 'Quarantine keeps copies of suspicious files. If someone can open them from the web, they can read them. Their names are hard to guess, but block the folder.', 'bettershield' ),
 				'break_note'     => __( 'Press Fix to block the folder, or for the exact rule to give your host.', 'bettershield' ),
 				'hardening_item' => null,
-				'test'           => static function (): ?array {
+				'test'           => static function (): array|\WP_Error|null {
 					// Only where something is actually being kept: a site that
 					// has never displaced a file has nothing to seal, and a
 					// finding about an empty folder is noise.
@@ -3976,13 +4039,46 @@ final class Checks {
 					 * sealing this" is a guess, and the unguessable names hold
 					 * either way.
 					 */
-					if ( ! is_dir( $dir ) || false !== \BetterShield\Files\Guarded::quarantine_is_sealed() ) {
+					/*
+					 * The web server that serves the site, not this process's:
+					 * WP-CLI and a command-line cron have none in front of them,
+					 * and answered from their own the finding closed on each
+					 * such run and opened on the next dashboard one (#3257).
+					 */
+					$software = \BetterShield\Support\Observed::server_software();
+					$sealed   = \BetterShield\Files\Guarded::quarantine_is_sealed( $software );
+
+					if ( ! is_dir( $dir ) || true === $sealed ) {
 						return null;
 					}
 
 					// Nothing kept, nothing to seal: deleting the last copy
 					// leaves the folder, and the finding went with neither.
 					if ( 0 === \BetterShield\Files\Quarantine::count() ) {
+						return null;
+					}
+
+					/*
+					 * A run with no server in front of it and none on record
+					 * can't tell which server serves the site. Not knowing is
+					 * no pass: the row stays as it was, rather than closing on
+					 * that ground.
+					 */
+					if ( null === $sealed && '' === $software ) {
+						// A page request that names no server is the site's own
+						// server not saying, so sending the person to the
+						// dashboard, where they already are, would not help.
+						return new \WP_Error(
+							'bettershield_audit_server_unknown',
+							in_array( PHP_SAPI, array( 'cli', 'phpdbg' ), true )
+								? __( 'This run couldn’t tell which web server serves the site. Run the audit from the dashboard.', 'bettershield' )
+								: __( 'Your web server doesn’t say which server it is, so this can’t tell whether it blocks the quarantine folder.', 'bettershield' )
+						);
+					}
+
+					// The rule is there and the server can't be confirmed either
+					// way: no claim, as before.
+					if ( null === $sealed ) {
 						return null;
 					}
 
@@ -3994,7 +4090,7 @@ final class Checks {
 					}
 
 					return array(
-						'server' => \BetterShield\Support\Server::label(),
+						'server' => \BetterShield\Support\Server::label( $software ),
 						// Named from the same path that was just tested, not
 						// from the default layout: a site that moved its
 						// uploads, and every subsite of a network, keeps them
@@ -4067,12 +4163,37 @@ final class Checks {
 
 					$total = count( $dormant['plugins'] ) + count( $dormant['themes'] );
 
-					return $total > 0
-						? array(
-							'plugins' => count( $dormant['plugins'] ),
-							'themes'  => count( $dormant['themes'] ),
-						)
-						: null;
+					if ( 0 === $total ) {
+						return null;
+					}
+
+					// Each one by its file or folder, which is what it is,
+					// with the name a person reads.
+					$identities = array();
+
+					foreach ( $dormant['plugins'] as $file => $name ) {
+						$identities[ 'plugin:' . $file ] = $name;
+					}
+
+					foreach ( $dormant['themes'] as $stylesheet => $name ) {
+						$identities[ 'theme:' . $stylesheet ] = $name;
+					}
+
+					$evidence = array(
+						'plugins'     => count( $dormant['plugins'] ),
+						'themes'      => count( $dormant['themes'] ),
+						'deactivated' => array_values( array_slice( $identities, 0, self::MAX_NAMED_UPDATES ) ),
+						'identities'  => $identities,
+					);
+
+					// The fix keeps copies in quarantine, which this server
+					// can't keep private on its own: the screen warns first
+					// (#3264). Only where it is so.
+					if ( \BetterShield\Files\Quarantine::open_to_the_web() ) {
+						$evidence['quarantine_open'] = true;
+					}
+
+					return $evidence;
 				},
 			),
 

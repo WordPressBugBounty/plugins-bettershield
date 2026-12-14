@@ -97,7 +97,11 @@ function GoalLine( { reach } ) {
  */
 export default function Hero( { overview, running, onUnknown, heroRef, progress = null, actsInPlace = () => false } ) {
 	const audited = Boolean( overview && overview.generated_at );
-	const marked = Number( overview && overview.marked_findings ) || 0;
+	// What the owner set aside, by what they said (#3259): "I manage this
+	// myself" and Not applicable are two different claims, and each is
+	// counted as itself. Both are listed on the Not applicable tab.
+	const managed = Number( overview && overview.managed_findings ) || 0;
+	const notApplicable = Number( overview && overview.not_applicable_findings ) || 0;
 	const findings = audited ? overview.findings || [] : [];
 	const score = audited ? Number( overview.score ) || 0 : 0;
 	const grade = audited ? overview.grade : '';
@@ -243,13 +247,24 @@ export default function Hero( { overview, running, onUnknown, heroRef, progress 
 							</Button>
 						) : null }
 					</span>
-					{ marked > 0 ? (
+					{ managed > 0 ? (
 						<span className="bs-ds-hero__note">
 							<Button type="linksub" size="sm" href={ findingsUrl( 'suppressed' ) }>
 								{ sprintf(
-									/* translators: %d: how many findings the owner took out of the score. */
-									_n( 'Includes %d item you manage yourself', 'Includes %d items you manage yourself', marked, 'bettershield' ),
-									marked
+									/* translators: %d: how many findings the owner said another plugin or the host takes care of. */
+									_n( 'Includes %d item you manage yourself', 'Includes %d items you manage yourself', managed, 'bettershield' ),
+									managed
+								) }
+							</Button>
+						</span>
+					) : null }
+					{ notApplicable > 0 ? (
+						<span className="bs-ds-hero__note">
+							<Button type="linksub" size="sm" href={ findingsUrl( 'suppressed' ) }>
+								{ sprintf(
+									/* translators: %d: how many findings the owner marked not applicable, which the score leaves out. */
+									_n( '%d item marked not applicable', '%d items marked not applicable', notApplicable, 'bettershield' ),
+									notApplicable
 								) }
 							</Button>
 						</span>

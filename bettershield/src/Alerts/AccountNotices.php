@@ -125,7 +125,7 @@ final class AccountNotices {
 				'at'      => time(),
 				'network' => is_string( $event['ip_prefix'] ?? null ) ? (string) Ip::prefix_label( $event['ip_prefix'] ) : '',
 				'browser' => '' === $agent ? '' : Sessions::device_label( $agent ),
-				'name'    => \BetterShield\Support\Text::clip( (string) ( $context['label'] ?? $context['name'] ?? '' ), 100 ),
+				'name'    => \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( (string) ( $context['label'] ?? $context['name'] ?? '' ) ), 100 ),
 				'codes'   => (int) ( $context['codes'] ?? 0 ),
 				'had'     => ! empty( $context['had'] ),
 				'by'      => 'cli' === ( $context['by'] ?? '' ) ? 'cli' : '',
@@ -223,7 +223,7 @@ final class AccountNotices {
 		return sprintf(
 			/* translators: %s: the site's name. */
 			__( '[%s] Your sign-in settings changed', 'bettershield' ),
-			wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES )
+			\BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) )
 		);
 	}
 
@@ -235,8 +235,8 @@ final class AccountNotices {
 			sprintf(
 				/* translators: 1: the account's username, 2: the site's name. */
 				__( 'These sign-in settings changed for your account %1$s on %2$s:', 'bettershield' ),
-				$user->user_login,
-				wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES )
+				\BetterShield\Support\Text::one_line( (string) $user->user_login ),
+				\BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) )
 			),
 			'',
 		);

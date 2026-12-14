@@ -664,10 +664,24 @@ final class Plugin {
 		 */
 		$runner->register_task( TwoFactor\Reminder::TASK, 'daily', array( TwoFactor\Reminder::class, 'run' ), false );
 
+		// The day's guard pass first, so a folder made or emptied since
+		// yesterday has its guard back before the audit reads it (#3263).
+		// In the task itself, so the order holds whoever runs it: the
+		// schedule, a loopback, or a screen running overdue tasks one by one.
 		$runner->register_task(
 			'bettershield_daily_audit',
 			'daily',
-			array( Audit\Auditor::class, 'run' )
+			static function (): void {
+				// A guard pass that throws must not cost the day its audit,
+				// which ran on its own before the pass joined this task.
+				try {
+					Hardening\Item\DirectoryBrowsing::top_up();
+				} catch ( \Throwable $e ) {
+					unset( $e );
+				}
+
+				Audit\Auditor::run();
+			}
 		);
 
 		/*

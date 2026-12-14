@@ -173,9 +173,11 @@ final class Notifier {
 
 			// Each open file change has its own row, which decides the email.
 			// This would count the one change twice, and adds nothing to it.
-			if ( 'finding_opened' === (string) $event['event_type'] && 'files_altered' === (string) ( $event['object_id'] ?? '' ) ) { continue; }
+			// The same goes for that finding getting worse: the file that made
+			// it worse has its own row too.
+			if ( in_array( (string) $event['event_type'], array( 'finding_opened', 'finding_worsened' ), true ) && 'files_altered' === (string) ( $event['object_id'] ?? '' ) ) { continue; }
 			// Likewise each flagged store script has its own row, told once.
-			if ( 'finding_opened' === (string) $event['event_type'] && \BetterShield\Audit\StoreScripts::CHECK === (string) ( $event['object_id'] ?? '' ) ) { continue; }
+			if ( in_array( (string) $event['event_type'], array( 'finding_opened', 'finding_worsened' ), true ) && \BetterShield\Audit\StoreScripts::CHECK === (string) ( $event['object_id'] ?? '' ) ) { continue; }
 
 			// The row that opened it is in the instant email, which names it.
 			// Alone, this was a second email minutes later about the same event.
@@ -184,36 +186,18 @@ final class Notifier {
 			// A high finding back within two weeks of closing is the same problem,
 			// already told. The row and the weekly summary still say so.
 			if ( 'finding_opened' === (string) $event['event_type'] && Writer::SEVERITY_HIGH === (int) $event['severity'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
+			// A finding rising again within two weeks to a high it was already
+			// told at: the row says so, and no second email goes. Critical
+			// still emails, as a critical finding back within two weeks does.
+			if ( 'finding_worsened' === (string) $event['event_type'] && Writer::SEVERITY_HIGH === (int) $event['severity'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
+			// Back up to a severity the owner snoozed it at: set aside, so no email.
+			if ( 'finding_worsened' === (string) $event['event_type'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['snoozed'] ) ) { continue; }
 
 			$summary = Maintenance::event_summary( $event );
 			// A type the owner moved to the weekly summary waits there, unless
 			// this row of it is critical (#1973).
 			if ( null !== $summary || ( (int) $event['severity'] >= Writer::SEVERITY_HIGH && 'alert_' !== substr( (string) $event['event_type'], 0, 6 ) && ! Settings::instance()->waits_for_summary( $event ) ) ) {
-				$instant[] = array(
-					'summary' => $summary,
-					'type' => (string) $event['event_type'],
-					'at'   => (string) $event['occurred_at'],
-					'id'   => isset( $event['object_id'] ) ? (string) $event['object_id'] : null,
-					// What it is about, named now: an account deleted before
-					// the alert goes has no name left to read (#1829).
-					'subject' => self::subject_of( $event ),
-					// Who did it, named now for the same reason: the email asks
-					// the reader whether each was them, and named nobody (#2073).
-					'actor'   => 'user' === ( $event['actor_type'] ?? null ) ? (string) ( $event['actor_label'] ?? '' ) : '',
-					// Through an assistant's connection, the account is the one
-					// the credential runs as, not a person who acted: named as
-					// such, so "was this you?" is not answered yes for them.
-					'via_assistant' => 'mcp' === ( $event['entry_path'] ?? null ),
-					'finding' => 'finding' === ( $event['object_type'] ?? null ) ? (string) ( $event['object_id'] ?? '' ) : '',
-					// A vulnerability known to be exploited asks the reader to
-					// act, so whether it is travels with it (#2727).
-					'exploited' => 'vulnerability_found' === (string) $event['event_type'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['exploited'] ),
-					// Which addresses it reaches: one set to critical only is
-					// told when something in the message is critical (#1886).
-					// A maintenance summary is on the instant path whatever the
-					// events it sums up were rated, so it counts as high.
-					'severity' => max( Writer::SEVERITY_HIGH, (int) $event['severity'] ),
-				);
+				$instant[] = self::entry( $event, $summary );
 			}
 		}
 
@@ -233,6 +217,70 @@ final class Notifier {
 		}
 
 		$this->dispatch();
+	}
+
+	/**
+	 * One event as the instant email tells it: what it is about and who did
+	 * it, read at the moment it is written, because an account deleted before
+	 * the email goes has no name left to read. An add-on that sends the same
+	 * news elsewhere keeps this beside its own queue and hands it to
+	 * describe().
+	 *
+	 * @param array<string, mixed>      $event   The row as the writer wrote it.
+	 * @param array<string, mixed>|null $summary A maintenance window's closing count, where this is one; read from the row when not given.
+	 * @return array<string, mixed>
+	 */
+	public static function entry( array $event, ?array $summary = null ): array {
+		$summary = $summary ?? Maintenance::event_summary( $event );
+
+		return array(
+			'summary' => $summary,
+			'type' => (string) $event['event_type'],
+			'at'   => (string) $event['occurred_at'],
+			'id'   => isset( $event['object_id'] ) ? (string) $event['object_id'] : null,
+			// What it is about, named now: an account deleted before
+			// the alert goes has no name left to read (#1829).
+			'subject' => self::subject_of( $event ),
+			// Who did it, named now for the same reason: the email asks
+			// the reader whether each was them, and named nobody (#2073).
+			'actor'   => 'user' === ( $event['actor_type'] ?? null ) ? \BetterShield\Support\Text::one_line( (string) ( $event['actor_label'] ?? '' ) ) : '',
+			// Through an assistant's connection, the account is the one
+			// the credential runs as, not a person who acted: named as
+			// such, so "was this you?" is not answered yes for them.
+			'via_assistant' => 'mcp' === ( $event['entry_path'] ?? null ),
+			'finding' => 'finding' === ( $event['object_type'] ?? null ) ? (string) ( $event['object_id'] ?? '' ) : '',
+			// A vulnerability known to be exploited asks the reader to
+			// act, so whether it is travels with it (#2727).
+			'exploited' => 'vulnerability_found' === (string) $event['event_type'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['exploited'] ),
+			// Which addresses it reaches: one set to critical only is
+			// told when something in the message is critical (#1886).
+			// A maintenance summary is on the instant path whatever the
+			// events it sums up were rated, so it counts as high.
+			'severity' => max( Writer::SEVERITY_HIGH, (int) $event['severity'] ),
+			// What the line about it says beyond its label, read now
+			// for the reason the subject is (#3268).
+			'detail'   => self::detail_of( $event ),
+		);
+	}
+
+	/**
+	 * The instant email for these entries, written and not sent: the same
+	 * subject, lead, lines and next step the owner's own alert has.
+	 *
+	 * @param array<int, array<string, mixed>> $entries From entry().
+	 * @param string|null                      $why     The sentence saying why this came right away, in place of this plugin's, which names its own email settings; '' leaves it out.
+	 * @return array{subject: string, body: string}
+	 */
+	public static function describe( array $entries, ?string $why = null ): array {
+		$pending = array(
+			'total'  => count( $entries ),
+			'events' => array_values( $entries ),
+		);
+
+		return array(
+			'subject' => self::instance()->instant_subject( $pending ),
+			'body'    => self::instance()->instant_body( $pending, $why ),
+		);
 	}
 
 	/**
@@ -601,9 +649,7 @@ final class Notifier {
 		 */
 		$sent = Mailer::send(
 			'digest',
-			static fn(): string => Digest::has_changes( $digest )
-				? __( 'Your weekly security summary', 'bettershield' )
-				: __( 'Your weekly security summary: a quiet week', 'bettershield' ),
+			static fn(): string => Digest::subject( $digest ),
 			static fn(): string => Digest::render( get_locale() === $built_in ? $digest : Digest::build() ),
 			array(
 				'score'    => $digest['score'],
@@ -716,6 +762,10 @@ final class Notifier {
 				$slot = self::repeat_to_give_up( $pending['events'], (string) $event['type'] );
 
 				if ( null === $slot ) {
+					if ( ! in_array( (string) $event['type'], array_column( $pending['events'], 'type' ), true ) ) {
+						$pending['unlisted_kinds'] = true;
+					}
+
 					continue;
 				}
 
@@ -793,6 +843,7 @@ final class Notifier {
 				'exploited' => ! empty( $event['exploited'] ),
 				// Queued before severities were kept, it qualified at high.
 				'severity' => (int) ( $event['severity'] ?? Writer::SEVERITY_HIGH ),
+				'detail'   => isset( $event['detail'] ) && is_array( $event['detail'] ) ? array_map( static fn( $part ): string => is_scalar( $part ) ? (string) $part : '', $event['detail'] ) : array(),
 				// Where this entry sits in the queue, which is the only thing
 				// telling two events of the same type recorded in the same
 				// millisecond apart. A queue written before this existed has
@@ -804,9 +855,11 @@ final class Notifier {
 		}
 
 		return array(
-			'total'  => max( count( $events ), (int) ( $stored['total'] ?? 0 ) ),
-			'events' => $events,
-			'seq'    => $seq,
+			'total'          => max( count( $events ), (int) ( $stored['total'] ?? 0 ) ),
+			'events'         => $events,
+			'seq'            => $seq,
+			// A kind that found no line left: the kinds listed are not all.
+			'unlisted_kinds' => ! empty( $stored['unlisted_kinds'] ),
 		);
 	}
 
@@ -885,75 +938,164 @@ final class Notifier {
 
 		$urgent = array_values( array_filter( $events, array( self::class, 'needs_action' ) ) );
 
+		/*
+		 * The most urgent event by name, and the rest by count: a count alone
+		 * ("3 security events recorded") said nothing about what to open
+		 * first (#3268).
+		 */
 		if ( array() !== $urgent ) {
-			if ( 1 !== $total ) {
-				return sprintf(
-					/* translators: %d: number of events. */
-					_n( 'Action needed: %d security event recorded', 'Action needed: %d security events recorded', $total, 'bettershield' ),
-					$total
-				);
-			}
+			$first = self::most_severe( $urgent );
+			$about = self::urgent_headline( $first );
 
-			if ( 'file_changed' === (string) $urgent[0]['type'] ) {
-				// A server's own settings file runs nothing itself, though a
-				// change to it is as urgent as one to a file that does (#2727).
-				return self::server_config( (string) ( $urgent[0]['id'] ?? '' ) )
-					? __( 'Action needed: a server configuration file changed and nothing explains it', 'bettershield' )
-					: __( 'Action needed: a code file changed and nothing explains it', 'bettershield' );
-			}
-
-			// A finding is named by its title, as "Worth a look" names it.
-			$about = 'finding_opened' === (string) $urgent[0]['type'] ? (string) ( $urgent[0]['subject'] ?? '' ) : '';
-
-			return sprintf(
+			return 1 === $total
 				/* translators: %s: what happened, or what it is about. */
-				__( 'Action needed: %s', 'bettershield' ),
-				'' !== $about ? $about : Types::label( (string) $urgent[0]['type'] )
+				? sprintf( __( 'Action needed: %s', 'bettershield' ), $about )
+				: sprintf(
+					/* translators: 1: the most urgent event, e.g. "a code file was changed outside of an update", 2: how many other events the email lists. */
+					_n( 'Action needed: %1$s, and %2$d more event', 'Action needed: %1$s, and %2$d more events', $total - 1, 'bettershield' ),
+					$about,
+					$total - 1
+				);
+		}
+
+		// Every entry it could name was given up for others: only a count is known.
+		if ( array() === $events ) {
+			return sprintf(
+				/* translators: %d: number of events. */
+				_n( 'Worth a look: %d security event recorded', 'Worth a look: %d security events recorded', $total, 'bettershield' ),
+				$total
 			);
 		}
 
-		// One event names what it was about, where it was about something:
-		// "Finding opened" alone did not say which (#2396).
-		if ( 1 === $total && isset( $events[0] ) ) {
-			$about = (string) ( $events[0]['subject'] ?? '' );
+		$first = 1 === $total ? $events[0] : self::most_severe( $events );
+		$about = self::worth_headline( $first );
 
-			if ( '' !== $about && in_array( (string) $events[0]['type'], array( 'finding_opened', 'file_changed' ), true ) ) {
-				return sprintf(
-					/* translators: %s: what it is about: a finding, a file or the trap page. */
-					__( 'Worth a look: %s', 'bettershield' ),
-					$about
-				);
-			}
-
-			// Requested by anything that follows links, so it's worth a look and no more.
-			if ( 'canary_page_touched' === (string) $events[0]['type'] ) {
-				return sprintf(
-					/* translators: %s: what it is about: a finding, a file or the trap page. */
-					__( 'Worth a look: %s', 'bettershield' ),
-					Types::label( 'canary_page_touched' )
-				);
-			}
-
-			return '' === $about
-				? Types::label( (string) $events[0]['type'] )
-				: sprintf(
-					/* translators: 1: what happened, 2: what it was about (an account, a protection, a file, a finding). */
-					__( '%1$s: %2$s', 'bettershield' ),
-					Types::label( (string) $events[0]['type'] ),
-					$about
-				);
+		// A single event that only has a label is its label, without
+		// "Worth a look", as it always read.
+		if ( 1 === $total ) {
+			return in_array( (string) $first['type'], array( 'finding_opened', 'finding_worsened', 'file_changed', 'canary_page_touched' ), true ) && '' !== $about
+				/* translators: %s: what it is about: a finding, a file or the trap page. */
+				? sprintf( __( 'Worth a look: %s', 'bettershield' ), $about )
+				: $about;
 		}
 
 		return sprintf(
-			/* translators: %d: number of events. */
-			_n(
-				'Worth a look: %d security event recorded',
-				'Worth a look: %d security events recorded',
-				$total,
-				'bettershield'
-			),
-			$total
+			/* translators: 1: the most serious event, e.g. "User created: bob (administrator)", 2: how many other events the email lists. */
+			_n( 'Worth a look: %1$s, and %2$d more event', 'Worth a look: %1$s, and %2$d more events', $total - 1, 'bettershield' ),
+			$about,
+			$total - 1
 		);
+	}
+
+	/**
+	 * The queued event to name first: the highest rated, the earliest of
+	 * those where several share it.
+	 *
+	 * @param array<int, array<string, mixed>> $events Queued events, at least one.
+	 * @return array<string, mixed>
+	 */
+	private static function most_severe( array $events ): array {
+		$first = $events[0];
+
+		foreach ( $events as $event ) {
+			if ( (int) ( $event['severity'] ?? 0 ) > (int) ( $first['severity'] ?? 0 ) ) {
+				$first = $event;
+			}
+		}
+
+		return $first;
+	}
+
+	/**
+	 * An event that asks the reader to act, as a subject names it.
+	 *
+	 * A changed file says what was ruled out about it rather than that
+	 * "nothing explains it", which said what had not happened without
+	 * saying what was checked (#3268).
+	 *
+	 * @param array<string, mixed> $event A queued event.
+	 */
+	private static function urgent_headline( array $event ): string {
+		if ( 'file_changed' === (string) $event['type'] ) {
+			$by_update = 'update_unverified' === (string) ( $event['detail']['cause'] ?? '' );
+
+			// A server's own settings file runs nothing itself, though a
+			// change to it is as urgent as one to a file that does (#2727).
+			if ( self::server_config( (string) ( $event['id'] ?? '' ) ) ) {
+				return $by_update
+					? __( 'a server configuration file changed during an update that couldn’t be checked', 'bettershield' )
+					: __( 'a server configuration file was changed, and not by an update or a known plugin', 'bettershield' );
+			}
+
+			return $by_update
+				? __( 'a code file changed during an update that couldn’t be checked', 'bettershield' )
+				: __( 'a code file was changed outside of an update', 'bettershield' );
+		}
+
+		// A vulnerability known to be exploited says what it is in, as the
+		// line about it does.
+		$name = self::vulnerable_name( $event );
+
+		if ( '' !== $name ) {
+			return sprintf(
+				/* translators: 1: what happened, 2: what it was about (an account, a protection, a file, a finding). */
+				__( '%1$s: %2$s', 'bettershield' ),
+				Types::label( 'vulnerability_found' ),
+				$name
+			);
+		}
+
+		// A finding is named by its title, as "Worth a look" names it.
+		$about = in_array( (string) $event['type'], array( 'finding_opened', 'finding_worsened' ), true ) ? (string) ( $event['subject'] ?? '' ) : '';
+
+		return '' !== $about ? $about : Types::label( (string) $event['type'] );
+	}
+
+	/**
+	 * What a vulnerability is in, by the name its line gives it, or '' for
+	 * any other event. The event's own subject is the item's slug for
+	 * WordPress ("wordpress") and a plugin's header as written, markup and
+	 * all, where the line strips it.
+	 *
+	 * @param array<string, mixed> $event A queued event.
+	 */
+	private static function vulnerable_name( array $event ): string {
+		if ( 'vulnerability_found' !== (string) ( $event['type'] ?? '' ) ) {
+			return '';
+		}
+
+		return \BetterShield\Support\Text::one_line( (string) ( $event['detail']['name'] ?? '' ) );
+	}
+
+	/**
+	 * Any other event, as a subject names it: a finding, a file or the trap
+	 * page by what it is about, anything else by what happened and to what.
+	 * "Finding opened" alone did not say which (#2396).
+	 *
+	 * @param array<string, mixed> $event A queued event.
+	 */
+	private static function worth_headline( array $event ): string {
+		$type  = (string) $event['type'];
+		$about = self::vulnerable_name( $event );
+		$about = '' !== $about ? $about : (string) ( $event['subject'] ?? '' );
+
+		// Requested by anything that follows links, so it's worth a look and no more.
+		if ( 'canary_page_touched' === $type ) {
+			return Types::label( 'canary_page_touched' );
+		}
+
+		if ( '' !== $about && in_array( $type, array( 'finding_opened', 'finding_worsened', 'file_changed' ), true ) ) {
+			return $about;
+		}
+
+		return '' === $about
+			? Types::label( $type )
+			: sprintf(
+				/* translators: 1: what happened, 2: what it was about (an account, a protection, a file, a finding). */
+				__( '%1$s: %2$s', 'bettershield' ),
+				Types::label( $type ),
+				$about
+			);
 	}
 
 	/**
@@ -979,7 +1121,7 @@ final class Notifier {
 			return true;
 		}
 
-		if ( 'finding_opened' === $type && 'log_seal_broken' === (string) ( $event['finding'] ?? '' ) ) {
+		if ( in_array( $type, array( 'finding_opened', 'finding_worsened' ), true ) && 'log_seal_broken' === (string) ( $event['finding'] ?? '' ) ) {
 			return true;
 		}
 
@@ -1004,7 +1146,7 @@ final class Notifier {
 		return '' !== (string) ( $event['actor'] ?? '' )
 			&& empty( $event['via_assistant'] )
 			&& '' === (string) ( $event['finding'] ?? '' )
-			&& 'finding_opened' !== (string) ( $event['type'] ?? '' )
+			&& ! in_array( (string) ( $event['type'] ?? '' ), array( 'finding_opened', 'finding_worsened' ), true )
 			&& (int) ( $event['severity'] ?? Writer::SEVERITY_CRITICAL ) < Writer::SEVERITY_CRITICAL;
 	}
 
@@ -1088,7 +1230,7 @@ final class Notifier {
 				: sprintf( __( '%1$s (%2$s)', 'bettershield' ), $name, $given );
 		}
 
-		return \BetterShield\Support\Text::clip( $name, 120 );
+		return \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( $name ), 120 );
 	}
 
 	/**
@@ -1137,6 +1279,299 @@ final class Notifier {
 	}
 
 	/**
+	 * What the line about an event says beyond its label, read when it is
+	 * recorded: for a changed file, what kind of change, whose file it is
+	 * and what was ruled out about it (#3268).
+	 *
+	 * @param array<string, mixed> $event An event as the writer flushed it.
+	 * @return array<string, string>
+	 */
+	private static function detail_of( array $event ): array {
+		$context = $event['context'] ?? null;
+		$context = is_string( $context ) ? json_decode( $context, true ) : $context;
+		$context = is_array( $context ) ? $context : array();
+
+		// What the owner needs to act on a vulnerability: the version they
+		// have and the one that fixes it (#3269).
+		if ( 'vulnerability_found' === (string) ( $event['event_type'] ?? '' ) ) {
+			return array(
+				'name'     => \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( wp_strip_all_tags( (string) ( $context['name'] ?? '' ) ) ), 80 ),
+				'version'  => \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( (string) ( $context['installed_version'] ?? '' ) ), 40 ),
+				'fixed_in' => \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( is_scalar( $context['fixed_in'] ?? null ) ? (string) $context['fixed_in'] : '' ), 40 ),
+			);
+		}
+
+		if ( 'file_changed' !== (string) ( $event['event_type'] ?? '' ) ) {
+			return array();
+		}
+
+		$area = (string) ( $context['area'] ?? '' );
+		$slug = (string) ( $context['slug'] ?? '' );
+
+		if ( \BetterShield\Integrity\Manifest::CONTEXT_CORE === $area ) {
+			$where = 'WordPress';
+		} elseif ( '' !== $slug && in_array( $area, array( \BetterShield\Integrity\Manifest::CONTEXT_PLUGIN, \BetterShield\Integrity\Unpublished::CONTEXT_THEME ), true ) ) {
+			$where = \BetterShield\Integrity\Packages::name_of( $area, $slug );
+		} else {
+			$where = '';
+		}
+
+		return array(
+			'change' => (string) ( $context['change'] ?? '' ),
+			'where'  => \BetterShield\Support\Text::clip( \BetterShield\Support\Text::one_line( $where ), 80 ),
+			'cause'  => (string) ( $context['cause'] ?? '' ),
+		);
+	}
+
+	/** A stored severity in the fixed severity words. */
+	private static function severity_word( int $severity ): string {
+		$names = array(
+			Writer::SEVERITY_CRITICAL => 'critical',
+			Writer::SEVERITY_HIGH     => 'high',
+			Writer::SEVERITY_MEDIUM   => 'medium',
+			Writer::SEVERITY_LOW      => 'low',
+			Writer::SEVERITY_INFO     => 'info',
+		);
+		$name  = $names[ max( Writer::SEVERITY_INFO, min( Writer::SEVERITY_CRITICAL, $severity ) ) ];
+
+		return \BetterShield\Operator\Widget::severity_labels()[ $name ] ?? $name;
+	}
+
+	/**
+	 * The highest rating among the queued events of one kind.
+	 *
+	 * @param array<int, array<string, mixed>> $events
+	 */
+	private static function worst_of( array $events, string $type ): int {
+		$worst = Writer::SEVERITY_INFO;
+
+		foreach ( $events as $event ) {
+			if ( empty( $event['summary'] ) && $type === (string) $event['type'] ) {
+				$worst = max( $worst, (int) ( $event['severity'] ?? 0 ) );
+			}
+		}
+
+		return $worst;
+	}
+
+	/**
+	 * The lines for the changed files: one file says what kind of change,
+	 * whose file it is, what was ruled out and when the check found it;
+	 * several say how many there are and whose, then the first few paths.
+	 * "File change found: <path>" said none of what the event recorded,
+	 * and its time read as when the file changed (#3268).
+	 *
+	 * @param array<int, array<string, mixed>> $events The queued events.
+	 * @param array<string, mixed>             $first  The first changed file among them.
+	 * @return string[]
+	 */
+	private static function file_lines( array $events, array $first, string $rated ): array {
+		$files = array_values( array_filter( $events, static fn( array $event ): bool => empty( $event['summary'] ) && 'file_changed' === (string) $event['type'] ) );
+
+		if ( 1 === count( $files ) ) {
+			$detail = (array) ( $first['detail'] ?? array() );
+			$where  = (string) ( $detail['where'] ?? '' );
+			$labels = '' !== $where
+				? array(
+					/* translators: %s: what the file belongs to: WordPress, or a plugin's or theme's name. */
+					'modified' => sprintf( __( 'File modified in %s', 'bettershield' ), $where ),
+					/* translators: %s: what the file belongs to: WordPress, or a plugin's or theme's name. */
+					'added'    => sprintf( __( 'File added in %s', 'bettershield' ), $where ),
+					/* translators: %s: what the file belongs to: WordPress, or a plugin's or theme's name. */
+					'removed'  => sprintf( __( 'File removed from %s', 'bettershield' ), $where ),
+				)
+				: array(
+					'modified' => __( 'File modified', 'bettershield' ),
+					'added'    => __( 'File added', 'bettershield' ),
+					'removed'  => __( 'File removed', 'bettershield' ),
+				);
+			$parts  = array(
+				sprintf(
+					/* translators: 1: what happened to the file, e.g. "File modified in Akismet", 2: its severity (critical, high, ...), 3: the file's path. */
+					__( '%1$s (%2$s): %3$s.', 'bettershield' ),
+					$labels[ (string) ( $detail['change'] ?? '' ) ] ?? Types::label( 'file_changed' ),
+					$rated,
+					\BetterShield\Support\Text::one_line( '' !== (string) ( $first['subject'] ?? '' ) ? (string) $first['subject'] : (string) ( $first['id'] ?? '' ) )
+				),
+				self::cause_sentence( (string) ( $detail['cause'] ?? '' ), false ),
+				sprintf(
+					/* translators: %s: when the file check found the change, in the site's date and time format, with its time zone. */
+					__( 'Found %s.', 'bettershield' ),
+					self::site_moment( (string) $first['at'] )
+				),
+			);
+
+			return array( '  ' . implode( ' ', array_filter( $parts ) ) );
+		}
+
+		// Whose files they are, most first: "9 in WordPress, 3 in Akismet".
+		$owners = array();
+		$causes = array();
+
+		foreach ( $files as $file ) {
+			$where            = (string) ( $file['detail']['where'] ?? '' );
+			$owners[ $where ] = ( $owners[ $where ] ?? 0 ) + 1;
+			$causes[ (string) ( $file['detail']['cause'] ?? '' ) ] = true;
+		}
+
+		arsort( $owners );
+		$spread = array();
+
+		foreach ( $owners as $where => $count ) {
+			$spread[] = '' === (string) $where
+				/* translators: %d: how many of the changed files belong to no plugin, theme or WordPress itself. */
+				? sprintf( __( '%d elsewhere', 'bettershield' ), $count )
+				/* translators: 1: how many of the changed files, 2: what they belong to: WordPress, or a plugin's or theme's name. */
+				: sprintf( __( '%1$d in %2$s', 'bettershield' ), $count, (string) $where );
+		}
+
+		$parts = array(
+			// Whose they are, unless that is known of none of them.
+			array( '' ) === array_keys( $owners )
+				? sprintf(
+					/* translators: 1: how many files changed, 2: their highest severity (critical, high, ...). */
+					__( '%1$d files changed (%2$s).', 'bettershield' ),
+					count( $files ),
+					$rated
+				)
+				: sprintf(
+					/* translators: 1: how many files changed, 2: their highest severity (critical, high, ...), 3: whose files they are, e.g. "9 in WordPress, 3 in Akismet". */
+					__( '%1$d files changed (%2$s): %3$s.', 'bettershield' ),
+					count( $files ),
+					$rated,
+					implode( ', ', $spread )
+				),
+			1 === count( $causes ) ? self::cause_sentence( (string) array_key_first( $causes ), true ) : '',
+			sprintf(
+				/* translators: %s: when the file check found the first of them, in the site's date and time format, with its time zone. */
+				__( 'First found %s.', 'bettershield' ),
+				self::site_moment( (string) $first['at'] )
+			),
+		);
+
+		return array_merge( array( '  ' . implode( ' ', array_filter( $parts ) ) ), self::subjects_of( $events, 'file_changed' ) );
+	}
+
+	/**
+	 * A line for each known vulnerability: what it is in, the version
+	 * installed, how it is rated and the version that fixes it. A name
+	 * alone left out the three things the owner needs to act (#3269).
+	 *
+	 * @param array<int, array<string, mixed>> $events The queued events.
+	 * @return string[]
+	 */
+	private static function vulnerability_lines( array $events ): array {
+		$lines = array();
+		$seen  = array();
+
+		foreach ( $events as $event ) {
+			if ( ! empty( $event['summary'] ) || 'vulnerability_found' !== (string) $event['type'] ) {
+				continue;
+			}
+
+			$detail = (array) ( $event['detail'] ?? array() );
+			$name   = (string) ( $detail['name'] ?? '' );
+			$name   = '' !== $name ? $name : (string) ( $event['subject'] ?? '' );
+			$name   = '' !== $name ? $name : (string) ( $event['id'] ?? '' );
+			$key    = $name . "\0" . (string) ( $detail['version'] ?? '' );
+
+			if ( isset( $seen[ $key ] ) || count( $seen ) >= 5 ) {
+				continue;
+			}
+
+			$seen[ $key ] = true;
+			$version      = (string) ( $detail['version'] ?? '' );
+			$fixed        = (string) ( $detail['fixed_in'] ?? '' );
+			$parts        = array(
+				'' !== $version
+					? sprintf(
+						/* translators: 1: the plugin, theme or WordPress, 2: the version installed, 3: its severity (critical, high, ...). */
+						__( 'Known vulnerability in %1$s %2$s (%3$s).', 'bettershield' ),
+						$name,
+						$version,
+						self::severity_word( (int) ( $event['severity'] ?? 0 ) )
+					)
+					: sprintf(
+						/* translators: 1: the plugin, theme or WordPress, 2: its severity (critical, high, ...). */
+						__( 'Known vulnerability in %1$s (%2$s).', 'bettershield' ),
+						$name,
+						self::severity_word( (int) ( $event['severity'] ?? 0 ) )
+					),
+				'' !== $fixed
+					/* translators: %s: the first version that fixes it. */
+					? sprintf( __( 'Fixed in %s.', 'bettershield' ), $fixed )
+					: __( 'No fixed version is known yet.', 'bettershield' ),
+				sprintf(
+					/* translators: %s: when the check found it, in the site's date and time format, with its time zone. */
+					__( 'Found %s.', 'bettershield' ),
+					self::site_moment( (string) $event['at'] )
+				),
+			);
+
+			$lines[] = '  ' . implode( ' ', $parts );
+		}
+
+		return $lines;
+	}
+
+	/**
+	 * The next step for an email of vulnerabilities: the update, with the
+	 * way there, and the finding for any no update fixes yet.
+	 *
+	 * @param array<int, array<string, mixed>> $vulnerable The vulnerability events.
+	 * @param bool                             $findings   Whether other findings are listed beside them.
+	 * @return string[]
+	 */
+	private static function vulnerability_next( array $vulnerable, bool $findings ): array {
+		$fixed   = array_filter( $vulnerable, static fn( array $event ): bool => '' !== (string) ( $event['detail']['fixed_in'] ?? '' ) );
+		$unfixed = count( $vulnerable ) - count( $fixed );
+		$lines   = array();
+
+		if ( array() !== $fixed ) {
+			$lines[] = 1 === count( $fixed ) && 0 === $unfixed
+				? __( 'Next: update it under Dashboard › Updates.', 'bettershield' )
+				: __( 'Next: update the ones with a fixed version under Dashboard › Updates.', 'bettershield' );
+			$lines[] = Links::updates();
+		}
+
+		if ( $unfixed > 0 ) {
+			$lines[] = array() === $fixed
+				? __( 'Next: no update fixes this yet. Open the finding to see what you can do until one does.', 'bettershield' )
+				: __( 'For one with no fixed version yet, open the finding to see what you can do until there is one.', 'bettershield' );
+			$lines[] = Links::finding( 'vulnerabilities_known' );
+		}
+
+		if ( $findings ) {
+			$lines[] = __( 'Then open each finding above to see how to fix it.', 'bettershield' );
+		}
+
+		return $lines;
+	}
+
+	/**
+	 * What the site ruled out about a changed file, in a sentence, or
+	 * nothing where the change was recorded before causes were.
+	 */
+	private static function cause_sentence( string $cause, bool $several ): string {
+		switch ( $cause ) {
+			case 'none':
+				return $several
+					? __( 'None of them was changed by an update or by a plugin known to write it.', 'bettershield' )
+					: __( 'Not changed by an update or by a plugin known to write it.', 'bettershield' );
+			case 'update_unverified':
+				return $several
+					? __( 'They changed with an update that has no verified copy to check them against.', 'bettershield' )
+					: __( 'Changed with an update that has no verified copy to check it against.', 'bettershield' );
+			case 'known_plugin':
+				return $several
+					? __( 'A plugin on the site is known to write these files itself.', 'bettershield' )
+					: __( 'A plugin on the site is known to write this file itself.', 'bettershield' );
+			default:
+				return '';
+		}
+	}
+
+	/**
 	 * The subjects of the queued events of one kind, a line each, the first
 	 * few of them.
 	 *
@@ -1147,14 +1582,26 @@ final class Notifier {
 		$named = array();
 
 		foreach ( $events as $event ) {
-			$subject = (string) ( $event['subject'] ?? '' );
+			$subject = \BetterShield\Support\Text::one_line( (string) ( $event['subject'] ?? '' ) );
 
-			if ( $type === (string) $event['type'] && '' !== $subject && ! in_array( $subject, $named, true ) ) {
-				$named[] = $subject;
+			if ( $type === (string) $event['type'] && '' !== $subject && ! isset( $named[ $subject ] ) ) {
+				$named[ $subject ] = (string) ( $event['finding'] ?? '' );
 			}
 		}
 
-		return array_map( static fn( string $subject ): string => '    ' . $subject, array_slice( $named, 0, 5 ) );
+		$lines = array();
+
+		foreach ( array_slice( $named, 0, 5, true ) as $subject => $finding ) {
+			$lines[] = '    ' . $subject;
+
+			// Each finding of several links to itself, as one alone does: the
+			// next step says to open each one above (#3269).
+			if ( in_array( $type, array( 'finding_opened', 'finding_worsened' ), true ) && '' !== $finding ) {
+				$lines[] = '      ' . Links::finding( $finding );
+			}
+		}
+
+		return $lines;
 	}
 
 	/**
@@ -1263,7 +1710,7 @@ final class Notifier {
 	 *
 	 * @param array{total: int, events: array<int, array<string, mixed>>} $pending
 	 */
-	private function instant_body( array $pending ): string {
+	private function instant_body( array $pending, ?string $why = null ): string {
 		$lines = array();
 
 		// The first thing read says whether to worry.
@@ -1335,7 +1782,7 @@ final class Notifier {
 			// Who did it, beside what it was about. Not for a finding: the
 			// audit opened it, and "by admin" read as if a person caused the
 			// problem (#2831).
-			if ( '' !== $actor && 'finding_opened' !== $type ) {
+			if ( '' !== $actor && ! in_array( $type, array( 'finding_opened', 'finding_worsened' ), true ) ) {
 				$who = empty( $event['via_assistant'] )
 					? $actor
 					/* translators: %s: the account an assistant's credential runs as. */
@@ -1348,11 +1795,26 @@ final class Notifier {
 					: sprintf( __( '%1$s, by %2$s', 'bettershield' ), $subject, $who );
 			}
 
+			// How it is rated, in the fixed severity words: only the closing
+			// line said "rated high or critical", of the email as a whole.
+			$rated = self::severity_word( self::worst_of( $pending['events'], $type ) );
+
+			if ( 'file_changed' === $type ) {
+				$lines = array_merge( $lines, self::file_lines( $pending['events'], $event, $rated ) );
+				continue;
+			}
+
+			if ( 'vulnerability_found' === $type ) {
+				$lines = array_merge( $lines, self::vulnerability_lines( $pending['events'] ) );
+				continue;
+			}
+
 			if ( $counts[ $type ] > 1 ) {
 				$lines[] = sprintf(
-					/* translators: 1: what happened, 2: how many times, 3: when it first did, in the site's date and time format, with its time zone. */
-					__( '  %1$s, %2$d times, first at %3$s', 'bettershield' ),
+					/* translators: 1: what happened, 2: its severity (critical, high, ...), 3: how many times, 4: when it first did, in the site's date and time format, with its time zone. */
+					__( '  %1$s (%2$s), %3$d times, first at %4$s', 'bettershield' ),
 					Types::label( $type ),
+					$rated,
 					$counts[ $type ],
 					self::site_moment( (string) $event['at'] )
 				);
@@ -1368,16 +1830,18 @@ final class Notifier {
 			} else {
 				$lines[] = '' !== $subject
 					? sprintf(
-						/* translators: 1: what happened, 2: what it was about (an account, a protection, a file, a finding), 3: when, in the site's date and time format, with its time zone. */
-						__( '  %1$s: %2$s — %3$s', 'bettershield' ),
+						/* translators: 1: what happened, 2: its severity (critical, high, ...), 3: what it was about (an account, a protection, a file, a finding), 4: when, in the site's date and time format, with its time zone. */
+						__( '  %1$s (%2$s): %3$s — %4$s', 'bettershield' ),
 						Types::label( $type ),
+						$rated,
 						$subject,
 						self::site_moment( (string) $event['at'] )
 					)
 					: sprintf(
-						/* translators: 1: what happened, 2: when, in the site's date and time format, with its time zone. */
-						__( '  %1$s — %2$s', 'bettershield' ),
+						/* translators: 1: what happened, 2: its severity (critical, high, ...), 3: when, in the site's date and time format, with its time zone. */
+						__( '  %1$s (%2$s) — %3$s', 'bettershield' ),
 						Types::label( $type ),
+						$rated,
 						self::site_moment( (string) $event['at'] )
 					);
 
@@ -1402,14 +1866,27 @@ final class Notifier {
 			}
 		}
 
-		if ( $pending['total'] > count( $pending['events'] ) ) {
+		/*
+		 * The lines above are one per kind, so "Showing 25 of 40 events"
+		 * could sit under three of them. Counted the way they are shown
+		 * instead (#3268).
+		 */
+		if ( $pending['total'] > count( $pending['events'] ) || ! empty( $pending['unlisted_kinds'] ) ) {
+			$kinds   = count( $counts );
 			$lines[] = '';
-			$lines[] = sprintf(
-				/* translators: 1: number of events counted above, 2: true total. */
-				__( '  Showing %1$d of %2$d events. See them all in BetterShield › Activity.', 'bettershield' ),
-				count( $pending['events'] ),
-				$pending['total']
-			);
+			$lines[] = empty( $pending['unlisted_kinds'] )
+				? sprintf(
+					/* translators: 1: how many events were recorded, 2: how many kinds of event the lines above list. */
+					_n( '  %1$d events of %2$d kind. See them all in BetterShield › Activity.', '  %1$d events of %2$d kinds. See them all in BetterShield › Activity.', $kinds, 'bettershield' ),
+					$pending['total'],
+					$kinds
+				)
+				: sprintf(
+					/* translators: 1: how many events were recorded, 2: how many kinds of event the lines above list. */
+					_n( '  %1$d events of more than %2$d kind. See them all in BetterShield › Activity.', '  %1$d events of more than %2$d kinds. See them all in BetterShield › Activity.', $kinds, 'bettershield' ),
+					$pending['total'],
+					$kinds
+				);
 		}
 
 		/*
@@ -1441,11 +1918,20 @@ final class Notifier {
 		}
 
 		$lines[] = '';
-		// A whole sentence: it read as a fragment out of context (#2073).
-		$lines[] = Settings::instance()->settings()['instant_critical']
-			? self::why_right_away( $pending['events'] )
-			: __( 'You got this even with instant alerts off, because this event always emails. Only muting alerts stops it. Change this in BetterShield › Settings › Email Alerts.', 'bettershield' );
-		$lines[] = '';
+
+		if ( null !== $why ) {
+			// Sent by somebody else's rule, which says its own reason.
+			if ( '' !== $why ) {
+				$lines[] = $why;
+				$lines[] = '';
+			}
+		} else {
+			// A whole sentence: it read as a fragment out of context (#2073).
+			$lines[] = Settings::instance()->settings()['instant_critical']
+				? self::why_right_away( $pending['events'] )
+				: __( 'You got this even with instant alerts off, because this event always emails. Only muting alerts stops it. Change this in BetterShield › Settings › Email Alerts.', 'bettershield' );
+			$lines[] = '';
+		}
 		// Only findings: each has its own link above, and none was done by
 		// somebody, so asking whether it was "you" made no sense of it.
 		// A maintenance summary lists no finding, so an email of summaries
@@ -1459,11 +1945,22 @@ final class Notifier {
 			static fn( array $event ): bool => '' === (string) ( $event['finding'] ?? '' ) && 'vulnerability_found' !== (string) ( $event['type'] ?? '' )
 		);
 
-		if ( $findings_only ) {
+		$vulnerable = array_values( array_filter( $listed, static fn( array $event ): bool => 'vulnerability_found' === (string) ( $event['type'] ?? '' ) ) );
+
+		if ( $findings_only && array() !== $vulnerable ) {
+			// The update that fixes it, with the way there; where none is
+			// known, its finding. "Open each finding above" pointed at a
+			// link a vulnerability line never had (#3269).
+			$lines = array_merge( $lines, self::vulnerability_next( $vulnerable, count( $vulnerable ) < count( $listed ) ) );
+		} elseif ( $findings_only ) {
 			$lines[] = __( 'Next: open each finding above to see how to fix it.', 'bettershield' );
 		} elseif ( array() !== $incidents ) {
 			$lines[] = __( 'Next: open the incident to see what happened, in order, and the steps we recommend.', 'bettershield' );
 			$lines[] = Links::incidents();
+		} elseif ( array() !== $listed && array() === array_filter( $listed, static fn( array $event ): bool => 'file_changed' !== (string) ( $event['type'] ?? '' ) ) ) {
+			// Only file changes: the screen that shows each one, not the whole log (#3268).
+			$lines[] = __( 'Next: open File Changes to see each change line by line. Restore a file you didn’t change, or accept one you did.', 'bettershield' );
+			$lines[] = Links::file_changes();
 		} else {
 			$lines[] = __( 'Next: open BetterShield › Activity and look for anything you or your team didn’t do.', 'bettershield' );
 			$lines[] = Links::activity();

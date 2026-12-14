@@ -79,9 +79,11 @@ final class Cron {
 	 * the same hook named ten times over. It is one thing to look at, and how
 	 * often it is queued is a number on it rather than a multiplier.
 	 *
-	 * @return array{events: array<int, array{hook: string, next_run: string, schedule: string, scheduled: int}>, total: int, unanswered: int, readable: bool, schedule: array{behind_seconds: int, overdue: int, stalled: bool}}
+	 * @param bool $every_hook Also name every unanswered hook under `hooks`,
+	 *                         where `events` names only the first few.
+	 * @return array{events: array<int, array{hook: string, next_run: string, schedule: string, scheduled: int}>, hooks?: string[], total: int, unanswered: int, readable: bool, schedule: array{behind_seconds: int, overdue: int, stalled: bool}}
 	 */
-	public static function report(): array {
+	public static function report( bool $every_hook = false ): array {
 		/*
 		 * The stored option is read first, and only to answer one question:
 		 * is there a schedule here to read at all. `_get_cron_array()` is the
@@ -144,6 +146,7 @@ final class Cron {
 		}
 
 		$events     = array();
+		$hooks      = array();
 		$unanswered = 0;
 
 		foreach ( $by_hook as $hook => $found ) {
@@ -152,6 +155,7 @@ final class Cron {
 			}
 
 			++$unanswered;
+			$hooks[] = (string) $hook;
 
 			if ( count( $events ) >= self::MAX_NAMED ) {
 				continue;
@@ -165,13 +169,15 @@ final class Cron {
 			);
 		}
 
-		return array(
+		$report = array(
 			'events'     => $events,
 			'total'      => count( $by_hook ),
 			'unanswered' => $unanswered,
 			'readable'   => true,
 			'schedule'   => self::schedule(),
 		);
+
+		return $every_hook ? $report + array( 'hooks' => $hooks ) : $report;
 	}
 
 	/**

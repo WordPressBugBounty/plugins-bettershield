@@ -106,6 +106,13 @@ function Plan( { proposal, sudoRequired, passwordReason, status = 'proposed' } )
 	const needsPassword = plan.changes_signing_in && 'revert' !== plan.action && ! sudoRequired;
 	const effect = plan.effect || [];
 	const preview = plan.preview || [];
+	// A plan for several files names each one, and the person reads them all
+	// before allowing it: the effect says "each listed under paths".
+	const paths = Array.isArray( plan.paths ) ? plan.paths : [];
+	// One file's restore has a path, a summary and a checksum to show. A plan
+	// for several, or for every file a filter matches, says what it does in
+	// its effect lines, as every other plan does.
+	const oneFile = 'file_change' === proposal.target_type && !! plan.path;
 	let gate = null;
 
 	/*
@@ -131,7 +138,7 @@ function Plan( { proposal, sudoRequired, passwordReason, status = 'proposed' } )
 
 	return (
 		<div className="bs-ds-plan" id={ `bs-plan-${ proposal.id }` }>
-			{ 'file_change' === proposal.target_type ? (
+			{ oneFile ? (
 				<>
 					<p className="bs-ds-plan__what">{ plan.path }</p>
 					<p>{ plan.summary }</p>
@@ -154,6 +161,15 @@ function Plan( { proposal, sudoRequired, passwordReason, status = 'proposed' } )
 						<ul className="bs-ds-plan__lines">
 							{ effect.map( ( line, index ) => (
 								<li key={ index }>{ line }</li>
+							) ) }
+						</ul>
+					) : null }
+					{ paths.length ? (
+						<ul className="bs-ds-plan__lines bs-ds-plan__paths">
+							{ paths.map( ( path, index ) => (
+								<li key={ index }>
+									<code>{ path }</code>
+								</li>
 							) ) }
 						</ul>
 					) : null }

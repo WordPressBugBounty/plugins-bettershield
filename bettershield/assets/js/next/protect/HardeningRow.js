@@ -574,7 +574,12 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 	};
 
 	const fields = item.fields || [];
-	const actions = item.actions || [];
+	// An action marked for the preview belongs beside what the item does
+	// now, where the difference it fixes is read: covering an ability that
+	// opened since the item was applied, without turning it off (#3300).
+	const allActions = item.actions || [];
+	const actions = allActions.filter( ( action ) => ! action.preview );
+	const previewActions = allActions.filter( ( action ) => action.preview );
 	const notes = item.notes || [];
 	const reports = reportRows( item.reports );
 	const reportsLeft = reportsBeyond( item.reports );
@@ -1083,6 +1088,21 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 									<li key={ line }>{ line }</li>
 								) ) }
 							</ul>
+							{ showing.already_active && item.active && ! fromNetwork && previewActions.length ? (
+								<div className="bs-ds-hrow__actions">
+									{ previewActions.map( ( action ) => (
+										<Action
+											key={ action.key }
+											action={ action }
+											working={ working }
+											onRun={ ( key ) => {
+												setRefusal( '' );
+												itemAction( item.id, key, undefined, sayRefusal );
+											} }
+										/>
+									) ) }
+								</div>
+							) : null }
 							{ /* The way back, where the eye lands after the list, and a
 							     file only where one is written (#2575). Said only where
 							     turning it on is the next step and undo reaches it all:

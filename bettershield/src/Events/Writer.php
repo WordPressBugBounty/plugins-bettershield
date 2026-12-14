@@ -345,10 +345,16 @@ final class Writer {
 		// to anybody going through the log later.
 		'finding_opened',
 		'finding_resolved',
+		// An open finding getting worse: the same news as one opening at
+		// the severity it has now.
+		'finding_worsened',
 		// Setting a finding aside is a protection declined, told apart from
 		// reverting one only by which screen it was done from.
 		'finding_suppressed',
 		'finding_unsuppressed',
+		// What a mark made before marks covered anything now covers: the
+		// owner's decision restated, so kept as the decision is.
+		'finding_mark_covered',
 		// Setting one aside for a while, and its return: the same decision
 		// with an end date, so the same record.
 		'finding_snoozed',

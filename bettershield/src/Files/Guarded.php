@@ -755,10 +755,12 @@ final class Guarded {
 	 * Asked at the moment the audit reports rather than stored: a site moved
 	 * from Apache to nginx must answer with today's server, not the one it was
 	 * on when a file was first displaced.
+	 *
+	 * @param string|null $software The web server to answer for; this request's own when null.
 	 */
-	public static function quarantine_is_sealed(): ?bool {
+	public static function quarantine_is_sealed( ?string $software = null ): ?bool {
 		// The seal is RedirectMatch, which OpenLiteSpeed does not read.
-		$honors = Server::honors_redirect_rules();
+		$honors = Server::honors_redirect_rules( $software );
 
 		if ( false === $honors ) {
 			return false;

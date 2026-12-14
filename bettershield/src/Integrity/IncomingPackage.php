@@ -1123,6 +1123,38 @@ final class IncomingPackage {
 	}
 
 	/**
+	 * Whether one file, as it is on disk now, is exactly as it arrived in a
+	 * package whose row is still open at this version: changed or added with
+	 * the bytes it came with, or a published file the package left out that
+	 * is still not there.
+	 *
+	 * That row already says so, once for the whole update and at its own
+	 * grade. Raised again file by file by the routine check, the same update
+	 * became a dozen rows and a critical finding within the hour, for an
+	 * owner who simply hadn't reviewed it yet. A file changed or added since
+	 * it arrived is not covered, and nor is anything the row doesn't list.
+	 *
+	 * @param string      $version  The version the file is being compared at.
+	 * @param string      $relative The file's path inside the package.
+	 * @param string|null $hash     The hash found on disk, MISSING when the file is not there, or null when it can't be read.
+	 */
+	public static function arrived_as( string $slug, string $version, string $relative, ?string $hash ): bool {
+		if ( '' === $version || null === $hash || '' === $hash ) {
+			return false;
+		}
+
+		$open = self::mismatch( $slug );
+
+		if ( null === $open || (string) ( $open['version'] ?? '' ) !== $version ) {
+			return false;
+		}
+
+		$found = (string) ( ( (array) ( $open['files'] ?? array() ) )[ $relative ]['found'] ?? '' );
+
+		return '' !== $found && hash_equals( $found, $hash );
+	}
+
+	/**
 	 * Whether one file, as it is on disk now, is part of a copy the owner has
 	 * already reviewed and adopted at this version.
 	 *

@@ -885,11 +885,14 @@ final class Items {
 					return array(
 						__( 'Limits these actions to administrators, including when an AI assistant asks.', 'bettershield' ),
 						__( 'Administrators keep them. Every other ability is left alone.', 'bettershield' ),
-						__( 'An ability a plugin adds later is not covered until you apply this again.', 'bettershield' ),
+						__( 'An ability a plugin opens later is not covered until you choose Update the Covered Abilities. This stays on meanwhile.', 'bettershield' ),
 					);
 				},
 				'conflict'    => static function (): ?string {
 					return Item\AbilityAccess::conflict();
+				},
+				'actions'     => static function (): array {
+					return Item\AbilityAccess::actions();
 				},
 			),
 

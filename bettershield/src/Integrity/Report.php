@@ -801,8 +801,6 @@ final class Report {
 	 * @return array{0: string, 1: array<int, string>} The condition, and the values its placeholders take, in order.
 	 */
 	private static function restorable_condition(): array {
-		global $wp_version;
-
 		$slugs = array();
 		$pairs = array();
 
@@ -833,7 +831,7 @@ final class Report {
 				. ' OR context NOT IN (%s, %s)))',
 			array_merge(
 				Unpublished::CONTEXTS,
-				array( Manifest::CONTEXT_CORE, (string) $wp_version, Manifest::CONTEXT_PLUGIN ),
+				array( Manifest::CONTEXT_CORE, Targets::core_version(), Manifest::CONTEXT_PLUGIN ),
 				$licensed,
 				$slugs,
 				$pairs,

@@ -337,29 +337,30 @@ final class OfflineCodes {
 	 * answers can't hold it.
 	 */
 	private static function mail_after_use( int $remaining, int $duration ): void {
+		// Read from the request now, while it is the one that used the code.
+		$from = RecoveryLink::used_from();
+
 		add_action(
 			'shutdown',
-			static function () use ( $remaining, $duration ): void {
+			static function () use ( $remaining, $duration, $from ): void {
 				RecoveryLink::finish_response();
-				self::mail_used( $remaining, $duration );
+				self::mail_used( $remaining, $duration, $from );
 			},
 			1000
 		);
 	}
 
 	/** The email itself, sent to the site's admin address. */
-	public static function mail_used( int $remaining, int $duration ): bool {
-		$minutes = max( 1, (int) round( $duration / MINUTE_IN_SECONDS ) );
-
+	public static function mail_used( int $remaining, int $duration, string $from = '' ): bool {
 		return RecoveryMail::send(
 			(string) get_option( 'admin_email' ),
 			\BetterShield\Alerts\Mailer::subject( __( 'Important: one of your printed recovery codes for BetterShield was used', 'bettershield' ) ),
-			sprintf(
-				/* translators: %d: minutes protection is paused for. */
-				_n( 'A printed recovery code was used. Protection is paused for %d minute.', 'A printed recovery code was used. Protection is paused for %d minutes.', $minutes, 'bettershield' ),
-				$minutes
-			),
-			__( 'If it was you, no action needed.', 'bettershield' ),
+			// The pause in the recovery link's own words, "1 hour" in both (#3271).
+			/* translators: %s: how long, e.g. "1 hour". */
+			sprintf( __( 'A printed recovery code was used. Protection is paused for %s.', 'bettershield' ), RecoveryLink::length_of( $duration ) ),
+			// Where from, as the recovery link's email says, so an owner can
+			// tell whether it was them (#3271).
+			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ),
 			admin_url( 'admin.php?page=bettershield-protect&tab=recovery' ),
 			array(
 				0 === $remaining

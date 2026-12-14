@@ -4,7 +4,7 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,13 +12,13 @@ Free WordPress security audit with 30 hardening fixes you can undo, 2FA, passkey
 
 == Description ==
 
-BetterShield is a WordPress security plugin that checks your site, explains what it found in plain language, and fixes what it can in one click once you say yes. Change your mind months later and you can still undo it.
+BetterShield is a WordPress security and hardening plugin that checks your site, explains what it found in plain language, and fixes what it can in one click once you say yes. Change your mind months later and you can still undo it.
 
 It is made by WPDeveloper, whose WordPress products are used on more than 6 million sites. BetterShield has no firewall and no malware scanner, and it works alongside a plugin that does.
 
 = What you get =
 
-* **A security audit and fixes you can undo.** A *77-check audit* scores your site, and thirty one-click fixes close the gaps.
+* **A security audit and hardening you can undo.** A *77-check audit* scores your site, and thirty one-click hardening fixes close the gaps.
 * **Two-factor authentication and passkeys.** Any authenticator app plus ten backup codes, or a passkey (fingerprint, face or device PIN). Require either by role.
 * **Login protection.** Limit login attempts, a hidden bot check on the sign-in, registration and comment forms, and a custom login URL.
 * **An activity log and a file check.** Who did what and when, with a CSV export, and core and plugin files compared with WordPress.org's copies.
@@ -47,11 +47,11 @@ Seventy-seven read-only checks, including:
 * Core and plugin files that no longer match the official copies
 * Plugins, themes and core with published vulnerabilities, once you turn on vulnerability checks
 
-Each finding explains what it is, why it matters and what acting on it could break. You can snooze a finding for 7 or 30 days.
+Each finding explains what it is, why it matters and what acting on it could break. Snooze a finding for 7 or 30 days.
 
 = One-click hardening: 30 fixes, each with a permanent undo =
 
-Each fix shows what it will change and stays off until you apply it, except the cloud-metadata block. A fix that cannot work on your site stays off and says why.
+Each hardening fix shows what it changes and stays off until applied, except the cloud-metadata block. A fix that cannot work on your site stays off and says why.
 
 The thirty one-click fixes:
 
@@ -74,7 +74,7 @@ Login security for yourself, the roles you choose or your WooCommerce customers:
 = Login security and brute force protection =
 
 * **Limit login attempts:** by default, 5 failed sign-ins in 15 minutes lock that connection out for 15 minutes, doubling with each repeat within a day.
-* **Custom login URL:** move the login page off wp-login.php and hide /wp-admin/ from signed-out visitors.
+* **Change login URL:** move the login page off wp-login.php, hide login and /wp-admin/ from signed-out visitors.
 * **A hidden bot check** on the login, registration, WooCommerce account and comment forms.
 * **Limits on public forms:** comment bursts wait in moderation, and repeated password resets or sign-ups are paused.
 * **Strong password rules**, an optional leaked-password check, an IP and username blocklist, and an allowlist that is never locked out.
@@ -112,7 +112,7 @@ BetterShield can bring over your old plugin's settings, with a preview first and
 
 = For agencies: BetterShield Hub, WP-CLI and multisite =
 
-An optional dashboard for people who look after more than one site. Connect sites from BetterShield Hub to see every score and finding, apply or undo fixes across sites, with sign-in changes and undos waiting for your agreement, get downtime and grade-drop alerts, and invite your team.
+An optional dashboard for people who look after more than one site. Connect sites from BetterShield Hub to see every score and finding, apply or undo hardening across sites, with sign-in changes and undos waiting for your agreement, get downtime and grade-drop alerts, and invite your team.
 
 * WP-CLI commands for audits, findings, hardening, activity, recovery, file checks, settings, alerts, lockouts, blocklist, reports and accounts
 * Settings export and import, with preview and undo
@@ -370,6 +370,16 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 
 == Changelog ==
 
+= 1.2.3 - 14/12/2026 =
+
+- Added: AI Agents | Assistants can apply the remaining one-press fixes, restore or quarantine files in bulk, and tighten sign-in and alert settings, with your confirmation
+- Improved: Email Alerts | Instant alerts, the weekly summary and account emails say what happened and what to do next, and names stay on one line
+- Improved: Findings | Not applicable marks cover only what they marked, across every file, account and site, and a finding that gets worse says so
+- Improved: File Integrity | Rewritten sitemaps stop repeating while a sitemap carrying other markup is still reported, and same-hour core updates check correctly
+- Improved: Hardening | Admin-only plugin actions can cover abilities added later in place, and folder listing protection guards new folders
+- Improved: Settings migration | A reconfigured setting lists what differs, on the Settings screen and in WP-CLI
+- Improved: Quarantine | Where your server can't block the quarantine folder, moving unused plugins there warns you first
+
 = 1.2.2 - 10/12/2026 =
 
 - Added: File Integrity | Turn off checksum lookups for WPDeveloper's paid plugins, and trusting a version also covers files it adds or lacks
@@ -449,6 +459,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 [See changelog for all versions](https://bettershield.ai/changelog/).
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+
+Assistants you connect can now restore files in bulk and tighten sign-in and alert settings, with your confirmation. Alert emails are clearer, and findings say when they get worse. Using BetterShield Ultra? Update it to 1.1.5 too. Recommended for all sites.
 
 = 1.2.2 =
 

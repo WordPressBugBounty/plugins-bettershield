@@ -618,9 +618,9 @@ final class Scanner {
 	 * read as tampering, every file it dropped as removed, and Put back would
 	 * have written the old copies into the new release. So the version is
 	 * asked again before each chunk, and a target whose version has moved
-	 * starts over at the version on disk. Core fetches its list for the
-	 * running version whatever the cursor says, so only a plugin or a theme
-	 * needs this. A location held to its baseline also takes a fresh file list
+	 * starts over at the version on disk. Core too: WordPress updates itself
+	 * between two ticks, or in the very process that runs the next one
+	 * (#3260). A location held to its baseline also takes a fresh file list
 	 * and decides again whether this is an update.
 	 *
 	 * @param array<string, mixed> $state
@@ -632,7 +632,7 @@ final class Scanner {
 
 		$held = in_array( (string) $target['context'], array( Unpublished::CONTEXT_THEME, Unpublished::CONTEXT_UNLISTED ), true );
 
-		if ( ! $held && Manifest::CONTEXT_PLUGIN !== (string) $target['context'] ) {
+		if ( ! $held && ! in_array( (string) $target['context'], array( Manifest::CONTEXT_PLUGIN, Manifest::CONTEXT_CORE ), true ) ) {
 			return $state;
 		}
 
@@ -798,6 +798,16 @@ final class Scanner {
 				continue;
 			}
 
+			/*
+			 * As it arrived in an update whose row is still open: that row
+			 * reports it, once and at its grade (#3266). A row left open for
+			 * it from before closes, superseded by the package's.
+			 */
+			if ( ! ( null !== $actual && Manifest::matches( $manifest, $relative, $actual ) ) && self::arrival_covers( $target, $relative, null === $actual && ! file_exists( $absolute ) ? IncomingPackage::MISSING : $actual ) ) {
+				$closing['superseded'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
+				continue;
+			}
+
 			if ( null === $actual ) {
 				/*
 				 * `hash_file()` answers null for a file that is absent and for
@@ -955,6 +965,17 @@ final class Scanner {
 				continue;
 			}
 
+			/*
+			 * A sitemap a plugin wrote at the root is expected there, as
+			 * sitemap.xml is, and rewritten whenever content changes. A row
+			 * left open for one from before it was known closes here without
+			 * a word, as a vanished addition does.
+			 */
+			if ( Targets::is_root_sitemap( $target, $relative, $absolute ) ) {
+				$closing['restored'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
+				continue;
+			}
+
 			$hash = Manifest::hash_file( $absolute, $manifest['algo'] );
 
 			/*
@@ -968,6 +989,12 @@ final class Scanner {
 					$closing['suppressed'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
 				}
 
+				continue;
+			}
+
+			// Added by an update whose row is still open, as it arrived (#3266).
+			if ( self::arrival_covers( $target, $relative, $hash ) ) {
+				$closing['superseded'][] = hash( 'sha256', (string) $target['prefix'] . $relative );
 				continue;
 			}
 
@@ -2124,6 +2151,21 @@ final class Scanner {
 			$relative,
 			$actual
 		);
+	}
+
+	/**
+	 * Whether a plugin file is as it arrived in an update whose row is still
+	 * open. A hidden file that can run never is: it gets its own row, as an
+	 * update that can't be confirmed does.
+	 *
+	 * @param array<string, mixed> $target
+	 */
+	private static function arrival_covers( array $target, string $relative, ?string $hash ): bool {
+		if ( Manifest::CONTEXT_PLUGIN !== (string) $target['context'] || self::is_hidden_executable( $relative ) ) {
+			return false;
+		}
+
+		return IncomingPackage::arrived_as( (string) $target['slug'], (string) ( $target['version'] ?? '' ), $relative, $hash );
 	}
 
 	/**

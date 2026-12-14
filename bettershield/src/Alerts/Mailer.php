@@ -444,7 +444,7 @@ final class Mailer {
 			/* translators: 1: site name, 2: what the message is about. */
 			__( '[%1$s] %2$s', 'bettershield' ),
 			self::site_name(),
-			$subject
+			\BetterShield\Support\Text::one_line( $subject )
 		);
 	}
 
@@ -454,7 +454,7 @@ final class Mailer {
 	 * once read "from ," (#1774).
 	 */
 	private static function site_name(): string {
-		$site = trim( wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES ) );
+		$site = trim( \BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES ) ) );
 
 		return '' !== $site ? $site : (string) wp_parse_url( home_url(), PHP_URL_HOST );
 	}

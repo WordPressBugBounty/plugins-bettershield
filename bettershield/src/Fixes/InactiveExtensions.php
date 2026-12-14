@@ -11,8 +11,9 @@
  * settings stay in the database and come back with it.
  *
  * The archive is stored with an extension no server runs and a name nobody
- * can work out, in the folder sealed against being served, so the code it
- * holds cannot be reached from the web while it is there.
+ * can work out, in the quarantine folder. Where the server reads that
+ * folder's deny rule it can't be reached from the web; where it doesn't
+ * (nginx, IIS, OpenLiteSpeed), the person is told before the move.
  *
  * @package BetterShield
  */
@@ -171,8 +172,10 @@ final class InactiveExtensions {
 		}
 
 		return array(
-			'rows'  => $rows,
-			'moved' => self::moved(),
+			'rows'            => $rows,
+			'moved'           => self::moved(),
+			// Said before a move, where its copies would be open to the web.
+			'quarantine_open' => \BetterShield\Files\Quarantine::open_to_the_web(),
 		);
 	}
 
@@ -267,6 +270,17 @@ final class InactiveExtensions {
 				'context'     => array( 'files' => count( $files ) ),
 			)
 		);
+
+		/*
+		 * On a server that can't read the folder's deny rule, asked about the
+		 * copy just kept before the audit reads it: a host that refuses the
+		 * folder opened "Files in quarantine can still be opened from the
+		 * web" until somebody ran an audit by hand (#3264). Where it serves
+		 * the copy, the finding opens in this request, as before.
+		 */
+		if ( \BetterShield\Files\Quarantine::open_to_the_web() ) {
+			\BetterShield\Files\Quarantine::ask_the_server();
+		}
 
 		Auditor::run();
 

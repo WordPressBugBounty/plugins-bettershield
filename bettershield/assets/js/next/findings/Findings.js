@@ -517,12 +517,12 @@ export default function Findings() {
 	 * goes back to where the action began. The findings it changed leave the
 	 * selection; the rest of the selection stays.
 	 */
-	const report = ( kind, outcome, from ) => {
+	const report = ( kind, outcome, from, extra = {} ) => {
 		setSelected( ( was ) => was.filter( ( key ) => ! outcome.done.includes( key ) ) );
 
 		if ( outcome.done.length || outcome.failed.length ) {
 			setSaid( '' );
-			setResult( { kind, keys: outcome.done, failed: outcome.failed.length, reason: outcome.reason } );
+			setResult( { kind, keys: outcome.done, failed: outcome.failed.length, reason: outcome.reason, ...extra } );
 			return;
 		}
 
@@ -546,7 +546,7 @@ export default function Findings() {
 		setWorking( false );
 		setConfirmKeys( null );
 		setFixKeys( null );
-		report( confirmManaged ? 'managed' : 'na', outcome, confirmFrom.current );
+		report( confirmManaged ? 'managed' : 'na', outcome, confirmFrom.current, { kept: confirmed.filter( ( finding ) => finding.self_managed && outcome.done.includes( finding.id ) ).length } );
 	};
 
 	/*
@@ -939,6 +939,7 @@ export default function Findings() {
 								alertRef={ alertRef }
 								kind={ result.kind }
 								count={ result.keys.length }
+								kept={ result.kept || 0 }
 								failed={ result.failed }
 								reason={ result.reason }
 								partial={ result.partial || '' }
@@ -980,6 +981,7 @@ export default function Findings() {
 								name={ confirmLead ? confirmLead.title : '' }
 								managed={ confirmManaged }
 								also={ confirmOne && confirmManaged && confirmAlso ? confirmAlso.title : '' }
+								kept={ confirmManaged ? [] : confirmed.filter( ( finding ) => finding.self_managed ).map( ( finding ) => finding.title ) }
 								// Never more than the site can lose, as the header badge (#2611).
 								points={ pointsOff( confirmed, healthOf( overview ) ) }
 								working={ working }

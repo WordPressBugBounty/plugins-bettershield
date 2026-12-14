@@ -62,6 +62,15 @@ final class Digest {
 	public const UPDATES_REPORTED_OPTION = 'bettershield_digest_updates_reported';
 
 	/**
+	 * The score the last summary gave, so the next can say how it moved.
+	 * Written where the window moves on, in `mark_sent()`. Not autoloaded.
+	 */
+	public const LAST_SCORE_OPTION = 'bettershield_digest_last_score';
+
+	/** How many new administrators a summary names. */
+	private const MAX_ADMINS = 5;
+
+	/**
 	 * The window a first-ever digest covers. Seven days, so the first one a
 	 * site receives reads like every one after it.
 	 */
@@ -151,8 +160,15 @@ final class Digest {
 			}
 		}
 
+		$previous = get_option( self::LAST_SCORE_OPTION, null );
+
 		return array(
 			'since'         => Time::utc_iso( $since ),
+			// Whether a summary went out before this one: the first covers the
+			// days before it instead, so "since the last summary" is untrue.
+			'first'         => '' === (string) get_option( self::LAST_SENT_OPTION, '' ),
+			// The score the last summary gave, or null before there was one.
+			'previous_score' => is_numeric( $previous ) ? (int) $previous : null,
 			'generated_at'  => gmdate( 'c' ),
 			'score'         => (int) $overview['score'],
 			'grade'         => (string) $overview['grade'],
@@ -173,6 +189,9 @@ final class Digest {
 			'opened'        => $opened,
 			'resolved'      => $resolved,
 			'activity'      => self::activity_since( $since ),
+			// Accounts that became administrators, by name, and who did it: a
+			// count under "User created" said none of that (#3270).
+			'new_admins'    => self::new_admins_since( $since ),
 			// Updates that started waiting since the last summary, by name
 			// and version, and how many wait in all (#2727). No finding, so
 			// no score moves.
@@ -302,6 +321,49 @@ final class Digest {
 	}
 
 	/**
+	 * The subject: what opened or was resolved, so it differs from week to
+	 * week, and calm in a quiet one. The same words every week taught the
+	 * reader nothing changed (#3270).
+	 *
+	 * @param array<string, mixed> $digest
+	 */
+	public static function subject( array $digest ): string {
+		$opened   = count( (array) $digest['opened'] );
+		$resolved = count( (array) $digest['resolved'] );
+		$critical = count( array_filter( (array) $digest['opened'], static fn( array $finding ): bool => 'critical' === (string) ( $finding['severity'] ?? '' ) ) );
+
+		if ( 0 === $opened && 0 === $resolved ) {
+			return self::has_changes( $digest )
+				? __( 'Your weekly security summary', 'bettershield' )
+				: __( 'Your weekly security summary: a quiet week', 'bettershield' );
+		}
+
+		$parts = array();
+
+		if ( $opened > 0 ) {
+			/* translators: %d: how many findings opened since the last summary. */
+			$parts[] = sprintf( _n( '%d finding opened', '%d findings opened', $opened, 'bettershield' ), $opened );
+
+			if ( $critical > 0 ) {
+				/* translators: %d: how many of the findings that opened are critical. */
+				$parts[] = sprintf( __( '%d critical', 'bettershield' ), $critical );
+			}
+
+			if ( $resolved > 0 ) {
+				/* translators: %d: how many findings were resolved since the last summary. */
+				$parts[] = sprintf( _n( '%d resolved', '%d resolved', $resolved, 'bettershield' ), $resolved );
+			}
+		} else {
+			/* translators: %d: how many findings were resolved since the last summary. */
+			$parts[] = sprintf( _n( '%d finding resolved', '%d findings resolved', $resolved, 'bettershield' ), $resolved );
+			$parts[] = __( 'nothing new', 'bettershield' );
+		}
+
+		/* translators: %s: what changed, e.g. "2 findings opened, 1 critical". */
+		return sprintf( __( 'Your week: %s', 'bettershield' ), implode( ', ', $parts ) );
+	}
+
+	/**
 	 * The digest as the plain-text body of an email.
 	 *
 	 * What happened, why it matters, one next action, in that order, then the
@@ -312,6 +374,61 @@ final class Digest {
 	 */
 	public static function render( array $digest ): string {
 		$lines = array();
+
+		// The one thing to act on comes first: near the foot, under the
+		// week's counts, it was the last thing read (#3270). It is about the
+		// site as it stands now rather than about the week, because that is
+		// what the reader can actually do something about.
+		$snoozed = (int) ( $digest['snoozed'] ?? 0 );
+
+		if ( null !== $digest['worst'] ) {
+			$lines[] = sprintf(
+				$snoozed > 0
+					/* translators: 1: what the finding is, 2: its severity, one of critical, high, medium, low, info. */
+					? __( 'Your most serious open finding (not counting snoozed ones): %1$s (%2$s).', 'bettershield' )
+					/* translators: 1: what the finding is, 2: its severity, one of critical, high, medium, low, info. */
+					: __( 'Your most serious open finding: %1$s (%2$s).', 'bettershield' ),
+				(string) $digest['worst']['title'],
+				self::severity_word( (string) $digest['worst']['severity'] )
+			);
+			$lines[] = __( 'Next: open it to see what it means and how to fix it.', 'bettershield' );
+			$lines[] = Links::finding( (string) $digest['worst']['id'] );
+
+			// The rest are snoozed, and may outrank the one named: said, with
+			// when the first comes back, rather than left out.
+			if ( $snoozed > 0 ) {
+				$lines[] = '';
+				$lines[] = sprintf(
+					/* translators: 1: number of open findings snoozed, 2: the date the first comes back. */
+					_n(
+						'%1$d more open finding is snoozed, and comes back on %2$s.',
+						'%1$d more open findings are snoozed. The first comes back on %2$s.',
+						$snoozed,
+						'bettershield'
+					),
+					$snoozed,
+					self::day( (string) $digest['snoozed_back'] )
+				);
+				$lines[] = Links::findings( 'snoozed' );
+			}
+		} elseif ( $snoozed > 0 ) {
+			$lines[] = sprintf(
+				/* translators: 1: number of open findings snoozed, 2: the date the first comes back. */
+				_n(
+					'The %1$d open finding is snoozed, and comes back on %2$s.',
+					'All %1$d open findings are snoozed. The first comes back on %2$s.',
+					$snoozed,
+					'bettershield'
+				),
+				$snoozed,
+				self::day( (string) $digest['snoozed_back'] )
+			);
+			$lines[] = Links::findings( 'snoozed' );
+		} else {
+			$lines[] = __( 'Nothing is open, so there is nothing to do.', 'bettershield' );
+			$lines[] = Links::findings();
+		}
+		$lines[] = '';
 
 		$from = self::day( (string) $digest['since'] );
 		$to   = self::day( (string) $digest['generated_at'] );
@@ -332,22 +449,11 @@ final class Digest {
 			);
 		$lines[] = '';
 
-		$lines[] = sprintf(
-			/* translators: 1: security score out of 100, 2: letter grade, 3: number of open findings. */
-			_n(
-				'Security score %1$d out of 100 (%2$s), with %3$d finding open.',
-				'Security score %1$d out of 100 (%2$s), with %3$d findings open.',
-				(int) $digest['open_findings'],
-				'bettershield'
-			),
-			(int) $digest['score'],
-			(string) $digest['grade'],
-			(int) $digest['open_findings']
-		);
-		$lines[] = '';
-
 		if ( array() !== $digest['opened'] ) {
-			$lines[] = __( 'Opened this week:', 'bettershield' );
+			$lines[] = ( empty( $digest['first'] )
+				? __( 'Opened since the last summary:', 'bettershield' )
+				/* translators: %s: the date this summary covers from. */
+				: sprintf( __( 'Opened since %s:', 'bettershield' ), $from ) );
 			foreach ( array_slice( $digest['opened'], 0, self::MAX_LISTED ) as $finding ) {
 				$lines[] = ! empty( $finding['back'] )
 					? sprintf(
@@ -369,7 +475,10 @@ final class Digest {
 		}
 
 		if ( array() !== $digest['resolved'] ) {
-			$lines[] = __( 'Resolved this week:', 'bettershield' );
+			$lines[] = ( empty( $digest['first'] )
+				? __( 'Resolved since the last summary:', 'bettershield' )
+				/* translators: %s: the date this summary covers from. */
+				: sprintf( __( 'Resolved since %s:', 'bettershield' ), $from ) );
 			foreach ( array_slice( $digest['resolved'], 0, self::MAX_LISTED ) as $finding ) {
 				$lines[] = '  ' . $finding['title'];
 			}
@@ -377,13 +486,29 @@ final class Digest {
 			$lines[] = '';
 		}
 
+		$lines[] = sprintf(
+			/* translators: 1: security score out of 100, 2: letter grade, 3: number of open findings. */
+			_n(
+				'Security score %1$d out of 100 (%2$s), with %3$d finding open.',
+				'Security score %1$d out of 100 (%2$s), with %3$d findings open.',
+				(int) $digest['open_findings'],
+				'bettershield'
+			),
+			(int) $digest['score'],
+			(string) $digest['grade'],
+			(int) $digest['open_findings']
+		) . self::score_moved( $digest );
+		$lines[] = '';
+
 		// Updates: those that started waiting since the last summary, by name
 		// and version, then how many wait in all (#2727).
 		$updates = (array) ( $digest['updates'] ?? array() );
 
 		if ( ! empty( $updates['waiting'] ) ) {
 			if ( ! empty( $updates['new'] ) ) {
-				$lines[] = __( 'Updates waiting since the last summary:', 'bettershield' );
+				$lines[] = empty( $digest['first'] )
+					? __( 'Updates waiting since the last summary:', 'bettershield' )
+					: __( 'Updates waiting:', 'bettershield' );
 				foreach ( array_slice( (array) $updates['new'], 0, self::MAX_LISTED ) as $update ) {
 					$lines[] = ! empty( $update['security'] )
 						? sprintf(
@@ -436,8 +561,43 @@ final class Digest {
 			$lines[] = '';
 		}
 
+		// A new administrator is named, and who made it one (#3270).
+		foreach ( array_slice( (array) ( $digest['new_admins'] ?? array() ), 0, self::MAX_ADMINS ) as $admin ) {
+			$lines[] = '' !== (string) $admin['by']
+				? sprintf(
+					/* translators: 1: the account's login, 2: who created it or gave it the role. */
+					__( 'New administrator: %1$s, by %2$s', 'bettershield' ),
+					(string) $admin['login'],
+					(string) $admin['by']
+				)
+				: sprintf(
+					/* translators: %s: the account's login. */
+					__( 'New administrator: %s', 'bettershield' ),
+					(string) $admin['login']
+				);
+		}
+
+		$admins = count( (array) ( $digest['new_admins'] ?? array() ) );
+
+		// More than are named: said, with where to see them, rather than left
+		// out of a list that reads as whole.
+		if ( $admins > self::MAX_ADMINS ) {
+			$lines[] = sprintf(
+				/* translators: %d: how many more accounts became administrators than the lines above name. */
+				_n( '%d more account became an administrator. See them all in BetterShield › Activity.', '%d more accounts became administrators. See them all in BetterShield › Activity.', $admins - self::MAX_ADMINS, 'bettershield' ),
+				$admins - self::MAX_ADMINS
+			);
+		}
+
+		if ( $admins > 0 ) {
+			$lines[] = '';
+		}
+
 		if ( array() !== $digest['activity']['areas'] ) {
-			$lines[] = __( 'Activity this week:', 'bettershield' );
+			$lines[] = ( empty( $digest['first'] )
+				? __( 'Activity since the last summary:', 'bettershield' )
+				/* translators: %s: the date this summary covers from. */
+				: sprintf( __( 'Activity since %s:', 'bettershield' ), $from ) );
 			foreach ( $digest['activity']['areas'] as $area ) {
 				$lines[] = sprintf(
 					/* translators: 1: area of the site, 2: number of recorded events. */
@@ -463,66 +623,107 @@ final class Digest {
 			$lines[] = '';
 		}
 
-		// Why it matters, then the one next action. Both are about the site as
-		// it stands now rather than about the week, because that is what the
-		// reader can actually do something about.
-		$snoozed = (int) ( $digest['snoozed'] ?? 0 );
-
-		if ( null !== $digest['worst'] ) {
-			$lines[] = sprintf(
-				$snoozed > 0
-					/* translators: %s: what the finding is. */
-					? __( 'Your most serious open finding (not counting snoozed ones): %s', 'bettershield' )
-					/* translators: %s: what the finding is. */
-					: __( 'Your most serious open finding: %s', 'bettershield' ),
-				(string) $digest['worst']['title']
-			);
+		// One blank line before the way out, whatever the last block left.
+		if ( '' !== end( $lines ) ) {
 			$lines[] = '';
-			$lines[] = __( 'Next: open it to see what it means and how to fix it.', 'bettershield' );
-			$lines[] = Links::finding( (string) $digest['worst']['id'] );
-
-			// The rest are snoozed, and may outrank the one named: said, with
-			// when the first comes back, rather than left out.
-			if ( $snoozed > 0 ) {
-				$lines[] = '';
-				$lines[] = sprintf(
-					/* translators: 1: number of open findings snoozed, 2: the date the first comes back. */
-					_n(
-						'%1$d more open finding is snoozed, and comes back on %2$s.',
-						'%1$d more open findings are snoozed. The first comes back on %2$s.',
-						$snoozed,
-						'bettershield'
-					),
-					$snoozed,
-					self::day( (string) $digest['snoozed_back'] )
-				);
-				$lines[] = Links::findings( 'snoozed' );
-			}
-		} elseif ( $snoozed > 0 ) {
-			$lines[] = sprintf(
-				/* translators: 1: number of open findings snoozed, 2: the date the first comes back. */
-				_n(
-					'The %1$d open finding is snoozed, and comes back on %2$s.',
-					'All %1$d open findings are snoozed. The first comes back on %2$s.',
-					$snoozed,
-					'bettershield'
-				),
-				$snoozed,
-				self::day( (string) $digest['snoozed_back'] )
-			);
-			$lines[] = Links::findings( 'snoozed' );
-		} else {
-			$lines[] = __( 'Nothing is open, so there is nothing to do.', 'bettershield' );
-			$lines[] = Links::findings();
 		}
 
-		$lines[] = '';
 		$lines[] = __( 'See everything that happened in BetterShield › Activity:', 'bettershield' );
 		$lines[] = Links::activity();
 
 		// How to stop receiving this is appended by the mailer, to every kind
 		// of message, so it cannot be left off a new one.
 		return implode( "\n", $lines ) . "\n";
+	}
+
+	/**
+	 * How the score moved since the last summary, as a sentence that follows
+	 * the score, or nothing before there was a last summary. The score alone
+	 * said nothing about whether this was better or worse (#3270).
+	 *
+	 * @param array<string, mixed> $digest
+	 */
+	private static function score_moved( array $digest ): string {
+		if ( null === ( $digest['previous_score'] ?? null ) ) {
+			return '';
+		}
+
+		$was = (int) $digest['previous_score'];
+		$now = (int) $digest['score'];
+
+		if ( $was === $now ) {
+			return ' ' . __( 'That’s the same as at the last summary.', 'bettershield' );
+		}
+
+		return ' ' . sprintf(
+			$now < $was
+				/* translators: %d: the score at the last summary. */
+				? __( 'That’s down from %d at the last summary.', 'bettershield' )
+				/* translators: %d: the score at the last summary. */
+				: __( 'That’s up from %d at the last summary.', 'bettershield' ),
+			$was
+		);
+	}
+
+	/** A finding's severity in the fixed severity words. */
+	private static function severity_word( string $severity ): string {
+		return \BetterShield\Operator\Widget::severity_labels()[ $severity ] ?? $severity;
+	}
+
+	/**
+	 * Accounts that became administrators since a moment: created as one,
+	 * or given the role, alone or beside another. Named as the activity log names them, with who did
+	 * it, newest last.
+	 *
+	 * @return array<int, array{login: string, by: string}>
+	 */
+	private static function new_admins_since( string $since ): array {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the plugin's own table, read once per summary; the site predicate is integers assembled by Schema::site_where(), and every value is bound.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT event_type, object_id, actor_type, actor_label, context FROM %i WHERE ' . Schema::site_where( 'events' ) . " AND occurred_at > %s AND event_type IN ('user_created','user_role_changed','user_role_granted') AND context LIKE %s ORDER BY occurred_at ASC, id ASC LIMIT 500",
+				Schema::table( 'events' ),
+				$since,
+				'%administrator%'
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		$admins = array();
+		$seen   = array();
+
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$context = json_decode( (string) $row->context, true );
+			$context = is_array( $context ) ? $context : array();
+			$roles   = array(
+				'user_created'      => (string) ( $context['roles'] ?? '' ),
+				'user_role_changed' => (string) ( $context['to'] ?? '' ),
+				'user_role_granted' => (string) ( $context['role'] ?? '' ),
+			)[ (string) $row->event_type ] ?? '';
+			$had     = 'user_role_changed' === (string) $row->event_type ? (string) ( $context['from'] ?? '' ) : '';
+
+			// Became one: has the role now, and did not before.
+			if ( ! in_array( 'administrator', array_map( 'trim', explode( ',', $roles ) ), true ) || in_array( 'administrator', array_map( 'trim', explode( ',', $had ) ), true ) ) {
+				continue;
+			}
+
+			$login = (string) \BetterShield\Events\Query::object_label( (string) $row->event_type, 'user', (string) $row->object_id, $context );
+			$login = \BetterShield\Support\Text::one_line( '' !== $login ? $login : (string) ( $context['login'] ?? '' ) );
+
+			if ( '' === $login || isset( $seen[ $login ] ) ) {
+				continue;
+			}
+
+			$seen[ $login ] = true;
+			$admins[]       = array(
+				'login' => $login,
+				'by'    => 'user' === (string) $row->actor_type ? \BetterShield\Support\Text::one_line( (string) $row->actor_label ) : '',
+			);
+		}
+
+		return $admins;
 	}
 
 	/**
@@ -586,6 +787,11 @@ final class Digest {
 	 */
 	public static function mark_sent( ?array $digest = null ): void {
 		update_option( self::LAST_SENT_OPTION, self::stamp(), false );
+
+		// The score this summary gave, which the next compares with.
+		if ( null !== $digest && isset( $digest['score'] ) ) {
+			update_option( self::LAST_SCORE_OPTION, (int) $digest['score'], false );
+		}
 
 		// The updates this summary named are reported, and those no longer
 		// waiting drop off, so the list holds only what still waits. Read

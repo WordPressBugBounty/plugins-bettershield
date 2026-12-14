@@ -15,6 +15,10 @@
  * that is a page rather than a listing) records that this could not tell,
  * and the finding keeps reading the files.
  *
+ * Where every folder has its guard, it asks about an empty folder of its
+ * own instead, made for the request and removed after it, so the server's
+ * answer stays on record when there is nothing bare to ask about.
+ *
  * A request a site makes to itself never leaves the server, so this reaches
  * no third party.
  *
@@ -36,6 +40,9 @@ final class FolderListing {
 
 	/** Where the last answer is kept. */
 	public const OPTION = 'bettershield_folder_listing';
+
+	/** The start of the name of the empty folder asked about when none is bare. */
+	public const FOLDER_PREFIX = 'bettershield-listing-check-';
 
 	/** The statuses a web server refuses a folder with. */
 	private const REFUSALS = array( 403, 404 );
@@ -61,14 +68,56 @@ final class FolderListing {
 			return self::unreliable( $answer, 'no_folder' );
 		}
 
-		$bare = DirectoryBrowsing::bare_directories( $base, 1 );
+		$bare  = DirectoryBrowsing::bare_directories( $base, 1 );
+		$asked = null;
 
+		/*
+		 * Every folder guarded leaves nothing bare to ask about, and "could
+		 * not tell" then erased the server's last answer, so the next folder a
+		 * plugin made was reported on a server that refuses to list it
+		 * (#3263). An empty folder of this probe's own is asked instead, and
+		 * removed straight after: empty, it shows nothing even where listed.
+		 */
 		if ( array() === $bare ) {
-			return self::unreliable( $answer, 'no_folder' );
+			$asked = self::make_folder( $base );
+
+			if ( null === $asked ) {
+				return self::unreliable( $answer, 'unwritable' );
+			}
+
+			$bare = array( $asked );
 		}
 
+		try {
+			return self::ask( $answer, $base, $url, (string) $bare[0] );
+		} finally {
+			if ( null !== $asked ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- the empty folder this probe made a moment ago.
+				\BetterShield\Support\Quiet::run( static fn() => rmdir( $asked ) );
+			}
+		}
+	}
+
+	/**
+	 * An empty folder of the probe's own in uploads, or null where none can
+	 * be made.
+	 */
+	private static function make_folder( string $base ): ?string {
+		$folder = trailingslashit( $base ) . self::FOLDER_PREFIX . bin2hex( random_bytes( 4 ) );
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- one empty folder, removed when the request is answered.
+		return true === \BetterShield\Support\Quiet::run( static fn() => mkdir( $folder, 0755 ) ) ? $folder : null;
+	}
+
+	/**
+	 * Ask for one folder by its address, and remember the answer.
+	 *
+	 * @param array<string, mixed> $answer
+	 * @return array<string, mixed>
+	 */
+	private static function ask( array $answer, string $base, string $url, string $folder ): array {
 		$root     = trailingslashit( wp_normalize_path( $base ) );
-		$folder   = wp_normalize_path( (string) $bare[0] );
+		$folder   = wp_normalize_path( $folder );
 		$relative = str_starts_with( trailingslashit( $folder ), $root ) ? ltrim( substr( trailingslashit( $folder ), strlen( $root ) ), '/' ) : '';
 		$path     = XmlRpc::relative_to_home( trailingslashit( $url ) . $relative );
 		$control  = XmlRpc::relative_to_home( rest_url() );
@@ -149,13 +198,14 @@ final class FolderListing {
 	 * @return array<string, mixed>
 	 */
 	private static function unreliable( array $answer, string $reason ): array {
-		// A request that failed says nothing about a rule the host answered
+		// A request that failed, or one that could not be made because no
+		// folder could be, says nothing about a rule the host answered
 		// with lately, so that answer stands, for as long as a server's answer
 		// is trusted without being asked again. Its date doesn't move, and any
 		// other reason is news about the site itself.
 		$last = self::last();
 
-		if ( null !== $last && in_array( $reason, array( 'unreachable', 'refused', 'redirected' ), true ) && self::refused() && time() - (int) strtotime( (string) $last['checked_at'] ) < \BetterShield\Hardening\ServerRules::FRESH_FOR ) {
+		if ( null !== $last && in_array( $reason, array( 'unreachable', 'refused', 'redirected', 'unwritable' ), true ) && self::refused() && time() - (int) strtotime( (string) $last['checked_at'] ) < \BetterShield\Hardening\ServerRules::FRESH_FOR ) {
 			return $last;
 		}
 

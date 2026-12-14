@@ -1,11 +1,11 @@
 {
     "schema": "bettershield.abilities-manifest/1",
     "plugin": "bettershield",
-    "plugin_version": "1.2.2",
+    "plugin_version": "1.2.3",
     "locale": "en_US",
     "catalog_hashes": {
-        "read": "sha256:fc7ac63aec386e0fd82b7f82ee0e42cf685e7f980b3f4d98c2f26d013b548f2c",
-        "write": "sha256:934efe6ecd75de079201cad516bbeb7565a3dacd4542b9ad5d7a612c36ca4574"
+        "read": "sha256:025bbfec27331d6bae02ae93e708a927cd8ec9a8ab9f8507e5b3f3114e5aab9e",
+        "write": "sha256:6d741be3fc31ec4c3f8135d3f1bcc4121116b7541bf61f746344008f5f403883"
     },
     "limits": {
         "write_per_hour": 5,
@@ -115,6 +115,107 @@
             }
         },
         {
+            "ability": "bettershield/block-common-usernames",
+            "label": "Block common usernames",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "block-common-usernames",
+                "description": "Refuses sign-in attempts with the common usernames no account here holds, as the finding common_usernames_allowed offers. The plan names every one. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "names": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "names"
+                    ]
+                },
+                "annotations": {
+                    "title": "Block common usernames",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/block-pingbacks",
+            "label": "Block pingbacks",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "block-pingbacks",
+                "description": "Turns on the XML-RPC protection for pingbacks only, for the pingbacks_open finding, so the rest of XML-RPC keeps answering. Turning it off again takes a plan through revert-hardening. Call it with no input to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        }
+                    },
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "item_id": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Block pingbacks",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/change-script-policy",
             "label": "Change the script and content policy",
             "opt_in": "write",
@@ -214,6 +315,54 @@
                 },
                 "annotations": {
                     "title": "Switch off a confirmed plugin",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/drop-adopted-baseline",
+            "label": "Stop treating a plugin’s files as its own copy",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "drop-adopted-baseline",
+                "description": "Drops the copy of a plugin the owner adopted as its baseline, so the file check compares it with the published copy again and reports the difference. Name a slug get-integrity-status lists under adopted_packages. Requires write access but no confirmation. Changes no file bytes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "slug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 191,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+                        }
+                    },
+                    "required": [
+                        "slug"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "slug": {
+                            "type": "string"
+                        },
+                        "version": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Stop treating a plugin’s files as its own copy",
                     "readOnlyHint": false,
                     "destructiveHint": true,
                     "idempotentHint": true
@@ -1966,6 +2115,24 @@
                         "expected_total": {
                             "type": "integer",
                             "minimum": 0
+                        },
+                        "adopted_packages": {
+                            "type": "array",
+                            "description": "Plugins whose own copy the owner adopted as the baseline the file check compares against.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "slug": {
+                                        "type": "string"
+                                    },
+                                    "version": {
+                                        "type": "string"
+                                    },
+                                    "adopted_at": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
                         }
                     },
                     "required": [
@@ -2342,7 +2509,7 @@
             "dark": false,
             "tool": {
                 "name": "get-security-overview",
-                "description": "This site’s Overview as data, from the payload its Overview screen draws: the score and grade and what the one-click fixes would make them, the last 30 recorded days, open findings by severity with the snoozed ones counted apart, and how many are marked not applicable; each open and not-applicable finding with its area, points, status, first and last seen, snooze, whether the last audit could check it, and its fix (the protection that answers it, whether it is on and how a connection may apply it, or where the setting is); the last audit’s time and the checks it could not run; this week’s receipts and what the plugin costs a page view; safe mode, which pauses protections and never changes the score; and whether each way back in would work today. Fixed findings only with include_fixed. No evidence payloads.",
+                "description": "This site’s Overview as data, from the payload its Overview screen draws: the score and grade and what the one-click fixes would make them, the last 30 recorded days, open findings by severity with the snoozed ones counted apart, and how many are set aside, split into the ones the owner manages themselves and the ones marked not applicable; each open and not-applicable finding with its area, points, status, first and last seen, snooze, whether the last audit could check it, and its fix (the protection that answers it, whether it is on and how a connection may apply it, or where the setting is); the last audit’s time and the checks it could not run; this week’s receipts and what the plugin costs a page view; safe mode, which pauses protections and never changes the score; and whether each way back in would work today. Fixed findings only with include_fixed. No evidence payloads.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -2458,12 +2625,20 @@
                                 },
                                 "suppressed": {
                                     "type": "integer"
+                                },
+                                "managed": {
+                                    "type": "integer"
+                                },
+                                "not_applicable": {
+                                    "type": "integer"
                                 }
                             },
                             "required": [
                                 "open",
                                 "snoozed",
-                                "suppressed"
+                                "suppressed",
+                                "managed",
+                                "not_applicable"
                             ]
                         },
                         "findings": {
@@ -4282,6 +4457,110 @@
             }
         },
         {
+            "ability": "bettershield/move-sign-in-address",
+            "label": "Move the sign-in address off a page’s address",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "move-sign-in-address",
+                "description": "Moves the custom sign-in address to a new one, for the login_url_shadows_content finding, where the address in use hides a page or post. Everyone signs in at the new address from then on. Behind a recovery link verified within the day; the recovery pre-flight is never skipped. Moving it again is done the same way, or on the site. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "slug": {
+                            "type": "string"
+                        },
+                        "address": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "slug"
+                    ]
+                },
+                "annotations": {
+                    "title": "Move the sign-in address off a page’s address",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/narrow-config-permissions",
+            "label": "Stop anyone on the server writing to wp-config.php",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "narrow-config-permissions",
+                "description": "Takes the group’s and other accounts’ write permission away from wp-config.php, for the config_world_writable finding. Only the file’s permissions change, never its contents. Its Undo is on the finding’s panel on the site. Call it with no input to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        }
+                    },
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "from": {
+                            "type": "string"
+                        },
+                        "to": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Stop anyone on the server writing to wp-config.php",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/narrow-folder-permissions",
             "label": "Stop anyone on the server writing to content folders",
             "opt_in": "write",
@@ -4572,6 +4851,106 @@
             }
         },
         {
+            "ability": "bettershield/propose-alert-settings-change",
+            "label": "Suggest: Make alerts reach more people or say more",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-alert-settings-change",
+                "description": "Saves alert settings the way the Alerts screen does: add a recipient, turn an instant alert or a summary on. Send only the settings to change; get-site-settings shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "settings": {
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "settings"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Make alerts reach more people or say more",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-app-password-revoke",
             "label": "Suggest: Revoke an unused application password",
             "opt_in": "write",
@@ -4775,6 +5154,97 @@
             }
         },
         {
+            "ability": "bettershield/propose-common-usernames-block",
+            "label": "Suggest: Block common usernames",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-common-usernames-block",
+                "description": "Refuses sign-in attempts with the common usernames no account here holds, as the finding common_usernames_allowed offers. The plan names every one. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "names": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "names"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Block common usernames",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-exposed-file-quarantine",
             "label": "Suggest: Move a downloadable file into quarantine",
             "opt_in": "write",
@@ -4890,7 +5360,7 @@
             "dark": false,
             "tool": {
                 "name": "propose-extension-quarantine",
-                "description": "Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine, out of visitors’ reach. It is not running, so the site behaves as before. Putting it back takes a plan from propose-fix-undo. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "description": "Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine. It is not running, so the site behaves as before. On nginx, IIS or OpenLiteSpeed the quarantine folder needs a rule in the server’s own settings; the plan says so where it is missing. Putting it back takes a plan from propose-fix-undo. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -5094,6 +5564,108 @@
             }
         },
         {
+            "ability": "bettershield/propose-file-quarantine",
+            "label": "Suggest: Move an added file into quarantine",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-file-quarantine",
+                "description": "Moves one added file, one the official release does not have, into quarantine and leaves an inert file in its place. Name a change id get-integrity-status lists with change_type added. Putting it back takes a plan from propose-quarantine-put-back. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "change_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    "required": [
+                        "change_id"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "change_id": {
+                            "type": "integer"
+                        },
+                        "path": {
+                            "type": "string"
+                        },
+                        "quarantine_id": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "change_id",
+                        "path"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Move an added file into quarantine",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-file-restore",
             "label": "Suggest putting a file back",
             "opt_in": "write",
@@ -5223,6 +5795,145 @@
             }
         },
         {
+            "ability": "bettershield/propose-files-restore",
+            "label": "Suggest: Restore several changed files",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-files-restore",
+                "description": "Writes the published copies of up to 25 changed files back, each exactly as restore-file does: the file there is kept in quarantine first and the copy is checked against its published checksum. Name change ids get-integrity-status lists. The plan names every path, and confirming it restores that set only. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "change_ids": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 25,
+                            "uniqueItems": true,
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1
+                            }
+                        }
+                    },
+                    "required": [
+                        "change_ids"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "change_ids": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "left": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Restore several changed files",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-finding-fix",
             "label": "Suggest a finding fix",
             "opt_in": "write",
@@ -5241,7 +5952,11 @@
                                 "guard-rest-route",
                                 "narrow-folder-permissions",
                                 "reapply-protection",
-                                "remove-script-source"
+                                "remove-script-source",
+                                "seal-quarantine-folder",
+                                "stop-sign-in-page-caching",
+                                "narrow-config-permissions",
+                                "block-pingbacks"
                             ]
                         },
                         "input": {
@@ -5596,6 +6311,192 @@
             }
         },
         {
+            "ability": "bettershield/propose-http-links-rewrite",
+            "label": "Suggest: Rewrite this site’s http:// links in published content",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-http-links-rewrite",
+                "description": "Rewrites links to this site’s own address from http:// to https:// in published posts and pages, for the mixed_content_published finding. Each post’s text before the rewrite is kept, and the Undo on the finding’s panel puts every post back. Links to other sites are left alone. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "remaining": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Rewrite this site’s http:// links in published content",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-https-switch",
+            "label": "Suggest: Move the site address to https://",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-https-switch",
+                "description": "Moves the site address and the WordPress address to https://, for the site_not_https finding, after the site’s own certificate check passes and behind a recovery link verified within the day. The switch goes back by itself after five minutes unless a person opens the finding on the site over HTTPS and presses Keep HTTPS. No tool can press it. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "address": {
+                            "type": "string"
+                        },
+                        "keep_by": {
+                            "type": "string"
+                        },
+                        "next": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "address"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Move the site address to https://",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-incident-status",
             "label": "Suggest changing an incident status",
             "opt_in": "write",
@@ -5797,6 +6698,366 @@
                 },
                 "annotations": {
                     "title": "Suggest: Enter lockdown",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-matching-files-restore",
+            "label": "Suggest: Restore every changed file a filter matches",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-matching-files-restore",
+                "description": "Writes the published copies back for every open change the filter matches that has one, each exactly as restore-file does. The filter takes the same place, change_type, severity and search get-integrity-status describes, and the plan carries it with the count. A change recorded after the plan is left alone, and a plan whose count has changed is refused. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "place": {
+                            "type": "string",
+                            "enum": [
+                                "core",
+                                "plugin",
+                                "theme",
+                                "other"
+                            ]
+                        },
+                        "change_type": {
+                            "type": "string",
+                            "enum": [
+                                "modified",
+                                "added",
+                                "removed",
+                                "unreadable",
+                                "package_mismatch"
+                            ]
+                        },
+                        "severity": {
+                            "type": "string",
+                            "enum": [
+                                "critical",
+                                "high",
+                                "medium",
+                                "low"
+                            ]
+                        },
+                        "search": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        }
+                    },
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "place": {
+                            "type": "string"
+                        },
+                        "change_type": {
+                            "type": "string"
+                        },
+                        "severity": {
+                            "type": "string"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "through": {
+                            "type": "integer"
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "remaining": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Restore every changed file a filter matches",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-passkey-policy-change",
+            "label": "Suggest: Make the passkey policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-passkey-policy-change",
+                "description": "Saves the passkey policy the way its screen does: make more roles or named accounts sign in with a passkey only. Send only the settings to change; get-factor-policies shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "settings": {
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "settings"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Make the passkey policy stricter",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-password-policy-change",
+            "label": "Suggest: Make the password policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-password-policy-change",
+                "description": "Saves the password policy the way its screen does: a longer minimum, the breached-password check on, more roles covered. Send only the settings to change; get-site-settings shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "settings": {
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "settings"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Make the password policy stricter",
                     "readOnlyHint": true,
                     "destructiveHint": false,
                     "idempotentHint": true
@@ -6115,6 +7376,335 @@
             }
         },
         {
+            "ability": "bettershield/propose-proof-of-work-on",
+            "label": "Suggest: Ask for proof of work after wrong passwords",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-proof-of-work-on",
+                "description": "Turns on proof of work in sign-in protection, as the finding proof_of_work_off offers: after wrong passwords, the browser solves a small puzzle before the next try. Needs sign-in protection on. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Ask for proof of work after wrong passwords",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-quarantine-batch-put-back",
+            "label": "Suggest: Put several quarantined files back",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-quarantine-batch-put-back",
+                "description": "Puts up to 50 files kept in quarantine back where they were, each exactly as one put back alone. Name entry ids list-quarantine returns. This only puts files back: deleting from quarantine stays on the Quarantine screen. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "ids": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 50,
+                            "uniqueItems": true,
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1
+                            }
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": [
+                                "put_back",
+                                "remove"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "ids"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "ids": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "reported": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Put several quarantined files back",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-quarantine-put-back",
+            "label": "Suggest: Put a quarantined file back",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-quarantine-put-back",
+                "description": "Puts one file kept in quarantine back where it was. Name an entry id list-quarantine returns. The file it replaced is reported by the file check again where it was a recorded change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    "required": [
+                        "id"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "id": {
+                            "type": "integer"
+                        },
+                        "path": {
+                            "type": "string"
+                        },
+                        "reported": {
+                            "type": "boolean"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "id",
+                        "path"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Put a quarantined file back",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/propose-script-policy",
             "label": "Suggest: Change the script and content policy",
             "opt_in": "write",
@@ -6353,6 +7943,449 @@
             }
         },
         {
+            "ability": "bettershield/propose-sign-in-address-move",
+            "label": "Suggest: Move the sign-in address off a page’s address",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-sign-in-address-move",
+                "description": "Moves the custom sign-in address to a new one, for the login_url_shadows_content finding, where the address in use hides a page or post. Everyone signs in at the new address from then on. Behind a recovery link verified within the day; the recovery pre-flight is never skipped. Moving it again is done the same way, or on the site. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "slug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                        }
+                    },
+                    "required": [
+                        "slug"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "slug": {
+                            "type": "string"
+                        },
+                        "address": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "slug"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Move the sign-in address off a page’s address",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-sign-in-limits-change",
+            "label": "Suggest: Make sign-in limits stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-sign-in-limits-change",
+                "description": "Saves login protection settings the way the Login & Access screen does: fewer failed sign-ins before a pause, longer pauses, a form gate or switch turned on. Send only the settings to change; get-login-protection shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "settings": {
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "settings"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Make sign-in limits stricter",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/propose-two-factor-policy-change",
+            "label": "Suggest: Make the two-factor policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "propose-two-factor-policy-change",
+                "description": "Saves the two-factor policy the way its screen does: require a factor of more roles or named accounts, or shorten the grace period. Send only the settings to change; get-factor-policies shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "settings": {
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "settings"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer"
+                        },
+                        "target_type": {
+                            "type": "string"
+                        },
+                        "effect": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "changes_signing_in": {
+                            "type": "boolean"
+                        },
+                        "recovery_ready": {
+                            "type": "boolean"
+                        },
+                        "reversible": {
+                            "type": "boolean"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "expires_at": {
+                            "type": "string"
+                        },
+                        "confirmation_required": {
+                            "type": "boolean"
+                        },
+                        "confirm_by": {
+                            "type": "string",
+                            "enum": [
+                                "conversation",
+                                "dashboard"
+                            ],
+                            "description": "Where the person agrees. \"conversation\": this connection may change the site, the confirmation is in this answer, and the apply follows once the person has agreed to the plan shown to them. \"dashboard\": a caller outside the connected assistant; a person allows the plan under Agents › Requests and hands over the confirmation."
+                        },
+                        "confirmation": {
+                            "type": "string",
+                            "description": "The single-use confirmation apply takes, present only when confirm_by is \"conversation\". Show the plan to the person and send this only after they agree; it expires with the plan."
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "target_type",
+                        "effect",
+                        "changes_signing_in",
+                        "recovery_ready",
+                        "reversible",
+                        "state_digest",
+                        "expires_at",
+                        "confirmation_required",
+                        "confirm_by",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Suggest: Make the two-factor policy stricter",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/put-back-quarantined-file",
+            "label": "Put a quarantined file back",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "put-back-quarantined-file",
+                "description": "Puts one file kept in quarantine back where it was. Name an entry id list-quarantine returns. The file it replaced is reported by the file check again where it was a recorded change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "id": {
+                            "type": "integer"
+                        },
+                        "path": {
+                            "type": "string"
+                        },
+                        "reported": {
+                            "type": "boolean"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "id",
+                        "path"
+                    ]
+                },
+                "annotations": {
+                    "title": "Put a quarantined file back",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/put-back-quarantined-files",
+            "label": "Put several quarantined files back",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "put-back-quarantined-files",
+                "description": "Puts up to 50 files kept in quarantine back where they were, each exactly as one put back alone. Name entry ids list-quarantine returns. This only puts files back: deleting from quarantine stays on the Quarantine screen. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "ids": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "reported": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Put several quarantined files back",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
             "ability": "bettershield/quarantine-exposed-file",
             "label": "Move a downloadable file into quarantine",
             "opt_in": "write",
@@ -6415,7 +8448,7 @@
             "dark": false,
             "tool": {
                 "name": "quarantine-extension",
-                "description": "Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine, out of visitors’ reach. It is not running, so the site behaves as before. Putting it back takes a plan from propose-fix-undo. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "description": "Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine. It is not running, so the site behaves as before. On nginx, IIS or OpenLiteSpeed the quarantine folder needs a rule in the server’s own settings; the plan says so where it is missing. Putting it back takes a plan from propose-fix-undo. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -6459,6 +8492,64 @@
                 },
                 "annotations": {
                     "title": "Move an unused plugin or theme into quarantine",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/quarantine-file",
+            "label": "Move an added file into quarantine",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "quarantine-file",
+                "description": "Moves one added file, one the official release does not have, into quarantine and leaves an inert file in its place. Name a change id get-integrity-status lists with change_type added. Putting it back takes a plan from propose-quarantine-put-back. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "change_id": {
+                            "type": "integer"
+                        },
+                        "path": {
+                            "type": "string"
+                        },
+                        "quarantine_id": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "change_id",
+                        "path"
+                    ]
+                },
+                "annotations": {
+                    "title": "Move an added file into quarantine",
                     "readOnlyHint": false,
                     "destructiveHint": true,
                     "idempotentHint": false
@@ -7232,6 +9323,184 @@
             }
         },
         {
+            "ability": "bettershield/restore-files",
+            "label": "Restore several changed files",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "restore-files",
+                "description": "Writes the published copies of up to 25 changed files back, each exactly as restore-file does: the file there is kept in quarantine first and the copy is checked against its published checksum. Name change ids get-integrity-status lists. The plan names every path, and confirming it restores that set only. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "change_ids": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "paths": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "left": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Restore several changed files",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/restore-matching-files",
+            "label": "Restore every changed file a filter matches",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "restore-matching-files",
+                "description": "Writes the published copies back for every open change the filter matches that has one, each exactly as restore-file does. The filter takes the same place, change_type, severity and search get-integrity-status describes, and the plan carries it with the count. A change recorded after the plan is left alone, and a plan whose count has changed is refused. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "place": {
+                            "type": "string"
+                        },
+                        "change_type": {
+                            "type": "string"
+                        },
+                        "severity": {
+                            "type": "string"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "count": {
+                            "type": "integer"
+                        },
+                        "through": {
+                            "type": "integer"
+                        },
+                        "restored": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "remaining": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "count"
+                    ]
+                },
+                "annotations": {
+                    "title": "Restore every changed file a filter matches",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
             "ability": "bettershield/revert-hardening",
             "label": "Undo a change",
             "opt_in": "write",
@@ -7402,6 +9671,61 @@
             }
         },
         {
+            "ability": "bettershield/rewrite-http-links",
+            "label": "Rewrite this site’s http:// links in published content",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "rewrite-http-links",
+                "description": "Rewrites links to this site’s own address from http:// to https:// in published posts and pages, for the mixed_content_published finding. Each post’s text before the rewrite is kept, and the Undo on the finding’s panel puts every post back. Links to other sites are left alone. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "remaining": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Rewrite this site’s http:// links in published content",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
             "ability": "bettershield/run-audit",
             "label": "Run a security audit",
             "opt_in": "write",
@@ -7520,12 +9844,20 @@
                                 },
                                 "suppressed": {
                                     "type": "integer"
+                                },
+                                "managed": {
+                                    "type": "integer"
+                                },
+                                "not_applicable": {
+                                    "type": "integer"
                                 }
                             },
                             "required": [
                                 "open",
                                 "snoozed",
-                                "suppressed"
+                                "suppressed",
+                                "managed",
+                                "not_applicable"
                             ]
                         },
                         "findings": {
@@ -8175,6 +10507,53 @@
             }
         },
         {
+            "ability": "bettershield/seal-quarantine-folder",
+            "label": "Seal the quarantine folder",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "seal-quarantine-folder",
+                "description": "Writes a rule into BetterShield’s own quarantine folder so the server refuses every request for the files kept there, for the quarantine_unsealed finding. Nothing outside that folder changes. Only where the server reads such rules; elsewhere the finding’s panel has the rule to add to the server. Its Undo is on that panel on the site. Call it with no input to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        }
+                    },
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "folder": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Seal the quarantine folder",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/set-incident-status",
             "label": "Change an incident status",
             "opt_in": "write",
@@ -8244,6 +10623,123 @@
             }
         },
         {
+            "ability": "bettershield/stop-expecting-file-changes",
+            "label": "Report several accepted file changes again",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "stop-expecting-file-changes",
+                "description": "Reports up to 25 accepted file changes again, including ones accepted together from the site dashboard. Name change ids get-integrity-status lists with list set to expected. Requires write access but no confirmation. Changes no file bytes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "change_ids": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 25,
+                            "uniqueItems": true,
+                            "items": {
+                                "type": "integer",
+                                "minimum": 1
+                            }
+                        }
+                    },
+                    "required": [
+                        "change_ids"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "reported": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "skipped": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "change_id": {
+                                        "type": "integer"
+                                    },
+                                    "reason": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Report several accepted file changes again",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/stop-expecting-package-changes",
+            "label": "Report a package’s accepted changes again",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "stop-expecting-package-changes",
+                "description": "Takes back every marking that accepted a plugin’s or theme’s changes together, so the file check reports them again. Name the slug get-integrity-status gives for an accepted change. Requires write access but no confirmation. Changes no file bytes.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "slug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 191,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+                        }
+                    },
+                    "required": [
+                        "slug"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "slug": {
+                            "type": "string"
+                        },
+                        "markings": {
+                            "type": "integer"
+                        },
+                        "reported": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Report a package’s accepted changes again",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
             "ability": "bettershield/stop-ignoring-file",
             "label": "Report a file change again",
             "opt_in": "write",
@@ -8289,6 +10785,59 @@
                 },
                 "annotations": {
                     "title": "Report a file change again",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": true
+                }
+            }
+        },
+        {
+            "ability": "bettershield/stop-sign-in-page-caching",
+            "label": "Keep the sign-in page out of page caches",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "stop-sign-in-page-caching",
+                "description": "Turns on the sign-in page cache protection for the sign_in_page_cached finding, then asks the sign-in page again. The answer says whether a cache still serves a stored copy, and names the caches that need their own exclusion. Turning it off again takes a plan through revert-hardening. Call it with no input to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        },
+                        "state_digest": {
+                            "type": "string"
+                        }
+                    },
+                    "default": []
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "cached": {
+                            "type": "boolean"
+                        },
+                        "caches": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Keep the sign-in page out of page caches",
                     "readOnlyHint": false,
                     "destructiveHint": true,
                     "idempotentHint": true
@@ -8344,6 +10893,395 @@
                 },
                 "annotations": {
                     "title": "Suspend an unused privileged account",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/switch-to-https",
+            "label": "Move the site address to https://",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "switch-to-https",
+                "description": "Moves the site address and the WordPress address to https://, for the site_not_https finding, after the site’s own certificate check passes and behind a recovery link verified within the day. The switch goes back by itself after five minutes unless a person opens the finding on the site over HTTPS and presses Keep HTTPS. No tool can press it. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "address": {
+                            "type": "string"
+                        },
+                        "keep_by": {
+                            "type": "string"
+                        },
+                        "next": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "address"
+                    ]
+                },
+                "annotations": {
+                    "title": "Move the site address to https://",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/tighten-alert-settings",
+            "label": "Make alerts reach more people or say more",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "tighten-alert-settings",
+                "description": "Saves alert settings the way the Alerts screen does: add a recipient, turn an instant alert or a summary on. Send only the settings to change; get-site-settings shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Make alerts reach more people or say more",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/tighten-passkey-policy",
+            "label": "Make the passkey policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "tighten-passkey-policy",
+                "description": "Saves the passkey policy the way its screen does: make more roles or named accounts sign in with a passkey only. Send only the settings to change; get-factor-policies shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Make the passkey policy stricter",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/tighten-password-policy",
+            "label": "Make the password policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "tighten-password-policy",
+                "description": "Saves the password policy the way its screen does: a longer minimum, the breached-password check on, more roles covered. Send only the settings to change; get-site-settings shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Make the password policy stricter",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/tighten-sign-in-limits",
+            "label": "Make sign-in limits stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "tighten-sign-in-limits",
+                "description": "Saves login protection settings the way the Login & Access screen does: fewer failed sign-ins before a pause, longer pauses, a form gate or switch turned on. Send only the settings to change; get-login-protection shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Make sign-in limits stricter",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/tighten-two-factor-policy",
+            "label": "Make the two-factor policy stricter",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "tighten-two-factor-policy",
+                "description": "Saves the two-factor policy the way its screen does: require a factor of more roles or named accounts, or shorten the grace period. Send only the settings to change; get-factor-policies shows the current values. Anything that takes protection away is refused whole and stays on the screen, even beside a stricter change. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        },
+                        "settings": {
+                            "type": "object"
+                        },
+                        "changed": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "applied",
+                        "changed"
+                    ]
+                },
+                "annotations": {
+                    "title": "Make the two-factor policy stricter",
+                    "readOnlyHint": false,
+                    "destructiveHint": true,
+                    "idempotentHint": false
+                }
+            }
+        },
+        {
+            "ability": "bettershield/turn-on-proof-of-work",
+            "label": "Ask for proof of work after wrong passwords",
+            "opt_in": "write",
+            "write_set": true,
+            "dark": false,
+            "tool": {
+                "name": "turn-on-proof-of-work",
+                "description": "Turns on proof of work in sign-in protection, as the finding proof_of_work_off offers: after wrong passwords, the browser solves a small puzzle before the next try. Needs sign-in protection on. Show the plan to the person and execute only after they agree, using its single-use confirmation. No direct execution path is offered.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proposal_id": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "confirmation": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "proposal_id",
+                        "confirmation"
+                    ]
+                },
+                "outputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "applied": {
+                            "type": "boolean"
+                        },
+                        "undo_token": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "applied"
+                    ]
+                },
+                "annotations": {
+                    "title": "Ask for proof of work after wrong passwords",
                     "readOnlyHint": false,
                     "destructiveHint": true,
                     "idempotentHint": false

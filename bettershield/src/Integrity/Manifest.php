@@ -127,14 +127,13 @@ final class Manifest {
 	private const ULTRA_URL = 'https://bettershield.ai/plugin-checksums/%s/%s.json';
 
 	/**
-	 * The manifest for the running WordPress, or why there is not one.
+	 * The manifest for the WordPress installed now, or why there is not one.
 	 *
 	 * @return array{algo: string, files: array<string, string>, version: string}|\WP_Error
 	 */
 	public static function core() {
-		global $wp_version;
-
-		$version = (string) $wp_version;
+		// The version installed now, which the global may not be (#3260).
+		$version = Targets::core_version();
 		// Asked for here, and asked for again inside cache_key(). The key has
 		// exactly one spelling and it lives in that method, so the second call
 		// is what keeps `forget_all()` able to name what this stored.

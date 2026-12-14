@@ -137,14 +137,15 @@ final class Reminder {
 		$switched = switch_to_user_locale( (int) $user->ID );
 
 		try {
-			$site = wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
+			$site = \BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
 			$days = max( 1, (int) ceil( ( $due_at - time() ) / DAY_IN_SECONDS ) );
 
 			wp_mail(
 				$user->user_email,
 				sprintf(
+					// The site first, in brackets, as every other email to an account (#3271).
 					/* translators: %s: site name. */
-					__( 'Set up two-factor sign-in for %s', 'bettershield' ),
+					__( '[%s] Set up two-factor sign-in', 'bettershield' ),
 					$site
 				),
 				sprintf(

@@ -19,37 +19,48 @@ declare( strict_types=1 );
 
 namespace BetterShield\Abilities;
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 use BetterShield\Agents\Capture;
 use BetterShield\Audit\Cron;
 use BetterShield\Audit\ExposedArtifacts;
 use BetterShield\Fixes\AdminUsername;
+use BetterShield\Fixes\ConfigMode;
+use BetterShield\Fixes\ContentLinks;
 use BetterShield\Fixes\DomainMailRecords;
 use BetterShield\Fixes\DormantAccounts;
+use BetterShield\Fixes\HttpsAddress;
 use BetterShield\Fixes\InactiveExtensions;
+use BetterShield\Fixes\LoginAddress;
 use BetterShield\Fixes\PluginUpdates;
 use BetterShield\Fixes\ProtectionRepair;
+use BetterShield\Fixes\QuarantineSeal;
 use BetterShield\Fixes\RestRoutes;
 use BetterShield\Fixes\ScheduledEvents;
+use BetterShield\Fixes\SignInExtras;
+use BetterShield\Fixes\SignInPage;
 use BetterShield\Fixes\StalePasswords;
 use BetterShield\Fixes\WeakPasswords;
 use BetterShield\Fixes\WorldWritable;
 use BetterShield\Hardening\Item\ContentSecurityPolicy;
 use BetterShield\Hardening\Items;
 use BetterShield\Hardening\Manager;
+use BetterShield\Recovery\Preflight;
 use BetterShield\Recovery\Lockdown;
 use BetterShield\Recovery\SafeMode;
 use BetterShield\Remediation\PasswordHold;
 use BetterShield\Rest\Permissions;
 use BetterShield\Undo\Ledger;
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
-}
-
 final class WriteFixes {
 
 	/** Fixes that only add protection, each written to the undo ledger by its own fix class before it acts. */
-	public const DIRECT = array( 'remove-scheduled-events', 'guard-rest-route', 'narrow-folder-permissions', 'reapply-protection', 'remove-script-source' );
+	public const DIRECT = array( 'remove-scheduled-events', 'guard-rest-route', 'narrow-folder-permissions', 'reapply-protection', 'remove-script-source', 'seal-quarantine-folder', 'stop-sign-in-page-caching', 'narrow-config-permissions', 'block-pingbacks' );
+
+	/** Direct fixes with one thing to act on, which the call does not name. */
+	public const NO_TARGET = array( 'seal-quarantine-folder', 'stop-sign-in-page-caching', 'narrow-config-permissions', 'block-pingbacks' );
 
 	/** What a direct fix takes in place of its target, once a plan names that target. */
 	private const PLAN_FIELDS = array( 'proposal_id', 'confirmation', 'state_digest' );
@@ -61,10 +72,14 @@ final class WriteFixes {
 		'narrow-folder-permissions' => array( 'folders' ),
 		'reapply-protection'        => array( 'item_id' ),
 		'remove-script-source'      => array( 'directive', 'source' ),
+		'seal-quarantine-folder'    => array(),
+		'stop-sign-in-page-caching' => array(),
+		'narrow-config-permissions' => array(),
+		'block-pingbacks'           => array(),
 	);
 
 	/** The direct fixes that change code or folders every site of a network shares. */
-	private const SHARED_CODE = array( 'narrow-folder-permissions' );
+	private const SHARED_CODE = array( 'narrow-folder-permissions', 'narrow-config-permissions' );
 
 	/** The findings whose fix lists get-fix-targets reads. */
 	public const TARGETS = array(
@@ -101,6 +116,13 @@ final class WriteFixes {
 			'bettershield/narrow-folder-permissions' => __( 'Stop anyone on the server writing to content folders', 'bettershield' ),
 			'bettershield/reapply-protection'      => __( 'Apply a protection that stopped working again', 'bettershield' ),
 			'bettershield/remove-script-source'    => __( 'Take a source off the script and content policy', 'bettershield' ),
+			'bettershield/seal-quarantine-folder'  => __( 'Seal the quarantine folder', 'bettershield' ),
+			'bettershield/stop-sign-in-page-caching' => __( 'Keep the sign-in page out of page caches', 'bettershield' ),
+			'bettershield/narrow-config-permissions' => __( 'Stop anyone on the server writing to wp-config.php', 'bettershield' ),
+			'bettershield/block-pingbacks'         => __( 'Block pingbacks', 'bettershield' ),
+			'bettershield/move-sign-in-address'    => __( 'Move the sign-in address off a page’s address', 'bettershield' ),
+			'bettershield/switch-to-https'         => __( 'Move the site address to https://', 'bettershield' ),
+			'bettershield/rewrite-http-links'      => __( 'Rewrite this site’s http:// links in published content', 'bettershield' ),
 			'bettershield/update-plugin'           => __( 'Update a plugin', 'bettershield' ),
 			'bettershield/quarantine-extension'    => __( 'Move an unused plugin or theme into quarantine', 'bettershield' ),
 			'bettershield/quarantine-exposed-file' => __( 'Move a downloadable file into quarantine', 'bettershield' ),
@@ -213,6 +235,33 @@ final class WriteFixes {
 				),
 				'output'      => array( 'directive' => $string, 'source' => $string, 'note' => $string ),
 			),
+			'seal-quarantine-folder'    => array(
+				'label'       => __( 'Seal the quarantine folder', 'bettershield' ),
+				'description' => __( 'Writes a rule into BetterShield’s own quarantine folder so the server refuses every request for the files kept there, for the quarantine_unsealed finding. Nothing outside that folder changes. Only where the server reads such rules; elsewhere the finding’s panel has the rule to add to the server. Its Undo is on that panel on the site.', 'bettershield' ),
+				'input'       => array(),
+				'output'      => array( 'folder' => $string ),
+			),
+			'stop-sign-in-page-caching' => array(
+				'label'       => __( 'Keep the sign-in page out of page caches', 'bettershield' ),
+				'description' => __( 'Turns on the sign-in page cache protection for the sign_in_page_cached finding, then asks the sign-in page again. The answer says whether a cache still serves a stored copy, and names the caches that need their own exclusion. Turning it off again takes a plan through revert-hardening.', 'bettershield' ),
+				'input'       => array(),
+				'output'      => array(
+					'cached' => $boolean,
+					'caches' => $names,
+				),
+			),
+			'narrow-config-permissions' => array(
+				'label'       => __( 'Stop anyone on the server writing to wp-config.php', 'bettershield' ),
+				'description' => __( 'Takes the group’s and other accounts’ write permission away from wp-config.php, for the config_world_writable finding. Only the file’s permissions change, never its contents. Its Undo is on the finding’s panel on the site.', 'bettershield' ),
+				'input'       => array(),
+				'output'      => array( 'from' => $string, 'to' => $string ),
+			),
+			'block-pingbacks'           => array(
+				'label'       => __( 'Block pingbacks', 'bettershield' ),
+				'description' => __( 'Turns on the XML-RPC protection for pingbacks only, for the pingbacks_open finding, so the rest of XML-RPC keeps answering. Turning it off again takes a plan through revert-hardening.', 'bettershield' ),
+				'input'       => array(),
+				'output'      => array( 'item_id' => $string ),
+			),
 		);
 
 		$out = array();
@@ -228,7 +277,9 @@ final class WriteFixes {
 				'category'            => 'bettershield',
 				'permission_callback' => array( Registrar::class, 'can_write' ),
 				'label'               => $spec['label'],
-				'description'         => $spec['description'] . ' ' . __( 'Name the target to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it, and no target.', 'bettershield' ),
+				'description'         => $spec['description'] . ' ' . ( in_array( $short, self::NO_TARGET, true )
+					? __( 'Call it with no input to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it.', 'bettershield' )
+					: __( 'Name the target to apply it now. To apply a plan from propose-finding-fix, send that plan’s proposal_id and confirmation, with its state_digest if you have it, and no target.', 'bettershield' ) ),
 				'meta'                => array(
 					// It changes the site; doing it twice finds nothing left to do.
 					'annotations'  => array(
@@ -535,9 +586,94 @@ final class WriteFixes {
 					),
 					array( $found['directive'], $found['source'], ContentSecurityPolicy::mode( Manager::instance()->item_state( 'csp_report_only' ) ) )
 				);
+			case 'seal-quarantine-folder':
+				$state   = QuarantineSeal::state();
+				$refused = self::seal_refusal( $state );
+
+				if ( null !== $refused ) {
+					return $refused;
+				}
+
+				return self::described(
+					$short,
+					'quarantine',
+					array(
+						/* translators: %s: the quarantine folder, relative to the site. */
+						sprintf( __( 'Writes a rule into the quarantine folder (%s) so the server refuses every request for the files kept there.', 'bettershield' ), $clip( $state['folder'] ) ),
+						__( 'Nothing outside that folder changes. Its Undo is on the finding’s panel on the site.', 'bettershield' ),
+					),
+					array( $state['folder'], $state['server'] )
+				);
+			case 'stop-sign-in-page-caching':
+				if ( Manager::instance()->is_active( \BetterShield\Hardening\Item\SignInNoCache::ITEM ) ) {
+					return self::error( 'bettershield_already_on', __( 'The sign-in page cache protection is on already. To ask the sign-in page again, use recheck-finding for sign_in_page_cached.', 'bettershield' ), 409 );
+				}
+
+				return self::described(
+					$short,
+					\BetterShield\Hardening\Item\SignInNoCache::ITEM,
+					array(
+						__( 'Tells caching plugins, server caches and CDNs to skip the sign-in page, wherever it has moved.', 'bettershield' ),
+						__( 'Then asks the sign-in page again and says whether a cache still serves a stored copy, and which.', 'bettershield' ),
+						__( 'A copy a cache already holds stays until that cache is cleared.', 'bettershield' ),
+					),
+					array( false )
+				);
+			case 'narrow-config-permissions':
+				$state = ConfigMode::state();
+
+				if ( ! $state['found'] || '' !== $state['refused'] || ! $state['writable'] ) {
+					return self::error( 'bettershield_mode_refused', '' !== $state['refused'] ? $state['refused'] : __( 'Other accounts on the server can’t write to wp-config.php now, so there is nothing to change.', 'bettershield' ), 409 );
+				}
+
+				return self::described(
+					$short,
+					'wp-config.php',
+					array(
+						/* translators: 1: the file's permissions now, e.g. 0666, 2: its permissions after, e.g. 0644. */
+						sprintf( __( 'Changes wp-config.php from %1$s to %2$s, so other accounts on the server can’t write to it.', 'bettershield' ), $state['mode'], $state['proposed'] ),
+						__( 'Only the file’s permissions change, never its contents. Its Undo is on the finding’s panel on the site.', 'bettershield' ),
+					),
+					array( $state['mode'], $state['proposed'] )
+				);
+			case 'block-pingbacks':
+				if ( Manager::instance()->is_active( 'xmlrpc' ) ) {
+					return self::error( 'bettershield_already_on', __( 'The XML-RPC protection is on already. Change what it blocks on the Hardening screen.', 'bettershield' ), 409 );
+				}
+
+				return self::described(
+					$short,
+					'xmlrpc',
+					array(
+						__( 'Turns on the XML-RPC protection for pingbacks only. The rest of XML-RPC keeps answering.', 'bettershield' ),
+						__( 'Turning it off again takes a plan through revert-hardening.', 'bettershield' ),
+					),
+					array( false )
+				);
 		}
 
 		return self::error( 'bettershield_fix_input', __( 'There is no such fix.', 'bettershield' ), 400 );
+	}
+
+	/**
+	 * Why the quarantine folder can't be sealed from here, or null.
+	 *
+	 * @param array<string, mixed> $state QuarantineSeal::state().
+	 */
+	private static function seal_refusal( array $state ): ?\WP_Error {
+		if ( $state['repair'] ) {
+			return null;
+		}
+
+		if ( null !== $state['rule'] ) {
+			return self::error( 'bettershield_seal_refused', __( 'This server doesn’t read rules written into folders, so the seal isn’t written from here. The finding’s panel on the site has the rule to add to the server.', 'bettershield' ), 409 );
+		}
+
+		if ( $state['custom'] ) {
+			return self::error( 'bettershield_seal_refused', __( 'The quarantine folder holds a rule file BetterShield didn’t write, so it is left for a person to look at.', 'bettershield' ), 409 );
+		}
+
+		return self::error( 'bettershield_seal_refused', __( 'The quarantine folder is sealed already, or there is no quarantine folder yet.', 'bettershield' ), 409 );
 	}
 
 	/**
@@ -630,6 +766,48 @@ final class WriteFixes {
 					'source'    => strtolower( trim( $input['source'] ) ),
 					'note'      => (string) ( $done['note'] ?? '' ),
 				) + ( isset( $done['undo_token'] ) ? array( 'undo_token' => (string) $done['undo_token'] ) : array() );
+			case 'seal-quarantine-folder':
+				$state   = QuarantineSeal::state();
+				$refused = self::seal_refusal( $state );
+
+				if ( null !== $refused ) {
+					return $refused;
+				}
+
+				$done = QuarantineSeal::repair();
+
+				// The undo handle stays on the panel that offers the Undo.
+				return is_wp_error( $done ) ? $done : array(
+					'applied' => true,
+					'folder'  => (string) $state['folder'],
+				);
+			case 'stop-sign-in-page-caching':
+				if ( Manager::instance()->is_active( \BetterShield\Hardening\Item\SignInNoCache::ITEM ) ) {
+					return self::error( 'bettershield_already_on', __( 'The sign-in page cache protection is on already. To ask the sign-in page again, use recheck-finding for sign_in_page_cached.', 'bettershield' ), 409 );
+				}
+
+				$done = SignInPage::apply();
+
+				return is_wp_error( $done ) ? $done : array(
+					'applied' => true,
+					'cached'  => (bool) $done['cached'],
+					'caches'  => array_values( array_map( 'strval', (array) $done['caches'] ) ),
+				);
+			case 'narrow-config-permissions':
+				$done = ConfigMode::apply();
+
+				return is_wp_error( $done ) ? $done : array(
+					'applied' => true,
+					'from'    => (string) $done['from'],
+					'to'      => (string) $done['to'],
+				);
+			case 'block-pingbacks':
+				$done = SignInExtras::block_pingbacks();
+
+				return is_wp_error( $done ) ? $done : array(
+					'applied' => true,
+					'item_id' => (string) $done['item'],
+				);
 		}
 
 		return self::error( 'bettershield_fix_input', __( 'There is no such fix.', 'bettershield' ), 400 );
@@ -668,7 +846,7 @@ final class WriteFixes {
 			'quarantine-extension'    => array(
 				'propose'         => 'propose-extension-quarantine',
 				'label'           => __( 'Move an unused plugin or theme into quarantine', 'bettershield' ),
-				'description'     => __( 'Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine, out of visitors’ reach. It is not running, so the site behaves as before. Putting it back takes a plan from propose-fix-undo.', 'bettershield' ),
+				'description'     => __( 'Moves one deactivated plugin or unused theme get-fix-targets lists for inactive_extensions into quarantine. It is not running, so the site behaves as before. On nginx, IIS or OpenLiteSpeed the quarantine folder needs a rule in the server’s own settings; the plan says so where it is missing. Putting it back takes a plan from propose-fix-undo.', 'bettershield' ),
 				'target_type'     => 'extension',
 				'input_schema'    => array(
 					'type'       => 'object',
@@ -784,6 +962,52 @@ final class WriteFixes {
 				'output_required' => array( 'change' ),
 				'snapshot'        => array( self::class, 'script_policy' ),
 				'execute'         => array( self::class, 'do_script_policy' ),
+			),
+			'move-sign-in-address'    => array(
+				'propose'         => 'propose-sign-in-address-move',
+				'label'           => __( 'Move the sign-in address off a page’s address', 'bettershield' ),
+				'description'     => __( 'Moves the custom sign-in address to a new one, for the login_url_shadows_content finding, where the address in use hides a page or post. Everyone signs in at the new address from then on. Behind a recovery link verified within the day; the recovery pre-flight is never skipped. Moving it again is done the same way, or on the site.', 'bettershield' ),
+				'target_type'     => 'sign_in_address',
+				'input_schema'    => array(
+					'type'       => 'object',
+					'properties' => array( 'slug' => array( 'type' => 'string', 'minLength' => 1, 'maxLength' => 40 ) ),
+					'required'   => array( 'slug' ),
+				),
+				'output'          => array( 'slug' => $string, 'address' => $string ),
+				'output_required' => array( 'slug' ),
+				'snapshot'        => array( self::class, 'sign_in_address' ),
+				'execute'         => array( self::class, 'do_sign_in_address' ),
+			),
+			'switch-to-https'         => array(
+				'propose'         => 'propose-https-switch',
+				'label'           => __( 'Move the site address to https://', 'bettershield' ),
+				'description'     => __( 'Moves the site address and the WordPress address to https://, for the site_not_https finding, after the site’s own certificate check passes and behind a recovery link verified within the day. The switch goes back by itself after five minutes unless a person opens the finding on the site over HTTPS and presses Keep HTTPS. No tool can press it.', 'bettershield' ),
+				'target_type'     => 'site_address',
+				'input_schema'    => array(
+					'type'       => 'object',
+					'properties' => array(),
+				),
+				'output'          => array( 'address' => $string, 'keep_by' => $string, 'next' => $string ),
+				'output_required' => array( 'address' ),
+				'snapshot'        => array( self::class, 'https_switch' ),
+				'execute'         => array( self::class, 'do_https_switch' ),
+			),
+			'rewrite-http-links'      => array(
+				'propose'         => 'propose-http-links-rewrite',
+				'label'           => __( 'Rewrite this site’s http:// links in published content', 'bettershield' ),
+				'description'     => __( 'Rewrites links to this site’s own address from http:// to https:// in published posts and pages, for the mixed_content_published finding. Each post’s text before the rewrite is kept, and the Undo on the finding’s panel puts every post back. Links to other sites are left alone.', 'bettershield' ),
+				'target_type'     => 'content_links',
+				'input_schema'    => array(
+					'type'       => 'object',
+					'properties' => array(),
+				),
+				'output'          => array(
+					'changed'   => array( 'type' => 'integer', 'minimum' => 0 ),
+					'remaining' => array( 'type' => 'integer', 'minimum' => 0 ),
+				),
+				'output_required' => array(),
+				'snapshot'        => array( self::class, 'http_links' ),
+				'execute'         => array( self::class, 'do_http_links' ),
 			),
 			'undo-fix'                => array(
 				'propose'         => 'propose-fix-undo',
@@ -927,7 +1151,11 @@ final class WriteFixes {
 					? sprintf( __( 'Moves the unused theme %s into quarantine.', 'bettershield' ), $row['name'] )
 					/* translators: %s: plugin name. */
 					: sprintf( __( 'Moves the deactivated plugin %s into quarantine.', 'bettershield' ), $row['name'] ),
-				__( 'It is not running, so the site behaves as before. Its files leave visitors’ reach.', 'bettershield' ),
+				// Only where the folder keeps them private: on a server that
+				// can't read its deny rule, the person is told so (#3264).
+				\BetterShield\Files\Quarantine::open_to_the_web()
+					? __( 'It is not running, so the site behaves as before. This server can’t keep the quarantine folder private by itself, so the copy can be opened from the web until the host adds a rule for that folder.', 'bettershield' )
+					: __( 'It is not running, so the site behaves as before. Its files leave visitors’ reach.', 'bettershield' ),
 				__( 'Putting it back is a plan of its own. It comes back deactivated, and can be refused if its folder has been reused since.', 'bettershield' ),
 			),
 			false,
@@ -984,6 +1212,210 @@ final class WriteFixes {
 		$done = 'tool' === $live['target']['kind'] ? ExposedArtifacts::quarantine_tool( $path ) : ExposedArtifacts::quarantine_artifact( $path );
 
 		return is_wp_error( $done ) ? $done : array( 'applied' => true ) + $live['target'];
+	}
+
+	/** The recovery pre-flight, never skipped for an assistant: there is no override to send. */
+	private static function preflight(): ?\WP_Error {
+		$failure = Preflight::failure();
+
+		return null === $failure ? null : Preflight::refusal( $failure );
+	}
+
+	/** @return array<string, mixed>|\WP_Error */
+	public static function sign_in_address( array $input ) {
+		$refused = self::gate() ?? self::recovery();
+
+		if ( null !== $refused ) {
+			return $refused;
+		}
+
+		$manager = Manager::instance();
+
+		if ( ! $manager->is_active( LoginAddress::ITEM ) ) {
+			return self::error( 'bettershield_not_active', __( 'The sign-in address is not moved, so there is nothing to change.', 'bettershield' ), 409 );
+		}
+
+		// The item's own rule, in its own words, before anything is planned.
+		$valid = \BetterShield\Hardening\Item\LoginUrl::validate( array( 'slug' => (string) ( $input['slug'] ?? '' ) ) );
+
+		if ( is_wp_error( $valid ) ) {
+			$valid->add_data( array( 'status' => 400 ) );
+
+			return $valid;
+		}
+
+		$now = (string) ( $manager->item_state( LoginAddress::ITEM )['options']['slug'] ?? '' );
+
+		if ( $now === $valid['slug'] ) {
+			return self::error( 'bettershield_login_address_same', __( 'That is the address in use now. Choose another.', 'bettershield' ), 400 );
+		}
+
+		$refused = self::preflight();
+
+		if ( null !== $refused ) {
+			return $refused;
+		}
+
+		$address = \BetterShield\Hardening\Item\LoginUrl::url_for( $valid['slug'] );
+
+		return self::live(
+			'login_url',
+			array( 'slug' => $valid['slug'], 'address' => $address ),
+			array(
+				/* translators: %s: the new sign-in address. */
+				sprintf( __( 'Moves the sign-in address to %s. Everyone signs in there from then on, and the address in use now stops answering.', 'bettershield' ), $address ),
+				__( 'Tell everyone who signs in to this site the new address. A bookmark of the old one stops working.', 'bettershield' ),
+			),
+			false,
+			array( 'slug' => $valid['slug'], 'now' => $now ),
+			true
+		);
+	}
+
+	public static function do_sign_in_address( array $live ) {
+		$done = LoginAddress::change( (string) $live['target']['slug'], false );
+
+		return is_wp_error( $done ) ? $done : array(
+			'applied' => true,
+			'slug'    => (string) $live['target']['slug'],
+			'address' => (string) $live['target']['address'],
+		);
+	}
+
+	/** @return array<string, mixed>|\WP_Error */
+	public static function https_switch( array $input ) {
+		unset( $input );
+
+		$refused = self::gate() ?? self::recovery();
+
+		if ( null !== $refused ) {
+			return $refused;
+		}
+
+		$state = HttpsAddress::state();
+
+		if ( $state['https'] ) {
+			return self::error( 'bettershield_already_https', __( 'The site address is https:// already.', 'bettershield' ), 409 );
+		}
+
+		if ( ! $state['available'] ) {
+			return self::error( 'bettershield_https_unavailable', '' !== $state['note'] ? $state['note'] : __( 'The switch can’t be offered on this site.', 'bettershield' ), 409 );
+		}
+
+		// The certificate check the panel runs before its button is offered.
+		$check = HttpsAddress::check();
+
+		if ( ! $check['ready'] ) {
+			return self::error( 'bettershield_https_not_ready', (string) ( $check['problems'][0] ?? __( 'The site doesn’t answer over HTTPS with a valid certificate yet.', 'bettershield' ) ), 409 );
+		}
+
+		$refused = self::preflight();
+
+		if ( null !== $refused ) {
+			return $refused;
+		}
+
+		$to = (string) preg_replace( '#^http://#i', 'https://', $state['address'] );
+
+		return self::live(
+			'site_address',
+			array( 'address' => $to ),
+			array(
+				/* translators: 1: the site address now, 2: the same address over https. */
+				sprintf( __( 'Moves the site address and the WordPress address from %1$s to %2$s.', 'bettershield' ), $state['address'], $to ),
+				__( 'Everyone signed in is asked to sign in again over HTTPS.', 'bettershield' ),
+				__( 'It goes back by itself after five minutes unless a person opens the finding on the site over HTTPS and presses Keep HTTPS. No assistant can press it.', 'bettershield' ),
+			),
+			false,
+			array( 'address' => $state['address'] ),
+			true
+		);
+	}
+
+	public static function do_https_switch( array $live ) {
+		$done = HttpsAddress::apply( false );
+
+		if ( is_wp_error( $done ) ) {
+			return $done;
+		}
+
+		$until = \BetterShield\Hardening\Item\HttpsAddress::pending_until();
+
+		return array(
+			'applied' => true,
+			'address' => (string) $live['target']['address'],
+			'keep_by' => null === $until ? '' : gmdate( 'c', $until ),
+			'next'    => __( 'Ask the person to open the finding on the site over HTTPS and press Keep HTTPS within five minutes, or the address goes back to http:// by itself.', 'bettershield' ),
+		);
+	}
+
+	/** @return array<string, mixed>|\WP_Error */
+	public static function http_links( array $input ) {
+		unset( $input );
+
+		$refused = self::gate();
+
+		if ( null !== $refused ) {
+			return $refused;
+		}
+
+		$state = ContentLinks::state();
+
+		if ( ! $state['https'] ) {
+			return self::error( 'bettershield_links_not_https', __( 'The site address is not HTTPS, so its links are left as they are.', 'bettershield' ), 409 );
+		}
+
+		if ( '' === $state['origin'] || $state['remaining'] < 1 ) {
+			return self::error( 'bettershield_nothing_changed', __( 'No published post links to this site over http:// now.', 'bettershield' ), 409 );
+		}
+
+		$posts = min( (int) $state['remaining'], ContentLinks::RUN_MAX );
+
+		return self::live(
+			'content_links',
+			array(),
+			array(
+				sprintf(
+					/* translators: 1: how many published posts, 2: the site's own address over http. */
+					_n( 'Rewrites links to %2$s in %1$d published post from http:// to https://.', 'Rewrites links to %2$s in %1$d published posts from http:// to https://.', $posts, 'bettershield' ),
+					$posts,
+					(string) $state['origin']
+				),
+				__( 'Each post’s text before the rewrite is kept, and the Undo on the finding’s panel on the site puts every post back. Links to other sites are left alone.', 'bettershield' ),
+			),
+			false,
+			array( 'origin' => $state['origin'], 'remaining' => (int) $state['remaining'] )
+		);
+	}
+
+	/**
+	 * The screen asks for the rewrite one batch at a time; this asks for
+	 * batches until the run is done or the time it has is spent, and says
+	 * what is left.
+	 */
+	public static function do_http_links( array $live ) {
+		unset( $live );
+
+		$until = microtime( true ) + 20;
+		$done  = null;
+
+		do {
+			$done = ContentLinks::rewrite();
+
+			if ( is_wp_error( $done ) ) {
+				return $done;
+			}
+
+			$run = ContentLinks::state()['run'];
+		} while ( is_array( $run ) && empty( $run['done'] ) && microtime( true ) < $until );
+
+		$state = ContentLinks::state();
+
+		return array(
+			'applied'   => true,
+			'changed'   => (int) ( $state['run']['changed'] ?? 0 ),
+			'remaining' => (int) $state['remaining'],
+		);
 	}
 
 	/** @return array<string, mixed>|\WP_Error */

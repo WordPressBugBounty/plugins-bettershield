@@ -102,6 +102,11 @@
 	padding-inline-start: var(--bs-ds-space-md);
 }
 
+/* A long path wraps rather than pushing the card wider than a phone. */
+.bs-ds-app .bs-ds-plan__paths code {
+	overflow-wrap: anywhere;
+}
+
 .bs-ds-app .bs-ds-plan__meta {
 	color: var(--bs-ds-color-text-tertiary);
 }

@@ -329,12 +329,12 @@ final class NewLocation {
 			sprintf(
 				/* translators: %s: site name. */
 				__( '[%s] Your account signed in from a new place', 'bettershield' ),
-				wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES )
+				\BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) )
 			),
 			sprintf(
 				/* translators: %s: site name. */
 				__( 'Someone signed in to your account on %s from an internet connection you haven’t used here before.', 'bettershield' ),
-				wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES )
+				\BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) )
 			) . "\n\n" . sprintf(
 				/* translators: 1: date and time, 2: internet address with its last part hidden, e.g. 203.0.113.x. */
 				__( "When: %1\$s\nInternet address: %2\$s", 'bettershield' ),

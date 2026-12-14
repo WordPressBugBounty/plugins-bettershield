@@ -16,8 +16,8 @@
  * reported, rather than claimed fixed. A denial is a plain false, which the
  * finding's own probe reads as refused.
  *
- * An ability registered after the item was applied is not covered until it
- * is applied again.
+ * An ability registered after the item was applied is not covered until the
+ * covered list is updated in place (`update_covered`), which leaves the item on.
  *
  * @package BetterShield
  */
@@ -246,6 +246,121 @@ final class AbilityAccess {
 
 	private static function is_covered( string $name ): bool {
 		return '' !== $name && in_array( $name, self::covered( Manager::instance()->item_state( self::ITEM ) ), true );
+	}
+
+	/**
+	 * The abilities open now that the covered list does not hold yet.
+	 *
+	 * @return string[]
+	 */
+	public static function uncovered(): array {
+		$state = Manager::instance()->item_state( self::ITEM );
+
+		if ( empty( $state['active'] ) || ! \BetterShield\Abilities\Registrar::is_available() ) {
+			return array();
+		}
+
+		return array_values( array_diff( array_values( AgentSurface::low_privilege_writes() ), self::covered( $state ) ) );
+	}
+
+	/**
+	 * Offered while the item is on and an ability opened since it was
+	 * applied: the covered list is updated in place, so nothing it already
+	 * covers is open at any moment, as turning it off and on again left it.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function actions(): array {
+		$new = self::uncovered();
+
+		if ( array() === $new ) {
+			return array();
+		}
+
+		return array(
+			array(
+				'key'         => 'update_covered',
+				// Shown in the preview, beside what the item covers now.
+				'preview'     => true,
+				'label'       => __( 'Update the Covered Abilities', 'bettershield' ),
+				'description' => sprintf(
+					/* translators: %s: a list of abilities, each with the plugin that added it. */
+					__( 'Opened since this was applied: %s. Adds them to what is kept to administrators. Everything already covered stays covered.', 'bettershield' ),
+					implode( ', ', self::named( $new ) )
+				),
+			),
+		);
+	}
+
+	/**
+	 * Adding to what is covered only narrows who may act.
+	 */
+	public static function adds_protection( string $action ): bool {
+		return 'update_covered' === $action;
+	}
+
+	/**
+	 * @param array<string, mixed> $state The item's stored state.
+	 * @param array<string, mixed> $args  Unused.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public static function act( string $action, array $state, array $args = array() ) {
+		unset( $args );
+
+		if ( 'update_covered' !== $action ) {
+			return new \WP_Error( 'bettershield_unknown_action', __( 'This item has no such action.', 'bettershield' ), array( 'status' => 404 ) );
+		}
+
+		if ( ! current_user_can( \BetterShield\Capabilities::MANAGE ) ) {
+			return new \WP_Error( 'bettershield_forbidden', __( 'Only an administrator can change this.', 'bettershield' ), array( 'status' => 403 ) );
+		}
+
+		// Read again here, not trusted from the button: the same answer the
+		// item gives on apply, the covered list with anything open since.
+		$validated = self::validate( array() );
+
+		if ( is_wp_error( $validated ) ) {
+			return $validated;
+		}
+
+		$before  = self::covered( $state );
+		$added   = array_values( array_diff( $validated['abilities'], $before ) );
+		$options = (array) ( $state['options'] ?? array() );
+
+		if ( array() === $added ) {
+			return array(
+				'ledger' => false,
+				'note'   => __( 'Nothing new has opened. The covered list is already up to date.', 'bettershield' ),
+			);
+		}
+
+		$options['abilities'] = array_values( array_unique( array_merge( $before, $added ) ) );
+
+		return array(
+			'prior' => array( 'options' => (array) ( $state['options'] ?? array() ) ),
+			'state' => array( 'options' => $options ),
+			'after' => static function () use ( $added ): void {
+				AgentSurface::forget_probes();
+
+				\BetterShield\Events\Writer::instance()->record(
+					'hardening_applied',
+					\BetterShield\Events\Writer::SEVERITY_INFO,
+					array(
+						'object_type' => 'hardening',
+						'object_id'   => self::ITEM,
+						'context'     => array(
+							'action' => 'update_covered',
+							'added'  => $added,
+						),
+					)
+				);
+			},
+			'note'  => sprintf(
+				/* translators: %s: a list of abilities, each with the plugin that added it. */
+				__( 'Now kept to administrators as well: %s.', 'bettershield' ),
+				implode( ', ', self::named( $added ) )
+			),
+		);
 	}
 
 	/**

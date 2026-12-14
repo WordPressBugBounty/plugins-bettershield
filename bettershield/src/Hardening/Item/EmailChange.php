@@ -316,7 +316,7 @@ final class EmailChange {
 			)
 		);
 
-		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$site = \BetterShield\Support\Text::one_line( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
 		$link = admin_url( 'profile.php?newuseremail=' . $hash );
 
 		wp_mail(
@@ -327,7 +327,7 @@ final class EmailChange {
 				"\n\n",
 				array(
 					/* translators: %s: the account's username. */
-					sprintf( __( 'Someone asked for this to become the email address of the account %s.', 'bettershield' ), $user->user_login ),
+					sprintf( __( 'Someone asked for this to become the email address of the account %s.', 'bettershield' ), \BetterShield\Support\Text::one_line( (string) $user->user_login ) ),
 					__( 'To confirm it, sign in to that account and open this link:', 'bettershield' ),
 					$link,
 					__( 'If you did not ask for this, ignore this email. Nothing changes until it is confirmed.', 'bettershield' ),
@@ -342,8 +342,9 @@ final class EmailChange {
 			implode(
 				"\n\n",
 				array(
-					/* translators: %s: the account's username. */
-					sprintf( __( 'A change of the email address on the account %s was requested. It takes effect only once confirmed from the new address.', 'bettershield' ), $user->user_login ),
+					// The new address, so the owner can judge the request (#3271).
+					/* translators: 1: the account's username, 2: the email address it would change to. */
+					sprintf( __( 'A change of the email address on the account %1$s to %2$s was requested. It takes effect only once confirmed from the new address.', 'bettershield' ), \BetterShield\Support\Text::one_line( (string) $user->user_login ), \BetterShield\Support\Text::one_line( $new ) ),
 					__( 'If this was not you, sign in, cancel the pending change on your profile, and change your password.', 'bettershield' ),
 					admin_url( 'profile.php' ),
 				)

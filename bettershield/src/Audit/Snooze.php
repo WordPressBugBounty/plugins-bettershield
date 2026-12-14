@@ -2,8 +2,9 @@
 /**
  * A finding set aside for a set number of days.
  *
- * Marking a finding not applicable is for a finding that will never apply.
- * An owner with a known, temporary reason (an update waiting on a staging
+ * Marking a finding not applicable is for what a finding shows that does not
+ * apply here, and it holds until that changes (Cover). An owner with a
+ * known, temporary reason (an update waiting on a staging
  * test, a change booked for next week) had only that or a reminder every
  * day, and a finding that nags every day is the one that stops being read.
  *

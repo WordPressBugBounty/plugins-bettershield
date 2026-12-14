@@ -287,7 +287,10 @@ final class Command {
 	 * [<action>]
 	 * : Settle one finding instead of listing them, as its row on the
 	 * Findings screen does. Needs --user=<login> naming an account that can
-	 * manage BetterShield.
+	 * manage BetterShield. A not-applicable mark covers what the finding
+	 * shows now: it ends when the problem goes away, and the finding comes
+	 * back if something new turns up or it gets worse. A finding you can
+	 * mark as managed by you stays marked until you reopen it.
 	 * ---
 	 * options:
 	 *   - not-applicable
@@ -483,7 +486,9 @@ final class Command {
 
 		switch ( $action ) {
 			case 'not-applicable':
-				$line = sprintf( 'Marked not applicable: %1$s. It no longer counts in the score. Put it back with `wp bettershield findings reopen %2$s%3$s`.', $title, $key, self::as_someone() );
+				$line = Auditor::is_self_managed( $key )
+					? sprintf( 'Marked not applicable: %1$s. It no longer counts in the score. Put it back with `wp bettershield findings reopen %2$s%3$s`.', $title, $key, self::as_someone() )
+					: sprintf( 'Marked not applicable: %1$s. It no longer counts in the score. The mark covers what it shows now: it ends when the problem goes away, and the finding comes back if something new turns up or it gets worse. Put it back sooner with `wp bettershield findings reopen %2$s%3$s`.', $title, $key, self::as_someone() );
 				break;
 			case 'reopen':
 				$line = sprintf( 'Back in the report: %s. The checks ran again, so it shows as it stands now.', $title );
@@ -3830,6 +3835,38 @@ final class Command {
 	}
 
 	/**
+	 * What a reconfigure row's settings differ by, as one line for the plan
+	 * table: a list says what the file adds and leaves out, anything else
+	 * what it is now and what it would be (#3301).
+	 *
+	 * @param array<int, array<string, mixed>> $differences SettingsDocument::differences().
+	 */
+	private static function differences_note( array $differences ): string {
+		$parts = array();
+
+		foreach ( $differences as $difference ) {
+			$difference = (array) $difference;
+			$key        = (string) ( $difference['key'] ?? '' );
+
+			if ( array_key_exists( 'added', $difference ) || array_key_exists( 'missing', $difference ) ) {
+				$said = array();
+				foreach ( (array) ( $difference['added'] ?? array() ) as $entry ) {
+					$said[] = '+' . ( is_scalar( $entry ) ? (string) $entry : (string) wp_json_encode( $entry ) );
+				}
+				foreach ( (array) ( $difference['missing'] ?? array() ) as $entry ) {
+					$said[] = '-' . ( is_scalar( $entry ) ? (string) $entry : (string) wp_json_encode( $entry ) );
+				}
+				$parts[] = $key . ': ' . implode( ' ', $said );
+				continue;
+			}
+
+			$parts[] = sprintf( '%s: %s -> %s', $key, wp_json_encode( $difference['from'] ?? null ), wp_json_encode( $difference['to'] ?? null ) );
+		}
+
+		return array() === $parts ? '' : 'Differs: ' . implode( '; ', $parts ) . '.';
+	}
+
+	/**
 	 * @param array<string, mixed> $plan
 	 */
 	private function print_plan( array $plan ): void {
@@ -3840,7 +3877,7 @@ final class Command {
 
 				// The row's note and the item's warning are two facts; a
 				// change that failed made nothing to warn about.
-				$note = array_filter( array( (string) ( $row['note'] ?? '' ), 'failed' === $result ? '' : (string) ( $row['conflict_warning'] ?? '' ) ) );
+				$note = array_filter( array( (string) ( $row['note'] ?? '' ), self::differences_note( (array) ( $row['differences'] ?? array() ) ), 'failed' === $result ? '' : (string) ( $row['conflict_warning'] ?? '' ) ) );
 
 				$rows[] = array(
 					'item'   => $row['item'],

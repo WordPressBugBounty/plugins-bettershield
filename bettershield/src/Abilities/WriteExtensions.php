@@ -12,7 +12,7 @@ final class WriteExtensions {
 	 */
 	public static function extensions(): array {
 		$filtered = apply_filters( 'bettershield_write_abilities', array() );
-		$out = WriteFixes::confirmed();
+		$out = WriteFixes::confirmed() + WriteFiles::confirmed() + WriteSettings::confirmed();
 		$taken = array_merge( array_keys( $out ), array_column( $out, 'propose' ) );
 		foreach ( is_array( $filtered ) ? $filtered : array() as $act => $spec ) {
 			if ( in_array( $act, $taken, true ) || in_array( $spec['propose'] ?? null, $taken, true ) ) { continue; }

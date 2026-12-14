@@ -432,6 +432,48 @@ final class AgentWriteController {
 			return __( 'This site', 'bettershield' );
 		}
 
+		// A plan for several files, or one kept copy, is named by what it
+		// acts on: its target is a key made for matching, never for reading.
+		if ( in_array( $target_type, array( 'file_change', 'quarantine', 'file_quarantine' ), true ) ) {
+			if ( isset( $plan['count'] ) && ! isset( $plan['path'] ) ) {
+				$count = (int) $plan['count'];
+
+				return 'quarantine' === $target_type
+					/* translators: %d: how many files. */
+					? sprintf( _n( '%d quarantined file', '%d quarantined files', $count, 'bettershield' ), $count )
+					/* translators: %d: how many files. */
+					: sprintf( _n( '%d changed file', '%d changed files', $count, 'bettershield' ), $count );
+			}
+
+			if ( is_string( $plan['path'] ?? null ) && '' !== $plan['path'] ) {
+				return $plan['path'];
+			}
+		}
+
+		$areas = array(
+			'login_protection'  => __( 'Sign-in limits', 'bettershield' ),
+			'two_factor_policy' => __( 'Two-factor policy', 'bettershield' ),
+			'passkey_policy'    => __( 'Passkey policy', 'bettershield' ),
+			'password_policy'   => __( 'Password policy', 'bettershield' ),
+			'alert_settings'    => __( 'Alert settings', 'bettershield' ),
+			'sign_in_address'   => __( 'Sign-in address', 'bettershield' ),
+			'site_address'      => __( 'Site address', 'bettershield' ),
+			'content_links'     => __( 'Links in published content', 'bettershield' ),
+		);
+
+		if ( isset( $areas[ $target_type ] ) ) {
+			return $areas[ $target_type ];
+		}
+
+		$fixes = array(
+			'common_usernames_allowed' => __( 'Common usernames', 'bettershield' ),
+			'proof_of_work_off'        => __( 'Proof of work', 'bettershield' ),
+		);
+
+		if ( 'finding_fix' === $target_type && isset( $fixes[ $target ] ) ) {
+			return $fixes[ $target ];
+		}
+
 		if ( 'hardening_item' !== $target_type ) {
 			return $target;
 		}
