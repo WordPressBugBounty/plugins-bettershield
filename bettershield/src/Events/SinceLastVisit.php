@@ -171,6 +171,7 @@ final class SinceLastVisit {
 		'lockdown_left',
 		'safe_mode_entered',
 		'safe_mode_exited',
+		'safe_mode_joined',
 		'recovery_link_generated',
 		/*
 		 * And the plain core settings a takeover changes first: registration

@@ -78,7 +78,7 @@ export function Unusual( { panel } ) {
 				) ) }
 			</ul>
 			<ActionRow
-				text={ __( 'Compared with this site’s last 30 days. This is for your information; BetterShield took no action.', 'bettershield' ) }
+				text={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Compared with this site’s last 30 days. This is for your information; %s took no action.', 'bettershield' ), brand() ) }
 				link={ activity ? __( 'Open Activity', 'bettershield' ) : null }
 				href={ activity }
 			/>

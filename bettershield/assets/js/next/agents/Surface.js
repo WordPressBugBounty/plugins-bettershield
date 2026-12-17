@@ -1122,7 +1122,7 @@ function DecoyUrl( { state = {} } ) {
 						     away: the path is gone the moment this completes, and
 						     the one that replaces it is a different path. */ }
 						<Armed
-							type="ghost"
+							type="secondary"
 							label={ __( 'Turn Off', 'bettershield' ) }
 							consequence={ __( 'The path stops being watched and raises no alert. Setting up again gives a new path.', 'bettershield' ) }
 							busy={ working }

@@ -42,6 +42,7 @@ final class Items {
 			'xmlrpc',
 			'file_editor',
 			'user_enumeration',
+			'author_addresses',
 			'security_headers',
 			'uploads_php',
 			'directory_browsing',
@@ -156,6 +157,7 @@ final class Items {
 			'own_auto_updates'   => Item\OwnAutoUpdates::class,
 			'takeover_settings'  => Item\TakeoverSettings::class,
 			'sign_in_no_cache'   => Item\SignInNoCache::class,
+			'author_addresses'   => Item\AuthorAddresses::class,
 		);
 	}
 
@@ -409,7 +411,7 @@ final class Items {
 				},
 				'effect'      => static function (): array {
 					$lines = array(
-						__( 'Hides the list of usernames from visitors who aren’t signed in, including in author links and sitemaps. Author pages stay public.', 'bettershield' ),
+						__( 'Hides the list of usernames from visitors who aren’t signed in, including in ?author= links and sitemaps. Author page addresses still show login names unless Author address privacy is on.', 'bettershield' ),
 						__( 'Removes the author name and link from embeds of your posts.', 'bettershield' ),
 						__( 'Shows one message on the sign-in form for a wrong password or unknown username, so guessed names cannot be confirmed.', 'bettershield' ),
 						__( 'Answers lost-password requests the same way whether or not the account exists. Someone who mistypes is still told a link is coming, but none arrives.', 'bettershield' ),
@@ -446,6 +448,37 @@ final class Items {
 						return __( 'Another plugin already filters the REST API routes. Using both is safe; removing either keeps the other.', 'bettershield' );
 					}
 
+					return null;
+				},
+			),
+
+			'author_addresses' => array(
+				'group'       => 'exposure',
+				// Search engines drop the old addresses, and an account added
+				// while it was on keeps the address it was given.
+				'reversible'  => false,
+				// What the row says undo can't reach, in place of the line
+				// about browsers that an item with no such note gets.
+				'undo_limit'  => __( 'Undo puts back the addresses it changed, but accounts added meanwhile keep theirs and search engines may have dropped the old ones.', 'bettershield' ),
+				'title'       => __( 'Author address privacy', 'bettershield' ),
+				'description' => __( 'Uses a different name in author page addresses, so they stop showing login names. Old author addresses stop working.', 'bettershield' ),
+				'detail'      => __( 'WordPress builds each author’s page address from their login name, so every author link on a post shows half of what signing in needs.', 'bettershield' ),
+				'reverts'     => static function (): array {
+					return array(
+						__( 'Author addresses changed here go back to their login names, unless they were changed since.', 'bettershield' ),
+						__( 'Accounts added while this was on keep the address they were given.', 'bettershield' ),
+						__( 'Search engines may already have dropped the old addresses.', 'bettershield' ),
+					);
+				},
+				'effect'      => static function (): array {
+					return array(
+						__( 'Gives each author whose address shows their login name a new one from their display name, or “author-” and random letters where that name is a login.', 'bettershield' ),
+						__( 'Old author addresses show “page not found”. They don’t redirect, because a redirect would confirm a guessed login name.', 'bettershield' ),
+						__( 'New accounts, and anyone who publishes or becomes the author of a published post, get an address without their login name. Nothing changes during a store checkout.', 'bettershield' ),
+						__( 'Links to old author pages from other sites and search engines stop working.', 'bettershield' ),
+					);
+				},
+				'conflict'    => static function (): ?string {
 					return null;
 				},
 			),

@@ -10,6 +10,7 @@
  */
 
 import { __, sprintf } from '@wordpress/i18n';
+import brand from '../next/setup/brand';
 
 /** Under this many queries per page, the average is stated as none. */
 const NO_QUERIES_BELOW = 0.005;
@@ -50,10 +51,11 @@ export function costHeadline( cost ) {
 	}
 
 	return sprintf(
-		/* translators: 1: number of page views, 2: a number of database queries, 3: a duration. */
-		__( 'Over the last %1$s page views, BetterShield added %2$s and %3$s.', 'bettershield' ),
+		/* translators: 1: number of page views, 2: a number of database queries, 3: a duration, 4: this plugin's name, or the label the site owner gave it. */
+		__( 'Over the last %1$s page views, %4$s added %2$s and %3$s.', 'bettershield' ),
 		new Intl.NumberFormat().format( cost.pages ),
 		queryPhrase( cost.queries ),
-		timePhrase( cost.ms )
+		timePhrase( cost.ms ),
+		brand()
 	);
 }

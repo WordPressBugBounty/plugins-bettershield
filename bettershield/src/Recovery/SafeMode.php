@@ -309,6 +309,15 @@ final class SafeMode {
 	}
 
 	/**
+	 * The network's own pause: its expiry while it runs, null otherwise.
+	 */
+	public static function network_ends(): ?int {
+		$until = self::network_until();
+
+		return $until > time() ? $until : null;
+	}
+
+	/**
 	 * The network's expiry stamp, or zero on a single site.
 	 */
 	private static function network_until(): int {
@@ -329,17 +338,28 @@ final class SafeMode {
 	 * @param array<string, mixed> $context What the door adds to the record.
 	 */
 	public static function enter( int $duration_seconds, string $via, array $context = array() ): void {
+		$door = in_array( $via, array( 'recovery_link', 'recovery_code' ), true );
+
+		/*
+		 * The link or a code used while the pause already runs lets one more
+		 * browser in and keeps the end: restarting the hour on every use let
+		 * the pause be stretched for as long as credentials lasted (#3125).
+		 */
+		$joining = $door && self::is_site_active();
+
 		// A new pause starts with no marked browser; one already running
 		// keeps the browsers it marked.
 		if ( ! self::is_site_active() ) {
 			delete_option( self::MARK_OPTION );
 		}
 
-		update_option( self::OPTION, time() + $duration_seconds, true );
+		if ( ! $joining ) {
+			update_option( self::OPTION, time() + $duration_seconds, true );
+		}
 
 		// The browser that used the link or a code is the one the sign-in
 		// protections stand aside for. WP-CLI marks nobody.
-		if ( in_array( $via, array( 'recovery_link', 'recovery_code' ), true ) ) {
+		if ( $door ) {
 			self::mark_browser( false );
 		}
 
@@ -352,21 +372,26 @@ final class SafeMode {
 
 		// Locked out may mean the HTTPS address is why: a switch still
 		// waiting, or one reached over plain HTTP, goes back (#1289).
-		if ( in_array( $via, array( 'recovery_link', 'recovery_code' ), true ) ) {
+		if ( $door ) {
 			\BetterShield\Hardening\Item\HttpsAddress::stand_down();
 		}
 
 		Writer::instance()->record(
-			'safe_mode_entered',
+			$joining ? 'safe_mode_joined' : 'safe_mode_entered',
 			Writer::SEVERITY_HIGH,
 			array(
 				'object_type' => 'safe_mode',
 				'context'     => array_merge(
 					$context,
-					array(
-						'duration_seconds' => $duration_seconds,
-						'via'              => $via,
-					)
+					$joining
+						? array(
+							'until' => (int) get_option( self::OPTION, 0 ),
+							'via'   => $via,
+						)
+						: array(
+							'duration_seconds' => $duration_seconds,
+							'via'              => $via,
+						)
 				),
 			)
 		);
@@ -416,11 +441,16 @@ final class SafeMode {
 	 * that is not happening.
 	 */
 	public static function enter_network( int $duration_seconds, string $via ): void {
+		// The network's link used while its pause runs joins it, as a site's does.
+		$joining = 'recovery_link' === $via && self::is_network_active();
+
 		if ( ! self::is_network_active() ) {
 			delete_network_option( null, self::NETWORK_MARK_OPTION );
 		}
 
-		update_network_option( null, self::NETWORK_OPTION, time() + $duration_seconds );
+		if ( ! $joining ) {
+			update_network_option( null, self::NETWORK_OPTION, time() + $duration_seconds );
+		}
 
 		if ( 'recovery_link' === $via ) {
 			self::mark_browser( true );
@@ -429,14 +459,19 @@ final class SafeMode {
 		Manager::instance()->unenforce_all();
 
 		self::record_for_network(
-			'network_safe_mode_entered',
+			$joining ? 'network_safe_mode_joined' : 'network_safe_mode_entered',
 			Writer::SEVERITY_HIGH,
 			array(
 				'object_type' => 'safe_mode',
-				'context'     => array(
-					'duration_seconds' => $duration_seconds,
-					'via'              => $via,
-				),
+				'context'     => $joining
+					? array(
+						'until' => self::network_until(),
+						'via'   => $via,
+					)
+					: array(
+						'duration_seconds' => $duration_seconds,
+						'via'              => $via,
+					),
 			)
 		);
 	}

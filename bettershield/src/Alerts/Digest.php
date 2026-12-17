@@ -70,6 +70,15 @@ final class Digest {
 	/** How many new administrators a summary names. */
 	private const MAX_ADMINS = 5;
 
+	/** The filter an add-on answers with lines of its own for the summary. */
+	public const NOTES_FILTER = 'bettershield_digest_notes';
+
+	/** How many of those lines a summary carries. */
+	private const MAX_NOTES = 10;
+
+	/** How long one of those lines may be, in characters. */
+	private const MAX_NOTE_LENGTH = 300;
+
 	/**
 	 * The window a first-ever digest covers. Seven days, so the first one a
 	 * site receives reads like every one after it.
@@ -196,6 +205,9 @@ final class Digest {
 			// and version, and how many wait in all (#2727). No finding, so
 			// no score moves.
 			'updates'       => self::updates(),
+			// Lines an add-on adds about what it did this week, such as an
+			// account it kept from signing in.
+			'notes'         => self::notes( $since ),
 		) + self::sign_ins_stopped( $since );
 	}
 
@@ -317,7 +329,8 @@ final class Digest {
 			|| $digest['activity']['total'] > 0
 			// Updates newly waiting are news too: titled a quiet week, the
 			// summary listed them under a line saying nothing happened.
-			|| array() !== (array) ( $digest['updates']['new'] ?? array() );
+			|| array() !== (array) ( $digest['updates']['new'] ?? array() )
+			|| array() !== (array) ( $digest['notes'] ?? array() );
 	}
 
 	/**
@@ -593,6 +606,20 @@ final class Digest {
 			$lines[] = '';
 		}
 
+		$notes = (array) ( $digest['notes'] ?? array() );
+
+		foreach ( $notes as $note ) {
+			$lines[] = (string) $note['text'];
+
+			if ( '' !== (string) $note['link'] ) {
+				$lines[] = (string) $note['link'];
+			}
+		}
+
+		if ( array() !== $notes ) {
+			$lines[] = '';
+		}
+
 		if ( array() !== $digest['activity']['areas'] ) {
 			$lines[] = ( empty( $digest['first'] )
 				? __( 'Activity since the last summary:', 'bettershield' )
@@ -724,6 +751,52 @@ final class Digest {
 		}
 
 		return $admins;
+	}
+
+	/**
+	 * The lines an add-on gives the summary for the window, each one line of
+	 * plain text and an optional address on this site's admin. Anything else
+	 * is left out: the summary is a plain-text message, and a line it cannot
+	 * read as one is not guessed at.
+	 *
+	 * @return array<int, array{text: string, link: string}>
+	 */
+	private static function notes( string $since ): array {
+		/**
+		 * Filters the lines an add-on adds to the weekly summary.
+		 *
+		 * @param array<int, array{text?: string, link?: string}> $notes Lines, each with an optional link.
+		 * @param string                                          $since When the window opens, as a stored-column datetime (UTC).
+		 */
+		$given = apply_filters( self::NOTES_FILTER, array(), $since );
+		$notes = array();
+
+		foreach ( is_array( $given ) ? $given : array() as $note ) {
+			// One line, no markup, and none of the controls that reorder text
+			// (right-to-left overrides and isolates), which could make a line
+			// read as something other than what it says.
+			$text = is_array( $note ) && isset( $note['text'] ) && is_scalar( $note['text'] ) ? trim( (string) preg_replace( array( '/[\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', '/\s+/u' ), array( '', ' ' ), wp_strip_all_tags( (string) $note['text'] ) ) ) : '';
+			$text = mb_substr( $text, 0, self::MAX_NOTE_LENGTH );
+
+			if ( '' === $text ) {
+				continue;
+			}
+
+			$link = isset( $note['link'] ) && is_scalar( $note['link'] ) ? esc_url_raw( (string) $note['link'], array( 'http', 'https' ) ) : '';
+
+			$notes[] = array(
+				'text' => $text,
+				// Only into this site's admin: the summary goes to the
+				// owner, and a link elsewhere is not one it vouches for.
+				'link' => '' !== $link && 0 === strpos( $link, admin_url() ) && false === strpos( $link, '/..' ) ? $link : '',
+			);
+
+			if ( count( $notes ) >= self::MAX_NOTES ) {
+				break;
+			}
+		}
+
+		return $notes;
 	}
 
 	/**

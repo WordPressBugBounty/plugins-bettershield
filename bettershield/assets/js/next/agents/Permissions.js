@@ -28,6 +28,7 @@ import Stats from '../ui/Stats';
 import { Resource } from '../ui/States';
 import Topics from '../ui/Topics';
 import AgentStrip, { AgentStripBone } from './AgentStrip';
+import brand from '../setup/brand';
 
 /**
  * The two opt-ins, and the capability that carries the second.
@@ -74,10 +75,7 @@ function Opting( { surface } ) {
 							<>
 								<SettingRow
 									title={ __( 'Let AI assistants see security info', 'bettershield' ) }
-									about={ __(
-										'When off, AI assistants can’t see any BetterShield information. Other plugins’ settings are separate.',
-										'bettershield'
-									) }
+									about={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'When off, AI assistants can’t see any %s information. Other plugins’ settings are separate.', 'bettershield' ), brand() ) }
 									control={ <Saved forKey="abilities" /> }
 									toggle={ {
 										checked: reads,

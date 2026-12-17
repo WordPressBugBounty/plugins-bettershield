@@ -25,7 +25,8 @@ import { createRoot } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import { StoreProvider } from '../store';
 import { isNetwork, restRoot } from '../nav';
-import { queryRootFallback, rootURLMiddleware } from '../rest';
+import { proseMiddleware, queryRootFallback, rootURLMiddleware } from '../rest';
+import brand from './setup/brand';
 import { backgroundSeed, SchemeContext, schemeAttribute, useSchemePreference } from '../ui/scheme';
 import { BRAND_SEEDS } from '../shared/seeds';
 import Shell from './shell/Shell';
@@ -39,6 +40,10 @@ if ( isNetwork && restRoot ) {
 if ( 'string' === typeof window.bettershield?.restQueryRoot && window.bettershield.restQueryRoot ) {
 	apiFetch.use( queryRootFallback( window.bettershield.restQueryRoot ) );
 }
+
+// Added last of the three, so it sees the answer first: lines the server wrote
+// name the plugin as the owner's label.
+apiFetch.use( proseMiddleware( brand ) );
 
 export function Root() {
 	const ThemeProvider = window.wp?.theme?.ThemeProvider;

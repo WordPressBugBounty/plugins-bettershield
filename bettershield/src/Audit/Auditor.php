@@ -1961,8 +1961,8 @@ final class Auditor {
 	 * so it reaches the same alerts as a finding opening at that severity.
 	 *
 	 * Rising again within two weeks to a severity it was already told at is
-	 * marked a repeat. The row is written either way; the email is left out
-	 * for a high one, as for a high finding back within two weeks.
+	 * marked a repeat. The row is written either way; the email is left out,
+	 * high or critical, as for a finding back within two weeks.
 	 */
 	private static function record_worsened( string $key, int $from, int $to, bool $baseline ): void {
 		if ( $baseline ) {

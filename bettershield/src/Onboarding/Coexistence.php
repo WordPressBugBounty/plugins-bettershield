@@ -1567,7 +1567,7 @@ final class Coexistence {
 	 * so: the import refuses it, as the same change made on its own screen
 	 * waits. Settings › General brings it over afterwards.
 	 *
-	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, loosens: string[], limits: array{rank: int, waits: string, drops: string[], numbers: array<string, int>, current: array<string, int>, looser: string[]}|null}>
+	 * @return array<int, array{key: string, name: string, carried: string[], waits: array<string, string>, left: array<int, array{setting: string, reason: string}>, loosens: string[], limits: array{rank: int, waits: string, drops: string[], numbers: array<string, int>, current: array<string, int>, looser: string[]}|null, not_used: array{numbers: array<string, int>, waits: string}|null}>
 	 */
 	public static function imports(): array {
 		/*
@@ -1582,23 +1582,26 @@ final class Coexistence {
 		$out   = array();
 
 		// Strictest first, as `import()` picks among the plugins it brings,
-		// with the numbers one of them already brought over in the running.
-		$here = self::limits_already_here( true );
-		$rank = array_flip( self::by_strictness( array_merge( array_values( $given ), null === $here ? array() : array( $here ) ) ) );
+		// with this site's own numbers in the running.
+		$rank = array_flip( self::by_strictness( array_merge( array_values( $given ), array( self::limits_already_here() ) ) ) );
 
 		foreach ( $given as $key => $source ) {
+			$not_used = null;
+
 			/*
-			 * Looser than the numbers already brought over from a plugin
-			 * still on, they stay behind: a second Save & Continue brought
-			 * them over in place of the stricter ones (#3119).
+			 * Looser than this site's own numbers, they stay behind, and the
+			 * step says so: "Use BetterShield" never means less protection
+			 * (#3119). Listed even with nothing else to bring, so the plugin
+			 * is named.
 			 */
-			if ( isset( $rank[ self::ALREADY_HERE ], $rank[ $key ] ) && $rank[ $key ] > $rank[ self::ALREADY_HERE ] ) {
+			if ( isset( $rank[ $key ] ) && $rank[ $key ] > $rank[ self::ALREADY_HERE ] ) {
+				$not_used = array(
+					'numbers' => $source['limits'],
+					'waits'   => null === ( $kept[ $key ]['limits'] ?? null ) ? 'login_limits' : '',
+				);
+
 				$source['carried'] = $source['without'];
 				$source['limits']  = null;
-
-				if ( array() === $source['carried'] ) {
-					continue;
-				}
 			}
 
 			$without = $kept[ $key ]['carried'] ?? array();
@@ -1635,6 +1638,8 @@ final class Coexistence {
 					'current' => self::current_limits(),
 					'looser'  => self::looser_than_here( (array) $source['limits'] ),
 				) : null,
+				// Its numbers, where they are looser than this site's and so not used.
+				'not_used' => $not_used,
 			);
 		}
 
@@ -1780,37 +1785,19 @@ final class Coexistence {
 	private const ALREADY_HERE = '@here';
 
 	/**
-	 * This site's attempt-limit numbers, as a source to rank, where they are
-	 * the numbers an active plugin offers: brought over from it already, as a
-	 * Back and a second Save & Continue in the setup find them. That plugin
-	 * then has nothing left to bring and dropped out of the ranking, and a
-	 * looser plugin's numbers replaced them (#3119).
+	 * This site's attempt-limit numbers, as a source ranked beside the
+	 * plugins', always: whether they came from a plugin still on, one since
+	 * switched off, or this plugin's own settings. Ranked only while the
+	 * plugin they came from was still on, they were replaced by a looser
+	 * plugin's once it was switched off (#3119).
 	 *
-	 * @param bool|null $limits_given True to read as though sign-in limits are BetterShield's, as the step's card does; null for the saved answer.
-	 * @return array{key: string, document: array<string, mixed>}|null
+	 * @return array{key: string, document: array<string, mixed>}
 	 */
-	private static function limits_already_here( ?bool $limits_given ): ?array {
-		$was                    = Migrate::$limits_given;
-		Migrate::$limits_given = $limits_given ?? $was;
-
-		try {
-			$sources = self::import_sources();
-		} finally {
-			Migrate::$limits_given = $was;
-		}
-
-		$here = self::current_limits();
-
-		foreach ( $sources as $source ) {
-			if ( self::limits_of( $source['document'] ) === $here ) {
-				return array(
-					'key'      => self::ALREADY_HERE,
-					'document' => array( 'login_protection' => $here ),
-				);
-			}
-		}
-
-		return null;
+	private static function limits_already_here(): array {
+		return array(
+			'key'      => self::ALREADY_HERE,
+			'document' => array( 'login_protection' => self::current_limits() ),
+		);
 	}
 
 	/**
@@ -1944,6 +1931,16 @@ final class Coexistence {
 	 * @return string[]
 	 */
 	private static function looser_than_here( array $limits ): array {
+		/*
+		 * Compared as the ranking compares: numbers that allow no more
+		 * guesses a day are not less protection overall, though one of them
+		 * goes up. Five tries a day replacing three in twelve hours was
+		 * called "Less protection than now" (#3119).
+		 */
+		if ( self::guesses_a_day( $limits ) <= self::guesses_a_day( self::current_limits() ) ) {
+			return array();
+		}
+
 		$here   = \BetterShield\Login\Protection::instance()->settings();
 		$looser = array();
 
@@ -1977,9 +1974,8 @@ final class Coexistence {
 		$picked = array_values( array_filter( self::import_sources(), static fn( array $source ): bool => in_array( $source['key'], $keys, true ) ) );
 
 		// One set of attempt-limit numbers is kept: the strictest (see by_strictness()),
-		// counting the ones a plugin still on already brought over.
-		$here   = self::limits_already_here( null );
-		$limits = self::by_strictness( array_merge( $picked, null === $here ? array() : array( $here ) ) )[0] ?? null;
+		// counting this site's own, so a looser plugin's never replace them.
+		$limits = self::by_strictness( array_merge( $picked, array( self::limits_already_here() ) ) )[0] ?? null;
 
 		foreach ( array_column( $picked, 'key' ) as $key ) {
 			/*
@@ -2980,12 +2976,14 @@ final class Coexistence {
 	/**
 	 * The sources holding a rule for who must use two-factor that the step
 	 * does not offer to tick: held for the way back in, the rule was all
-	 * they carried, so `imports()` leaves them out.
+	 * they carried, so `imports()` leaves them out, or lists them with
+	 * nothing to carry (looser numbers not used), and the screen sends only
+	 * the rows that carry something.
 	 *
 	 * @return string[] Source keys.
 	 */
 	public static function unoffered_rule_keys(): array {
-		$offered = array_column( self::imports(), 'key' );
+		$offered = array_column( array_filter( self::imports(), static fn( array $row ): bool => array() !== (array) ( $row['carried'] ?? array() ) ), 'key' );
 		$keys    = array();
 
 		foreach ( self::import_sources() as $source ) {
@@ -3172,11 +3170,12 @@ final class Coexistence {
 	}
 
 	/**
-	 * Which plugin handles two-factor instead of BetterShield, or ''.
+	 * The active plugins that offer two-factor, by name, unless the choice
+	 * given moved it to BetterShield; or ''.
 	 *
-	 * Anything but an explicit choice of BetterShield leaves the other plugin
-	 * in charge, including a coexistence step that was skipped: nobody is
-	 * moved off what they are already enrolled in without a choice.
+	 * Reads only the choices passed in, so it is the building block, not the
+	 * answer a screen shows: every screen reads two_factor_handled_by(), so
+	 * the setup and Protection › Two-Factor cannot disagree (#3277).
 	 *
 	 * @param array<string, string> $saved
 	 */
@@ -3192,10 +3191,10 @@ final class Coexistence {
 	}
 
 	/**
-	 * The same answer, for the screens outside the setup, once the owner has
-	 * kept the other plugin's two-factor there.
+	 * Which plugin handles two-factor instead of BetterShield, or '': the one
+	 * answer every screen reads, the setup's included (#3277).
 	 *
-	 * Keeping it changed only the setup: Protect, the profile panel and the
+	 * Keeping it once changed only the setup: Protect, the profile panel and the
 	 * store's tab went on offering BetterShield's with nothing said, and
 	 * whoever enrolled there, or whose role was required there, was asked
 	 * for two codes. Said only where the owner chose it: a step skipped or

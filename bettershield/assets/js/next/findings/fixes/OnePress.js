@@ -12,16 +12,17 @@
 
 import apiFetch from '@wordpress/api-fetch';
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { isWorking, useStore } from '../../../store';
 import { ONE_PRESS } from '../../data/overview';
 import { announce } from '../../../ui/announce';
 import Button from '../../ui/Button';
 import CopyField from '../../ui/CopyField';
+import brand from '../../setup/brand';
 
 /** The storage repair, shared by the two findings it answers. */
 const repair = {
-	text: () => __( 'Repair adds back BetterShield’s missing database parts. It never deletes your data.', 'bettershield' ),
+	text: () => sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Repair adds back %s’s missing database parts. It never deletes your data.', 'bettershield' ), brand() ),
 	label: () => __( 'Repair Storage', 'bettershield' ),
 	key: 'fix-repair',
 	run: () =>

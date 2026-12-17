@@ -43,6 +43,7 @@ import HardeningCards, { groupId } from './HardeningCards';
 import SectionNav from '../ui/SectionNav';
 import SafeMode from './SafeMode';
 import ActiveSessions from './Sessions';
+import brand from '../setup/brand';
 
 /*
  * The public forms, and what passing a threshold on each one does.
@@ -748,7 +749,7 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 						window.bettershield?.multisite
 							? __( 'After too many wrong passwords from one address, that address can’t sign in for a while. On a network each site locks out an address on its own.', 'bettershield' ) +
 							  ' ' +
-							  __( 'Where BetterShield also runs on the main site, repeated wrong passwords for one account are slowed on every site that limits them.', 'bettershield' )
+							  sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Where %s also runs on the main site, repeated wrong passwords for one account are slowed on every site that limits them.', 'bettershield' ), brand() )
 							: __( 'After too many wrong passwords from one address, that address can’t sign in for a while.', 'bettershield' )
 					}
 					checked={ value.attempt_limit }
@@ -808,24 +809,26 @@ function ProtectionSettings( { saved, defaults, scopeNote, publicScopeNote, proo
 							tone="info"
 							desc={ limitsChosen
 								? sprintf(
-										/* translators: %s: the name of another plugin, or the names of several. */
+										/* translators: 1: the name of another plugin, or the names of several, 2: this plugin's name, or the label the site owner gave it. */
 										_n(
-											'%s also limits sign-in attempts until it is deactivated. Deactivate it to use only BetterShield’s limit.',
-											'%s also limit sign-in attempts until they are deactivated. Deactivate them to use only BetterShield’s limit.',
+											'%1$s also limits sign-in attempts until it is deactivated. Deactivate it to use only %2$s’s limit.',
+											'%1$s also limit sign-in attempts until they are deactivated. Deactivate them to use only %2$s’s limit.',
 											alsoLimiting.length,
 											'bettershield'
 										),
-										listOf( alsoLimiting )
+										listOf( alsoLimiting ),
+										brand()
 								  )
 								: sprintf(
-										/* translators: %s: the name of another plugin, or the names of several, e.g. "Limit Login Attempts Reloaded and Loginizer". */
+										/* translators: 1: the name of another plugin, or the names of several, e.g. "Limit Login Attempts Reloaded and Loginizer", 2: this plugin's name, or the label the site owner gave it. */
 										_n(
-											'%s also limits sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
-											'%s also limit sign-in attempts, so the lower limit applies. Only BetterShield’s own lockouts are listed and lifted here.',
+											'%1$s also limits sign-in attempts, so the lower limit applies. Only %2$s’s own lockouts are listed and lifted here.',
+											'%1$s also limit sign-in attempts, so the lower limit applies. Only %2$s’s own lockouts are listed and lifted here.',
 											alsoLimiting.length,
 											'bettershield'
 										),
-										listOf( alsoLimiting )
+										listOf( alsoLimiting ),
+										brand()
 								  ) }
 							actions={
 								limitsChosen && pluginsUrl ? (

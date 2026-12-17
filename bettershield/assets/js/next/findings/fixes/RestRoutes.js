@@ -15,6 +15,7 @@ import { formatTime, isPast, isWorking, useStore } from '../../../store';
 import Armed from '../../ui/Armed';
 import Button from '../../ui/Button';
 import useFixState, { useSaid } from './useFixState';
+import brand from '../../setup/brand';
 
 const PATH = '/bettershield/v1/findings/rest_surface_unreviewed/routes';
 
@@ -68,14 +69,14 @@ export default function RestRoutes() {
 	return (
 		<>
 			<p className="bs-ds-fix__text">
-				{ __( 'Pick an address to require sign-in for. BetterShield watches who reads it for a week first; then you close it or open it again.', 'bettershield' ) }
+				{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Pick an address to require sign-in for. %s watches who reads it for a week first; then you close it or open it again.', 'bettershield' ), brand() ) }
 			</p>
 			<p className="bs-ds-fix__note">{ __( 'A separate app or front end that reads a closed address stops working, so check each one first.', 'bettershield' ) }</p>
 			<ul className="bs-ds-fix__list">
 				{ state.routes.map( ( row ) => (
 					<li key={ row.route } className="bs-ds-fix__done">
 						<code>{ row.route }</code>
-						{ 'open' === row.state && ! row.offered ? <span className="bs-ds-fix__note">{ __( 'BetterShield leaves this one open.', 'bettershield' ) }</span> : null }
+						{ 'open' === row.state && ! row.offered ? <span className="bs-ds-fix__note">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s leaves this one open.', 'bettershield' ), brand() ) }</span> : null }
 						{ 'open' === row.state && row.offered ? (
 							<Button
 								type="secondary"

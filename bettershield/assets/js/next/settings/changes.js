@@ -17,6 +17,7 @@ import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { listOf } from '../../setup/format';
 import { formatTime } from '../../store';
 import { dayOptions } from './Alerts';
+import brand from '../setup/brand';
 
 const off = ( change ) => true === change.from && false === change.to;
 const on = ( change ) => false === change.from && true === change.to;
@@ -178,8 +179,8 @@ function settingNames() {
 		},
 		uninstall: {
 			// Follows the choice below, so said once, by the choice (#2617).
-			remove_data: { label: __( 'When BetterShield is deleted', 'bettershield' ), weakens: on, computed: true },
-			choice: { label: __( 'When BetterShield is deleted', 'bettershield' ), weakens: ( change ) => 'keep' === change.from, value: deletion },
+			remove_data: { label: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'When %s is deleted', 'bettershield' ), brand() ), weakens: on, computed: true },
+			choice: { label: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'When %s is deleted', 'bettershield' ), brand() ), weakens: ( change ) => 'keep' === change.from, value: deletion },
 		},
 		sudo: {
 			enabled: { label: __( 'Password confirmation', 'bettershield' ), weakens: off },

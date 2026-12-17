@@ -80,6 +80,15 @@
 	color: var(--bs-ds-color-text-secondary);
 }
 
+/* The line under a list's name, aligned with it as Fixes and Setup Changes' is. */
+.bs-ds-app .bs-ds-observed__about {
+	margin: 0;
+	padding: 0 var(--bs-ds-space-ml) var(--bs-ds-space-xs);
+	color: var(--bs-ds-color-text-secondary);
+	font-size: var(--bs-ds-size-xsmall);
+	line-height: 1.4;
+}
+
 /* A change's line is the control that reviews it, and wraps on a phone. */
 .bs-ds-app .components-button.bs-ds-observed__entry {
 	height: auto;

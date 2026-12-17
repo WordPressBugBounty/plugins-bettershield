@@ -26,7 +26,7 @@
 
 import './Coexistence.css';
 
-import { useEffect, useState } from '@wordpress/element';
+import { Fragment, useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import Alert from '../../ui/Alert';
 import Button from '../../ui/Button';
@@ -881,6 +881,72 @@ export default function Coexistence() {
 	};
 
 	/*
+	 * A plugin whose sign-in numbers are looser than this site's own: they
+	 * are not used, on the first run or any other, and the tip says so
+	 * rather than leaving the plugin unnamed (#3119).
+	 */
+	const notUsed = offered.filter(
+		( source ) =>
+			source.not_used &&
+			source.not_used.numbers &&
+			( ! source.not_used.waits ||
+				'bettershield' === choices[ source.not_used.waits ] )
+	);
+	const notUsedOn = ( row ) =>
+		'login_limits' === row.job
+			? notUsed.filter( ( source ) =>
+					( row.plugins || [] ).includes( source.name )
+			  )
+			: [];
+	const notUsedLine = ( source, using = false ) => {
+		const {
+			threshold,
+			window_minutes: windowMinutes,
+			lockout_minutes: lockoutMinutes,
+		} = source.not_used.numbers;
+
+		/*
+		 * A plugin bringing nothing else is not among the imports, so what
+		 * stays with it and leaves signing in less guarded is said here: it
+		 * went unsaid once its looser numbers stopped coming over (#3119).
+		 */
+		const loosens =
+			using && ! imports.some( ( one ) => one.key === source.key )
+				? source.loosens || []
+				: [];
+
+		return (
+			<Fragment key={ `not-used:${ source.key }` }>
+				<span className="bs-ds-setup-coex__limits">
+					{ sprintf(
+						/* translators: 1: a plugin's name, 2: failed attempts allowed, 3: minutes they are counted over, 4: minutes locked out. */
+						_n(
+							'%1$s’s sign-in attempt limits (%2$s failed try in %3$s minutes, then a %4$s-minute lockout) are not used: they’re looser than this site’s own.',
+							'%1$s’s sign-in attempt limits (%2$s failed tries in %3$s minutes, then a %4$s-minute lockout) are not used: they’re looser than this site’s own.',
+							threshold,
+							'bettershield'
+						),
+						source.name,
+						formatCount( threshold ),
+						formatCount( windowMinutes ),
+						formatCount( lockoutMinutes )
+					) }
+				</span>
+				{ loosens.length ? (
+					<strong className="bs-ds-setup-coex__limits">
+						{ sprintf(
+							/* translators: 1: a plugin's name, 2: the settings that stay with it. */
+							__( 'Stays with %1$s, so signing in is less guarded once it’s off: %2$s.', 'bettershield' ),
+							source.name,
+							listOf( loosens )
+						) }
+					</strong>
+				) : null }
+			</Fragment>
+		);
+	};
+
+	/*
 	 * What stays with the other plugin and leaves signing in less guarded
 	 * once it is off, such as letting only listed addresses sign in. The
 	 * rest of what stays behind is listed by Settings › Import (#3119).
@@ -914,6 +980,7 @@ export default function Coexistence() {
 				<InfoTip label={ sprintf( /* translators: %s: this plugin's name. */ __( 'About using %s here', 'bettershield' ), brand() ) }>
 					<span className="bs-ds-setup-coex__tip">
 						<span>{ doesHere( row ) }</span>
+						{ notUsedOn( row ).map( ( source ) => notUsedLine( source, using ) ) }
 						{ offTip( row ) }
 					</span>
 				</InfoTip>
@@ -942,6 +1009,7 @@ export default function Coexistence() {
 							{ using && loosensLine( source, row ) ? <> { loosensLine( source, row ) }</> : null }
 						</span>
 					) ) }
+					{ notUsedOn( row ).map( ( source ) => notUsedLine( source, using ) ) }
 					{ /* A plugin on this card whose settings can't be read: said for each, not only when none can be (#3116). */ }
 					{ ( row.plugins || [] )
 						.filter( ( name ) => ! imports.some( ( source ) => source.name === name ) && ! readable.includes( name ) )

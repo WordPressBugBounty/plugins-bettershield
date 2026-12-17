@@ -171,25 +171,31 @@ final class Notifier {
 			// and the give-up path stopped terminating.
 			if ( Maintenance::holds( $event ) ) { continue; }
 
-			// Each open file change has its own row, which decides the email.
-			// This would count the one change twice, and adds nothing to it.
-			// The same goes for that finding getting worse: the file that made
-			// it worse has its own row too.
-			if ( in_array( (string) $event['event_type'], array( 'finding_opened', 'finding_worsened' ), true ) && 'files_altered' === (string) ( $event['object_id'] ?? '' ) ) { continue; }
-			// Likewise each flagged store script has its own row, told once.
-			if ( in_array( (string) $event['event_type'], array( 'finding_opened', 'finding_worsened' ), true ) && \BetterShield\Audit\StoreScripts::CHECK === (string) ( $event['object_id'] ?? '' ) ) { continue; }
+			/*
+			 * Findings whose cause has its own row, which decides the email:
+			 * each open file change, each flagged store script, each new known
+			 * vulnerability. The finding opening or getting worse would tell
+			 * the one change twice, and adds nothing to it (#3295).
+			 */
+			if ( in_array( (string) $event['event_type'], array( 'finding_opened', 'finding_worsened' ), true ) && in_array( (string) ( $event['object_id'] ?? '' ), array( 'files_altered', \BetterShield\Audit\StoreScripts::CHECK, 'vulnerabilities_known' ), true ) ) { continue; }
 
 			// The row that opened it is in the instant email, which names it.
 			// Alone, this was a second email minutes later about the same event.
 			if ( 'incident_opened' === (string) $event['event_type'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['announced'] ) ) { continue; }
 
-			// A high finding back within two weeks of closing is the same problem,
-			// already told. The row and the weekly summary still say so.
-			if ( 'finding_opened' === (string) $event['event_type'] && Writer::SEVERITY_HIGH === (int) $event['severity'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
-			// A finding rising again within two weeks to a high it was already
-			// told at: the row says so, and no second email goes. Critical
-			// still emails, as a critical finding back within two weeks does.
-			if ( 'finding_worsened' === (string) $event['event_type'] && Writer::SEVERITY_HIGH === (int) $event['severity'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
+			/*
+			 * A high or critical finding back within two weeks of closing, naming
+			 * nothing new, is the same problem, already told. The row and the
+			 * weekly summary still say so. The first time a finding reaches a
+			 * severity always emails, and so does anything new under it or a
+			 * rise past a severity already told: the repeat mark is set only
+			 * when none of those is so (#3261, #3267).
+			 */
+			if ( 'finding_opened' === (string) $event['event_type'] && (int) $event['severity'] >= Writer::SEVERITY_HIGH && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
+			// A finding rising again within two weeks to a severity it was
+			// already told at, high or critical: the row says so, and no second
+			// email goes.
+			if ( 'finding_worsened' === (string) $event['event_type'] && (int) $event['severity'] >= Writer::SEVERITY_HIGH && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['repeat'] ) ) { continue; }
 			// Back up to a severity the owner snoozed it at: set aside, so no email.
 			if ( 'finding_worsened' === (string) $event['event_type'] && ! empty( ( (array) json_decode( (string) ( $event['context'] ?? '' ), true ) )['snoozed'] ) ) { continue; }
 

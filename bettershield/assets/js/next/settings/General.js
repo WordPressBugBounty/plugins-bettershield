@@ -734,7 +734,7 @@ export function SecurityContact() {
 							{
 								key: 'served',
 								label: __( 'How this works', 'bettershield' ),
-								lead: __( 'BetterShield creates the file when someone asks for it. Nothing is saved to your server.', 'bettershield' ),
+								lead: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s creates the file when someone asks for it. Nothing is saved to your server.', 'bettershield' ), brand() ),
 								points: [
 									__( 'Turning it off removes it completely.', 'bettershield' ),
 									__( 'It works on any hosting.', 'bettershield' ),
@@ -943,7 +943,7 @@ function UsageLastReport( { data } ) {
 	if ( data.failure ) {
 		return (
 			<p className="bs-ds-gen__note" role="status">
-				{ data.failure } { __( 'BetterShield tries again on its daily run.', 'bettershield' ) }
+				{ data.failure } { sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s tries again on its daily run.', 'bettershield' ), brand() ) }
 			</p>
 		);
 	}
@@ -990,7 +990,7 @@ function UsageSharing() {
 						'Sends WPDeveloper a short report, at most once a day, with your site address and admin email. No visitor data or security events.',
 						'bettershield'
 					) }
-					tip={ __( 'It shows which plugins and versions to test BetterShield with.', 'bettershield' ) }
+					tip={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'It shows which plugins and versions to test %s with.', 'bettershield' ), brand() ) }
 					control={ <Saved forKey="usage" /> }
 					toggle={ {
 						checked: !! data.allowed,
@@ -1007,7 +1007,7 @@ function UsageSharing() {
 				>
 					{ ! data.configured ? (
 						<p className="bs-ds-gen__note">
-							{ __( 'This copy of BetterShield can’t send usage reports, so this switch has no effect.', 'bettershield' ) }
+							{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'This copy of %s can’t send usage reports, so this switch has no effect.', 'bettershield' ), brand() ) }
 						</p>
 					) : null }
 					{ held( data ) ? (
@@ -1061,7 +1061,7 @@ export function ReportProblem() {
 						<Button type="secondary" size="sm" icon="copy" iconTone="2" onClick={ copy }>
 							{ copied ? __( 'Copied', 'bettershield' ) : __( 'Copy the Report', 'bettershield' ) }
 						</Button>
-						<Button type="ghost" size="sm" onClick={ () => load( 'diagnostics', { force: true } ) }>
+						<Button type="secondary" size="sm" onClick={ () => load( 'diagnostics', { force: true } ) }>
 							{ __( 'Refresh', 'bettershield' ) }
 						</Button>
 					</>
@@ -1327,15 +1327,17 @@ export function LanguageRow( { language } ) {
 		);
 	} else if ( core ) {
 		about = sprintf(
-			/* translators: %s: the reader's WordPress language, e.g. "German". */
-			__( 'WordPress is in %s. BetterShield is still in English.', 'bettershield' ),
-			name
+			/* translators: 1: the reader's WordPress language, e.g. "German", 2: this plugin's name, or the label the site owner gave it. */
+			__( 'WordPress is in %1$s. %2$s is still in English.', 'bettershield' ),
+			name,
+			brand()
 		);
 	} else {
 		about = sprintf(
-			/* translators: %s: the reader's WordPress language, e.g. "German". */
-			__( 'Neither WordPress nor BetterShield is in %s yet.', 'bettershield' ),
-			name
+			/* translators: 1: the reader's WordPress language, e.g. "German", 2: this plugin's name, or the label the site owner gave it. */
+			__( 'Neither WordPress nor %2$s is in %1$s yet.', 'bettershield' ),
+			name,
+			brand()
 		);
 	}
 
@@ -1429,7 +1431,7 @@ function planWord( action ) {
 			// Read, but refused by a rule the note under it names (#2617).
 			return __( 'can’t be used', 'bettershield' );
 		case 'unknown':
-			return __( 'isn’t in this version of BetterShield', 'bettershield' );
+			return sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'isn’t in this version of %s', 'bettershield' ), brand() );
 		default:
 			return action;
 	}
@@ -1824,7 +1826,7 @@ export function SettingsTransfer() {
 				try {
 					parsed = JSON.parse( text );
 				} catch ( e ) {
-					setFileError( __( 'That isn’t a BetterShield settings file. Choose the .json file you exported.', 'bettershield' ) );
+					setFileError( sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'That isn’t a %s settings file. Choose the .json file you exported.', 'bettershield' ), brand() ) );
 					setFileErrorSaid( true );
 					return;
 				}
@@ -2004,7 +2006,7 @@ export function UninstallChoice() {
 
 				return (
 					<SettingRow
-						title={ __( 'When BetterShield is deleted', 'bettershield' ) }
+						title={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'When %s is deleted', 'bettershield' ), brand() ) }
 						about={ __(
 							'By default, deleting the plugin keeps its records for any reinstall.',
 							'bettershield'
@@ -2040,7 +2042,7 @@ export function UninstallChoice() {
 						*/ }
 						<Field
 							kind="radio"
-							label={ __( 'When BetterShield is deleted', 'bettershield' ) }
+							label={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'When %s is deleted', 'bettershield' ), brand() ) }
 							// The row's title already says it on screen; the
 							// group keeps its name for a screen reader.
 							hideLabelFromVision
@@ -2048,7 +2050,7 @@ export function UninstallChoice() {
 							disabled={ saving }
 							options={ [
 								{ label: __( 'Keep everything', 'bettershield' ), value: 'keep' },
-								{ label: __( 'Remove all BetterShield data (activity log, findings, settings)', 'bettershield' ), value: 'remove' },
+								{ label: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Remove all %s data (activity log, findings, settings)', 'bettershield' ), brand() ), value: 'remove' },
 								{ label: __( 'Keep a copy of the quarantined files, then remove everything', 'bettershield' ), value: 'package' },
 							] }
 							onChange={ ( next ) => saveUninstallChoice( next ) }
@@ -2077,22 +2079,27 @@ export function UninstallChoice() {
 								layout="default"
 								tone="warning"
 								title={ __( 'Security fixes you applied are removed first.', 'bettershield' ) }
-								desc={ __(
-									'This also removes the rules BetterShield wrote to your server files. To keep them, choose Keep everything.',
-									'bettershield'
+								desc={ sprintf(
+									/* translators: %s: the plugin's name, or the label the site owner gave it. */
+									__( 'This also removes the rules %s wrote to your server files. To keep them, choose Keep everything.', 'bettershield' ),
+									brand()
 								) }
 							/>
 						) }
 
 						<ul className="bs-ds-gen__points">
 							<li>
-								{ __(
-									'With the copy option, BetterShield saves one zip file in its sealed quarantine folder under uploads. Collect it from the server yourself, with your host’s file manager.',
-									'bettershield'
+								{ sprintf(
+									/* translators: %s: the plugin's name, or the label the site owner gave it. */
+									__(
+										'With the copy option, %s saves one zip file in its sealed quarantine folder under uploads. Collect it from the server yourself, with your host’s file manager.',
+										'bettershield'
+									),
+									brand()
 								) }
 							</li>
 							<li>{ __( 'The zip file stays on your server and isn’t emailed or sent anywhere.', 'bettershield' ) }</li>
-							<li>{ __( 'It contains your files that BetterShield replaced when restoring originals.', 'bettershield' ) }</li>
+							<li>{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'It contains your files that %s replaced when restoring originals.', 'bettershield' ), brand() ) }</li>
 						</ul>
 
 						<p className="bs-ds-gen__note">

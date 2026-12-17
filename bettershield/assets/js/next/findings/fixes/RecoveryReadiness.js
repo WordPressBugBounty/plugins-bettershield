@@ -21,6 +21,7 @@ import { RecoveryCodes, RecoveryLink } from '../../protect/Recovery';
 import Badge from '../../ui/Badge';
 import { focusIfLost } from '../../ui/focus';
 import Button from '../../ui/Button';
+import brand from '../../setup/brand';
 
 /** What each failed check is, in words. */
 const SAID = {
@@ -121,7 +122,7 @@ export default function RecoveryReadiness() {
 		steps.push(
 			<li key="admins" className="bs-ds-fix__record">
 				{ yours() }
-				<p className="bs-ds-fix__text">{ __( 'No administrator has an email address to be reached at. Add one to an administrator’s profile; BetterShield does not choose or change accounts.', 'bettershield' ) }</p>
+				<p className="bs-ds-fix__text">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'No administrator has an email address to be reached at. Add one to an administrator’s profile; %s does not choose or change accounts.', 'bettershield' ), brand() ) }</p>
 				{ manage ? (
 					<div className="bs-ds-fix__actions">
 						<Button type="secondary" size="sm" trailing="arrow-right" href={ usersUrl() }>

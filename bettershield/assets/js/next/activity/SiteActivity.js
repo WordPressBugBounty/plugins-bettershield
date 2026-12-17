@@ -77,6 +77,7 @@ import { panelProps } from '../ui/tabKeys';
 import FitTabs from './FitTabs';
 import { SeverityMeter } from './FileCheck';
 import ObservedChanges, { ChangeReview, ObservedChangesBone } from './ObservedChanges';
+import brand from '../setup/brand';
 
 /**
  * The two records this screen can be pointed at.
@@ -1644,10 +1645,7 @@ export default function SiteActivity( { network = false } ) {
 								</span>{ ' ' }
 								{ narrowed
 									? __( 'Widen one filter and try again.', 'bettershield' )
-									: __(
-											'Sign-ins, user and role changes, plugin and theme changes, and BetterShield’s own actions appear here.',
-											'bettershield'
-									  ) }
+									: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Sign-ins, user and role changes, plugin and theme changes, and %s’s own actions appear here.', 'bettershield' ), brand() ) }
 							</WholeRow>
 						) : (
 							byDay( events ).map( ( group ) => (

@@ -48,6 +48,7 @@ import Skeleton, { CardBone } from '../ui/Skeleton';
 import { ErrorState } from '../ui/States';
 import Table, { Cell, Row, TitleMeta } from '../ui/Table';
 import Topics from '../ui/Topics';
+import brand from '../setup/brand';
 
 /**
  * What the browser's refusal means in words. WebAuthn errors carry a name
@@ -157,15 +158,16 @@ function SharedTwoFactor( { shared } ) {
 				layout="default"
 				tone="warning"
 				desc={ sprintf(
-					/* translators: 1: another security plugin's name, 2: how many accounts it has two-factor set up for. */
+					/* translators: 1: another security plugin's name, 2: how many accounts it has two-factor set up for, 3: this plugin's name, or the label the site owner gave it. */
 					_n(
-						'BetterShield is chosen for two-factor, and %1$s is still active. %2$d account has two-factor set up there, so a passkey cannot sign it in until %1$s is deactivated.',
-						'BetterShield is chosen for two-factor, and %1$s is still active. %2$d accounts have two-factor set up there, so a passkey cannot sign them in until %1$s is deactivated.',
+						'%3$s is chosen for two-factor, and %1$s is still active. %2$d account has two-factor set up there, so a passkey cannot sign it in until %1$s is deactivated.',
+						'%3$s is chosen for two-factor, and %1$s is still active. %2$d accounts have two-factor set up there, so a passkey cannot sign them in until %1$s is deactivated.',
 						shared.count,
 						'bettershield'
 					),
 					shared.name,
-					shared.count
+					shared.count,
+					brand()
 				) }
 				actions={
 					<Button type="secondary" size="sm" href={ shared.plugins_url }>

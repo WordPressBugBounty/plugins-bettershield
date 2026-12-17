@@ -24,6 +24,7 @@ import Alert from '../ui/Alert';
 import Button from '../ui/Button';
 import { focusIfLost } from '../ui/focus';
 import { alsoStops } from './SwitchOffNotice';
+import brand from '../setup/brand';
 
 /**
  * Each job in words.
@@ -51,16 +52,18 @@ export function migrateText( plugin ) {
 		// Its settings are offered only where it has some to bring (#3118).
 		false !== plugin.brings
 			? sprintf(
-					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits". */
-					__( '%1$s still handles %2$s here. BetterShield can take this over and bring its settings with it.', 'bettershield' ),
+					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits", 3: this plugin's name, or the label the site owner gave it. */
+					__( '%1$s still handles %2$s here. %3$s can take this over and bring its settings with it.', 'bettershield' ),
 					plugin.name,
-					jobsText( plugin.jobs )
+					jobsText( plugin.jobs ),
+					brand()
 			  )
 			: sprintf(
-					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits". */
-					__( '%1$s still handles %2$s here. BetterShield can take this over with its own settings; nothing comes over from %1$s.', 'bettershield' ),
+					/* translators: 1: a plugin's name, 2: jobs, e.g. "two-factor and sign-in limits", 3: this plugin's name, or the label the site owner gave it. */
+					__( '%1$s still handles %2$s here. %3$s can take this over with its own settings; nothing comes over from %1$s.', 'bettershield' ),
 					plugin.name,
-					jobsText( plugin.jobs )
+					jobsText( plugin.jobs ),
+					brand()
 			  ),
 	];
 
@@ -130,10 +133,11 @@ export function migrateText( plugin ) {
 	if ( also.length ) {
 		parts.push(
 			sprintf(
-				/* translators: 1: a plugin's name, 2: what else it does, e.g. "its firewall, its backups". */
-				__( 'Deactivating %1$s also switches off %2$s, which BetterShield doesn’t take over.', 'bettershield' ),
+				/* translators: 1: a plugin's name, 2: what else it does, e.g. "its firewall, its backups", 3: this plugin's name, or the label the site owner gave it. */
+				__( 'Deactivating %1$s also switches off %2$s, which %3$s doesn’t take over.', 'bettershield' ),
 				plugin.name,
-				listOf( also )
+				listOf( also ),
+				brand()
 			)
 		);
 	}
@@ -208,9 +212,10 @@ export default function MigrateNotice( { fallback = null } ) {
 					tone="info"
 					layout="default"
 					title={ sprintf(
-						/* translators: %s: a plugin's name. */
-						__( 'Move %s’s jobs to BetterShield', 'bettershield' ),
-						plugin.name
+						/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+						__( 'Move %1$s’s jobs to %2$s', 'bettershield' ),
+						plugin.name,
+						brand()
 					) }
 					desc={ migrateText( plugin ) }
 					onDismiss={ working ? undefined : () => {
@@ -237,9 +242,10 @@ export default function MigrateNotice( { fallback = null } ) {
 								onClick={ () => {
 									announce(
 										sprintf(
-											/* translators: %s: a plugin's name. */
-											__( 'Moving %s’s jobs to BetterShield…', 'bettershield' ),
-											plugin.name
+											/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+											__( 'Moving %1$s’s jobs to %2$s…', 'bettershield' ),
+											plugin.name,
+											brand()
 										)
 									);
 									moving.current = plugin.file;

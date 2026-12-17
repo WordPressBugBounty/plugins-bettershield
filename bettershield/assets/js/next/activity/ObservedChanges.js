@@ -25,6 +25,7 @@ import { Saved } from '../ui/Setting';
 import Skeleton, { Bone } from '../ui/Skeleton';
 import Table, { Cell, Row } from '../ui/Table';
 import ToggleRow from '../ui/ToggleRow';
+import brand from '../setup/brand';
 
 const TITLE_ID = 'bs-ds-observed-title';
 const BODY_ID = 'bs-ds-observed-body';
@@ -294,7 +295,7 @@ function Changes( { name, about = '', list, rows, review, onReview, onClose, las
 	return (
 		<>
 			<h3 className="bs-ds-observed__head">{ name }</h3>
-			{ about ? <p>{ about }</p> : null }
+			{ about ? <p className="bs-ds-observed__about">{ about }</p> : null }
 			<Table label={ name } head={ false } columns={ [ { key: 'change', label: name } ] }>
 				{ rows.map( ( row ) => {
 					const open = Boolean( review ) && list === review.list && row.token === review.token;
@@ -523,7 +524,7 @@ export default function ObservedChanges( { toggleRef } = {} ) {
 									disabled={ !! busy || ! data.available || ( ! enabled && data.used >= 1000 ) }
 									onChange={ () => setEnabled( ( was ) => ! was ) }
 								/>
-								{ ! data.available ? <p>{ __( 'Available once BetterShield finishes updating its database. Reload this page in a minute.', 'bettershield' ) }</p> : null }
+								{ ! data.available ? <p>{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Available once %s finishes updating its database. Reload this page in a minute.', 'bettershield' ), brand() ) }</p> : null }
 								<p className="bs-ds-observed__meta">
 									{ sprintf(
 										/* translators: 1: how many capture slots are used, 2: how many capture slots there are. */

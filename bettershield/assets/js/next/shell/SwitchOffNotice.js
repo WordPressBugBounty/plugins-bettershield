@@ -16,6 +16,7 @@ import { useStore } from '../../store';
 import Alert from '../ui/Alert';
 import Button from '../ui/Button';
 import { focusIfLost } from '../ui/focus';
+import brand from '../setup/brand';
 
 /**
  * What else switching the plugin off stops, in words, or [] when nothing
@@ -73,9 +74,10 @@ export function switchOffText( plugin ) {
 	// the usual page, so it is not called migrated (#3120).
 	if ( plugin.address_lost ) {
 		return sprintf(
-			/* translators: %s: a plugin's name. */
-			__( 'Its address can’t come over to BetterShield. Deactivating %s puts sign-in back at the usual page, so choose a new address under Login & Access first.', 'bettershield' ),
-			plugin.name
+			/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+			__( 'Its address can’t come over to %2$s. Deactivating %1$s puts sign-in back at the usual page, so choose a new address under Login & Access first.', 'bettershield' ),
+			plugin.name,
+			brand()
 		);
 	}
 
@@ -98,28 +100,31 @@ export function switchOffText( plugin ) {
 	if ( false !== plugin.brought ) {
 		parts.push(
 			sprintf(
-				/* translators: %s: a plugin's name. */
-				__( 'Deactivate %s to access and use these settings in BetterShield.', 'bettershield' ),
-				plugin.name
+				/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+				__( 'Deactivate %1$s to access and use these settings in %2$s.', 'bettershield' ),
+				plugin.name,
+				brand()
 			)
 		);
 	} else if ( plugin.moves_accounts ) {
 		parts.push(
 			sprintf(
-				/* translators: %s: a plugin's name. */
-				__( 'Deactivate %s to move its two-factor accounts to BetterShield.', 'bettershield' ),
-				plugin.name
+				/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+				__( 'Deactivate %1$s to move its two-factor accounts to %2$s.', 'bettershield' ),
+				plugin.name,
+				brand()
 			)
 		);
 	} else if ( keepsIt( plugin ) ) {
 		// Named once, in the title: here it is "it" (#3174).
 		return sprintf(
-			/* translators: %s: what else it does, e.g. "its firewall and its backups". */
-			__( 'Nothing came over. Keep it for %s, and turn off its own sign-in protection in its settings so only BetterShield does this.', 'bettershield' ),
-			listOf( alsoStops( plugin.also ) )
+			/* translators: 1: what else it does, e.g. "its firewall and its backups", 2: this plugin's name, or the label the site owner gave it. */
+			__( 'Nothing came over. Keep it for %1$s, and turn off its own sign-in protection in its settings so only %2$s does this.', 'bettershield' ),
+			listOf( alsoStops( plugin.also ) ),
+			brand()
 		);
 	} else {
-		parts.push( __( 'Nothing came over. Deactivate it so only BetterShield does this.', 'bettershield' ) );
+		parts.push( sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Nothing came over. Deactivate it so only %s does this.', 'bettershield' ), brand() ) );
 	}
 
 	if ( plugin.two_factor && false !== plugin.moves_accounts ) {
@@ -127,7 +132,7 @@ export function switchOffText( plugin ) {
 		parts.push(
 			false === plugin.brought && plugin.moves_accounts
 				? __( 'They keep their authenticator app.', 'bettershield' )
-				: __( 'Accounts with two-factor there move to BetterShield when it is deactivated, and keep their authenticator app.', 'bettershield' )
+				: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Accounts with two-factor there move to %s when it is deactivated, and keep their authenticator app.', 'bettershield' ), brand() )
 		);
 	}
 
@@ -155,9 +160,10 @@ export function switchOffText( plugin ) {
 export function switchOffTitle( plugin ) {
 	if ( false !== plugin.brought ) {
 		return sprintf(
-			/* translators: %s: a plugin's name. */
-			__( 'Settings have been migrated from %s to BetterShield', 'bettershield' ),
-			plugin.name
+			/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+			__( 'Settings have been migrated from %1$s to %2$s', 'bettershield' ),
+			plugin.name,
+			brand()
 		);
 	}
 
@@ -170,9 +176,10 @@ export function switchOffTitle( plugin ) {
 	}
 
 	return sprintf(
-		/* translators: %s: a plugin's name. */
-		_n( 'BetterShield now does %s’s job', 'BetterShield now does %s’s jobs', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
-		plugin.name
+		/* translators: 1: a plugin's name, 2: this plugin's name, or the label the site owner gave it. */
+		_n( '%2$s now does %1$s’s job', '%2$s now does %1$s’s jobs', ( plugin.jobs || [] ).length || 1, 'bettershield' ),
+		plugin.name,
+		brand()
 	);
 }
 

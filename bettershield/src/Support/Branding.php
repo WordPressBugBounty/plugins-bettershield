@@ -1,21 +1,22 @@
 <?php
 /**
- * An owner's label on the admin chrome of their own site.
+ * An owner's label on the admin chrome and screens of their own site.
  *
- * The plugin draws its own name in a handful of places an owner looks at
- * every day: the admin menu, the screens' sidebar, the dashboard widget, the
- * Quick Setup, and the plugin's own name on Settings and Findings, the
- * vulnerability feed's name included. An add-on may answer `bettershield_branding` with a name,
- * an image and whether the support links are shown, and those places use
- * them. Without an answer nothing here changes anything.
+ * The plugin draws its own name wherever an owner looks every day: the admin
+ * menu, the screens' sidebar, the dashboard widget, the Quick Setup, and
+ * every line of its own screens that names it, the vulnerability feed's name
+ * included. An add-on may answer `bettershield_branding` with a name, an
+ * image and whether the support links are shown, and those places use them.
+ * Without an answer nothing here changes anything.
  *
- * Only those screens. Everything a person reads when something has gone
- * wrong, or has to recognize to get back in, keeps this plugin's name
- * whatever the filter says: the Plugins screen rows, the add-on's license
- * notice, Site Health, alert and recovery mail, the recovery pages, notices
- * and the consent page an assistant is sent to. Somebody locked out reaches
- * for the name the Plugins screen shows. Nothing on those surfaces reads
- * this class.
+ * Only the plugin's own screens. Everything a person reads when something
+ * has gone wrong, or has to recognize to get back in, keeps this plugin's
+ * name whatever the filter says: the Plugins screen rows, the add-on's
+ * license notice, Site Health, alert and recovery mail, the recovery pages,
+ * notices and the consent page an assistant is sent to. On the screens the
+ * same goes for setting up an assistant, the network admin and the printed
+ * recovery codes. Somebody locked out reaches for the name the Plugins
+ * screen shows. Nothing on those surfaces reads this class.
  *
  * @package BetterShield
  */

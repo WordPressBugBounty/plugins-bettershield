@@ -139,7 +139,7 @@ export default function ReportCard() {
 				<Button type="secondary" size="sm" icon="download" iconTone="1" isBusy={ 'download' === working } disabled={ Boolean( working ) } accessibleWhenDisabled onClick={ save }>
 					{ __( 'Download Report', 'bettershield' ) }
 				</Button>
-				<Button type="ghost" size="sm" icon="printer" iconTone="1" isBusy={ 'print' === working } disabled={ Boolean( working ) } accessibleWhenDisabled onClick={ print }>
+				<Button type="secondary" size="sm" icon="printer" iconTone="1" isBusy={ 'print' === working } disabled={ Boolean( working ) } accessibleWhenDisabled onClick={ print }>
 					{ __( 'Print or Save As PDF', 'bettershield' ) }
 				</Button>
 			</div>

@@ -549,7 +549,7 @@ export function Row( { finding, areaLabel, selectable, selected, onSelect, open,
 		action = (
 			<>
 				{ action }
-				<Button type="ghost" size="sm" icon="external-link" iconTone="2" href={ putBack } aria-label={ aboutFinding( __( 'Put Back in Activity', 'bettershield' ), finding ) }>
+				<Button type="secondary" size="sm" icon="external-link" iconTone="2" href={ putBack } aria-label={ aboutFinding( __( 'Put Back in Activity', 'bettershield' ), finding ) }>
 					{ __( 'Put Back in Activity', 'bettershield' ) }
 				</Button>
 			</>

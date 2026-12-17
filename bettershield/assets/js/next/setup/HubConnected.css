@@ -77,7 +77,23 @@
 	flex-direction: column;
 	margin-top: 0;
 	padding: 0;
-	overflow: hidden;
+	overflow-y: auto;
+}
+
+/*
+ * Core puts the dialog's children in a wrapper of its own, beside the
+ * header: a bare <div> on WordPress 6.7, `components-modal__children-container`
+ * on 7.x. That wrapper, not the picture, body and buttons, is the content's
+ * flex child, so it has to be the column that hands the body its height;
+ * left a block, it grew to the body's full height and the buttons went
+ * under the window's edge. Only where the window is too short for even the
+ * picture and the buttons does the content itself scroll.
+ */
+.bs-ds-setup-done .components-modal__content > :not(.components-modal__header):not([class*="bs-ds-setup-done__"]) {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
 }
 
 .bs-ds-setup-done__hero,
@@ -85,10 +101,20 @@
 	flex: none;
 }
 
-.bs-ds-setup-done__body {
+/* The body is a `.bs-ds-app` too, for the design's buttons; it keeps none
+   of the page's frame: its full window height, gutter or gray ground. */
+.bs-ds-app.bs-ds-setup-done__body {
 	flex: 1 1 auto;
 	min-height: 0;
+	margin-inline-start: 0;
+	background: none;
 	overflow-y: auto;
+}
+
+/* The body scrolls, rather than its card of rows, which clips what it
+   holds and would otherwise shrink to fit and cut the last rows off. */
+.bs-ds-setup-done__body > * {
+	flex: none;
 }
 
 .bs-ds-setup-done .components-modal__header {
@@ -132,6 +158,22 @@
 	background-repeat: no-repeat;
 	background-position: center;
 	background-size: cover;
+}
+
+/* A short window gives the rows room: the picture shrinks before the
+   list is left with a line or two to scroll. */
+@media (max-height: 640px) {
+
+	.bs-ds-setup-done__hero {
+		height: 112px;
+	}
+}
+
+@media (max-height: 480px) {
+
+	.bs-ds-setup-done__hero {
+		height: 64px;
+	}
 }
 
 .bs-ds-setup-done__body {
@@ -198,6 +240,21 @@
 	font-size: var(--bs-ds-size-xsmall);
 	line-height: 1.3;
 	color: var(--bs-ds-color-text-secondary);
+}
+
+/* An inline undo, as the design draws one: a small secondary button the
+   width of its words, under the row's line, not stretched across it. A
+   long plugin name on a phone wraps inside it rather than running out. */
+.bs-ds-app .components-button.bs-ds-btn.bs-ds-setup-done__back {
+	align-self: flex-start;
+	max-width: 100%;
+	height: auto;
+	min-height: 28px;
+	margin-top: var(--bs-ds-space-xs);
+	padding-block: var(--bs-ds-space-5);
+	line-height: 1.3;
+	white-space: normal;
+	text-align: start;
 }
 
 /* Above core's own rule for a heading in a modal, which fixes its ink. */

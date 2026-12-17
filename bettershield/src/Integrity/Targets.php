@@ -604,8 +604,6 @@ final class Targets {
 			'error_log',
 			'robots.txt',
 			'favicon.ico',
-			'sitemap.xml',
-			'sitemap.xml.gz',
 		);
 
 		return in_array( $relative, $expected, true ) || in_array( basename( $relative ), array( '.DS_Store', 'error_log' ), true );
@@ -772,6 +770,10 @@ final class Targets {
 			return false;
 		}
 
+		if ( ! self::stylesheets_are_checked( $body ) ) {
+			return false;
+		}
+
 		$decoded = html_entity_decode( $body, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 
 		foreach ( array( $body, $decoded ) as $text ) {
@@ -802,6 +804,179 @@ final class Targets {
 		}
 
 		return self::holds_only_sitemap_markup( $body );
+	}
+
+	/**
+	 * Whether every stylesheet line in a sitemap points at a stylesheet this
+	 * check reads, on this site's own host: a `.xsl`, `.xslt` or `.css` file
+	 * directly at the install root, or one a plugin's published checksums
+	 * list. A browser runs an XSL stylesheet as a page on the site's origin
+	 * and applies CSS to the text, so a stylesheet kept anywhere the check
+	 * never compares (uploads, the content folder, a plugin folder nothing
+	 * publishes, another host), or an address a script answers with a
+	 * redirect, would let a sitemap stand in for any page while it is passed
+	 * over. An added file at the install root is reported, and a published
+	 * plugin file is compared with its checksum.
+	 *
+	 * Every line is judged, in any letter case, whether or not a browser would
+	 * honor it. A line that cannot be read for certain fails: one left open,
+	 * one with no address, more than one, or an address that is not quoted.
+	 */
+	private static function stylesheets_are_checked( string $body ): bool {
+		$opened = preg_match_all( '/<\?xml-stylesheet(?=[\s?])/i', $body );
+		$found  = preg_match_all( '/<\?xml-stylesheet(?=[\s?])(.*?)\?>/is', $body, $lines );
+
+		if ( false === $opened || false === $found || $opened !== $found ) {
+			return false;
+		}
+
+		foreach ( $lines[1] as $line ) {
+			$quoted = preg_match_all( '/(?:^|\s)href\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $line, $hrefs, PREG_SET_ORDER );
+
+			if ( 1 !== $quoted || 1 !== preg_match_all( '/href/i', $line ) ) {
+				return false;
+			}
+
+			$href = '' !== $hrefs[0][1] ? $hrefs[0][1] : ( $hrefs[0][2] ?? '' );
+
+			// Pseudo-attribute values may carry character references.
+			$href = html_entity_decode( $href, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+
+			if ( ! self::stylesheet_is_read_here( $href ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a stylesheet address, read the way a browser reads it from a
+	 * sitemap at the install root, lands on a file this check reads.
+	 *
+	 * Anything a URL parser could read another way is refused rather than
+	 * resolved: whitespace or control characters, a backslash, a percent
+	 * escape (which can spell a dot segment), a dot segment, an empty segment,
+	 * a user name in the address, or a scheme other than http or https. So is
+	 * any address whose file is not a stylesheet by its name, or that names a
+	 * script anywhere in its path: a script such as wp-login.php answers a
+	 * query with a redirect, and one followed by more path runs with it.
+	 */
+	private static function stylesheet_is_read_here( string $href ): bool {
+		if ( '' === $href || 1 === preg_match( '/[\x00-\x20\x7f\\\\%]/', $href ) ) {
+			return false;
+		}
+
+		$sites = array( site_url( '/' ), home_url( '/' ), network_site_url( '/' ), network_home_url( '/' ), plugins_url( '/' ) );
+		$hosts = array();
+
+		foreach ( $sites as $site ) {
+			$parts = wp_parse_url( (string) $site );
+
+			if ( is_array( $parts ) && isset( $parts['host'] ) ) {
+				$hosts[ strtolower( (string) $parts['host'] ) ][] = isset( $parts['port'] ) ? (int) $parts['port'] : 443;
+			}
+		}
+
+		$site_path   = untrailingslashit( (string) wp_parse_url( site_url( '/' ), PHP_URL_PATH ) );
+		$plugin_path = untrailingslashit( (string) wp_parse_url( plugins_url( '/' ), PHP_URL_PATH ) );
+		$upload_path = untrailingslashit( (string) wp_parse_url( (string) ( wp_upload_dir( null, false )['baseurl'] ?? '' ), PHP_URL_PATH ) );
+
+		$address = preg_split( '/[?#]/', $href, 2 );
+		$address = is_array( $address ) ? (string) $address[0] : '';
+
+		if ( 1 === preg_match( '#^[a-z][a-z0-9+.-]*:#i', $address ) || 0 === strpos( $address, '//' ) ) {
+			$parts = wp_parse_url( $href );
+
+			if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) || ! isset( $parts['host'] ) ) {
+				return false;
+			}
+
+			$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+
+			if ( '' !== $scheme && 'http' !== $scheme && 'https' !== $scheme ) {
+				return false;
+			}
+
+			$host = strtolower( (string) $parts['host'] );
+
+			if ( ! isset( $hosts[ $host ] ) ) {
+				return false;
+			}
+
+			// A site answers on both schemes' own ports; any other port must
+			// be one the site's addresses name.
+			if ( isset( $parts['port'] ) && ! in_array( (int) $parts['port'], array_merge( array( 80, 443 ), $hosts[ $host ] ), true ) ) {
+				return false;
+			}
+
+			$path = (string) ( $parts['path'] ?? '' );
+		} elseif ( 0 === strpos( $address, '/' ) ) {
+			$path = $address;
+		} else {
+			// Relative to the sitemap, which sits at the install root.
+			$path = $site_path . '/' . $address;
+		}
+
+		if ( '' === $path || '/' !== $path[0] ) {
+			return false;
+		}
+
+		$segments = explode( '/', substr( $path, 1 ) );
+
+		foreach ( $segments as $segment ) {
+			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
+				return false;
+			}
+
+			if ( 1 === preg_match( '/\.(?:' . Packages::SERVER_PHP . '|inc)(?:\.|$)/i', $segment ) ) {
+				return false;
+			}
+		}
+
+		if ( 1 !== preg_match( '/\.(?:xslt?|css)$/i', (string) end( $segments ) ) ) {
+			return false;
+		}
+
+		if ( '' !== $upload_path && 0 === strpos( $path . '/', $upload_path . '/' ) ) {
+			return false;
+		}
+
+		// A file directly at the install root.
+		if ( 0 === strpos( $path, $site_path . '/' ) && false === strpos( substr( $path, strlen( $site_path ) + 1 ), '/' ) ) {
+			return true;
+		}
+
+		// A file a plugin's published checksums list, which the check
+		// compares on every run.
+		if ( '' === $plugin_path || 0 !== strpos( $path, $plugin_path . '/' ) ) {
+			return false;
+		}
+
+		$inside = explode( '/', substr( $path, strlen( $plugin_path ) + 1 ), 2 );
+
+		return 2 === count( $inside ) && self::plugin_publishes( $inside[0], $inside[1] );
+	}
+
+	/**
+	 * Whether an installed plugin's published checksums list this file. A
+	 * folder with no plugin in it is walked by no target, and a plugin that
+	 * nothing publishes is held to a baseline of code files only, so a
+	 * stylesheet in either is never read.
+	 *
+	 * @param string $slug     The plugin's folder.
+	 * @param string $relative The file's path inside it.
+	 */
+	private static function plugin_publishes( string $slug, string $relative ): bool {
+		$installed = self::installed_plugins();
+
+		if ( ! isset( $installed[ $slug ] ) || ! Manifest::is_safe_relative_path( $relative ) ) {
+			return false;
+		}
+
+		$manifest = Manifest::plugin( $slug, (string) $installed[ $slug ]['version'] );
+
+		return is_array( $manifest ) && array() !== Manifest::hashes_for( $manifest, $relative );
 	}
 
 	/**

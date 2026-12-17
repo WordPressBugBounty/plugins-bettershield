@@ -24,6 +24,7 @@ import { useStore } from '../../store';
 import Button from '../ui/Button';
 import { Card, CardHead } from '../ui/Card';
 import { focusIfLost } from '../ui/focus';
+import brand from '../setup/brand';
 
 export default function ReleaseNote( { release } ) {
 	const { dismissRelease } = useStore();
@@ -64,9 +65,10 @@ export default function ReleaseNote( { release } ) {
 			<CardHead
 				icon="package"
 				title={ sprintf(
-					/* translators: %s: the version this site is on now. */
-					__( 'New in BetterShield %s', 'bettershield' ),
-					release.to
+					/* translators: 1: the version this site is on now, 2: this plugin's name, or the label the site owner gave it. */
+					__( 'New in %2$s %1$s', 'bettershield' ),
+					release.to,
+					brand()
 				) }
 				id="bs-ds-release-title"
 				line

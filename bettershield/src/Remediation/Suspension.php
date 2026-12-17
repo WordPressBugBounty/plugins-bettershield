@@ -31,6 +31,11 @@ final class Suspension {
 		if ( self::$resetting || ! self::blocks( get_current_user_id() ) ) { return; }
 		self::$resetting = true; try { wp_set_current_user( 0 ); } finally { self::$resetting = false; }
 	}
+	/** A deleted account has nothing left to block: its entry goes with it, so no screen lists it by number. */
+	public static function forget_deleted( $id ): void {
+		$s = self::state(); if ( ! isset( $s[ (int) $id ] ) ) { return; }
+		unset( $s[ (int) $id ] ); update_option( self::OPTION, $s, true );
+	}
 	public static function application_password( \WP_Error $error, \WP_User $user ): void { if ( self::blocks( (int) $user->ID ) ) { $refused = self::error(); $error->add( $refused->get_error_code(), $refused->get_error_message(), $refused->get_error_data() ); } }
 	public static function register(): void {
 		add_action( 'wp_authenticate_application_password_errors', array( self::class, 'application_password' ), PHP_INT_MAX, 2 );
@@ -39,6 +44,7 @@ final class Suspension {
 		add_filter( 'determine_current_user', array( self::class, 'current_user' ), PHP_INT_MAX, 1 );
 		add_filter( 'send_auth_cookies', array( self::class, 'cookies' ), PHP_INT_MAX, 4 );
 		add_filter( 'user_has_cap', array( self::class, 'capabilities' ), PHP_INT_MAX, 4 );
+		add_action( 'deleted_user', array( self::class, 'forget_deleted' ), 10, 1 );
 		add_action( 'init', array( self::class, 'settled' ), 1 );
 		add_action( 'set_current_user', array( self::class, 'settled' ), PHP_INT_MAX );
 	}

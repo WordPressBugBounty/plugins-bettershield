@@ -15,6 +15,7 @@ import { isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Button from '../../ui/Button';
 import Field from '../../ui/Field';
+import brand from '../../setup/brand';
 
 export default function WorldWritable() {
 	const { tightenFolders, restoreFolder, busy } = useStore();
@@ -47,7 +48,7 @@ export default function WorldWritable() {
 	}
 
 	if ( state.windows ) {
-		return <p className="bs-ds-fix__text">{ __( 'On Windows servers, BetterShield can’t change this. Ask your host to stop other users from changing these folders.', 'bettershield' ) }</p>;
+		return <p className="bs-ds-fix__text">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'On Windows servers, %s can’t change this. Ask your host to stop other users from changing these folders.', 'bettershield' ), brand() ) }</p>;
 	}
 
 	const working = isWorking( busy, 'content-folders' );

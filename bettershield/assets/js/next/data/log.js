@@ -179,6 +179,33 @@ function pauseFor( seconds ) {
 }
 
 /**
+ * Which door safe mode was reached through.
+ *
+ * @param {Object} context The row's context.
+ * @return {?string} The phrase, or null for a door it doesn't name.
+ */
+function pauseVia( context ) {
+	return (
+		{
+			recovery_link: __( 'with the recovery link', 'bettershield' ),
+			recovery_code: __( 'with a printed recovery code', 'bettershield' ),
+			'wp-cli': __( 'from WP-CLI', 'bettershield' ),
+		}[ context.via ] || null
+	);
+}
+
+/**
+ * How a browser joined a running safe mode, and the printed codes left. A
+ * join keeps the pause's end, so it has no length of its own.
+ *
+ * @param {Object} context The row's context.
+ * @return {Array} Its phrases.
+ */
+function pauseJoined( context ) {
+	return pauseStarted( { ...context, duration_seconds: undefined } );
+}
+
+/**
  * How safe mode started, how long for, and the printed codes left: every
  * start read "Safe mode started" alone (#3125).
  *
@@ -186,14 +213,8 @@ function pauseFor( seconds ) {
  * @return {Array} Its phrases.
  */
 function pauseStarted( context ) {
-	const via = {
-		recovery_link: __( 'with the recovery link', 'bettershield' ),
-		recovery_code: __( 'with a printed recovery code', 'bettershield' ),
-		'wp-cli': __( 'from WP-CLI', 'bettershield' ),
-	}[ context.via ];
-
 	return [
-		via || null,
+		pauseVia( context ),
 		pauseFor( context.duration_seconds ),
 		'remaining' in context
 			? sprintf(
@@ -225,6 +246,8 @@ function pauseEnded( context ) {
 const CONTEXT_PHRASES = {
 	safe_mode_entered: pauseStarted,
 	network_safe_mode_entered: pauseStarted,
+	safe_mode_joined: pauseJoined,
+	network_safe_mode_joined: pauseJoined,
 	safe_mode_exited: pauseEnded,
 	network_safe_mode_exited: pauseEnded,
 	// Tries the window held back from the log, which the row never said.

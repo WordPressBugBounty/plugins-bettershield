@@ -41,7 +41,7 @@ import { focusIfLost, useFocusAfter } from '../ui/focus';
 import Skeleton, { CardBone, StatsBone } from '../ui/Skeleton';
 import { ErrorState } from '../ui/States';
 import Stats from '../ui/Stats';
-import { changeLabel, changeSeverity, chunk, claimFor, filteredAnswer, filterOptions, filterParams, filterQuery, GROUP_SHOWN, groupChanges, isFiltered, KEPT_AT_ONCE, MARK_AT_ONCE, MATCHING_AT_ONCE, NAMED_CODE, NO_FILTER, packageCounts, REMOVE_AT_ONCE, RESTORE_AT_ONCE, RESTORE_CHUNK, screenOrder, selectableChange, selectionCounts, selectionPhrase, toggled } from '../data/files';
+import { changeLabel, changeSeverity, chunk, claimFor, filteredAnswer, filterOptions, filterParams, filterQuery, GROUP_SHOWN, GROUP_RUN, groupChanges, isFiltered, KEPT_AT_ONCE, MARK_AT_ONCE, MATCHING_AT_ONCE, NAMED_CODE, NO_FILTER, packageCounts, REMOVE_AT_ONCE, RESTORE_AT_ONCE, RESTORE_CHUNK, screenOrder, selectableChange, selectionCounts, selectionPhrase, toggled } from '../data/files';
 import Checkbox from '../ui/Checkbox';
 import Menu from '../ui/Menu';
 import Tabs from '../ui/Tabs';
@@ -252,7 +252,7 @@ function QuarantineRows( { items, note, hasMore, onMore, loadingMore, onDownload
 					<div className="bs-ds-fcempty" role="row">
 						<span role="cell">
 							<span className="bs-ds-fcempty__title">{ __( 'Nothing in quarantine.', 'bettershield' ) }</span>{ ' ' }
-							{ __( 'Files BetterShield moves or replaces are kept here, where visitors can’t open them.', 'bettershield' ) }
+							{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Files %s moves or replaces are kept here, where visitors can’t open them.', 'bettershield' ), brand() ) }
 						</span>
 					</div>
 				) : null }
@@ -293,7 +293,14 @@ function QuarantineRows( { items, note, hasMore, onMore, loadingMore, onDownload
 								</span>
 								<span className="bs-ds-fcrow__meta">
 									<span className="screen-reader-text">{ item.path } </span>
-									{ ! item.present && __( 'No longer on this site.', 'bettershield' ) }
+									{ /* What is gone is the copy kept here: a file put back first is
+									     still live on the site (#3308 sweep). */ }
+									{ ! item.present && ! item.restored && __( 'No copy is stored here anymore.', 'bettershield' ) }
+									{ ! item.present && item.restored && sprintf(
+										/* translators: %s: date and time it was put back. */
+										__( 'Put back %s. No copy is stored here anymore.', 'bettershield' ),
+										formatTime( item.restored_at )
+									) }
 									{ item.present && ! item.restored && sprintf(
 										/* translators: 1: file size, e.g. "12 KB", 2: date and time. */
 										__( '%1$s, moved %2$s', 'bettershield' ),
@@ -318,7 +325,7 @@ function QuarantineRows( { items, note, hasMore, onMore, loadingMore, onDownload
 								{ item.present && mayChangeSharedCode() ? (
 									<>
 										<Button
-											type="ghost"
+											type="secondary"
 											size="sm"
 											icon="download"
 											iconTone="1"
@@ -385,7 +392,7 @@ function QuarantineRows( { items, note, hasMore, onMore, loadingMore, onDownload
 													deleteRefs.current.delete( item.token );
 												}
 											} }
-											type="ghost"
+											type="secondary"
 											held
 											label={ __( 'Delete', 'bettershield' ) }
 											aria-label={ sprintf(
@@ -857,7 +864,7 @@ function FileRow( {
 					) : null }
 					{ change.restorable && mayChangeSharedCode() ? (
 						<Button
-							type="ghost"
+							type="secondary"
 							size="sm"
 							icon="undo-2"
 							iconTone="1"
@@ -897,7 +904,7 @@ function FileRow( {
 					) : null }
 					{ mayChangeSharedCode() ? (
 						<Button
-							type="ghost"
+							type="secondary"
 							size="sm"
 							icon="check"
 							iconTone="1"
@@ -974,6 +981,9 @@ function FileRow( {
  * slid into the same group. So the group's own total where the site counts
  * one — the files that can be put back, and the files nobody published when
  * they are one group — and otherwise a count that says it is of loaded rows.
+ * Until the site counts an added group itself (#3207), the added total of
+ * the whole site stands in for it; that total holds every added group, so
+ * the count the site gives for the group replaces it.
  *
  * @param {Object}   group   One group from groupChanges().
  * @param {Object[]} changes Every change loaded.
@@ -1878,6 +1888,91 @@ export default function Files() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- what was typed is the trigger.
 	}, [ typed ] );
 
+	/*
+	 * The site's own count of a group whose band can only say how many of
+	 * it are loaded, so its Accept All names the number it will accept
+	 * (#3207). Asked once for each group, filter and open total.
+	 */
+	const [ groupTotals, setGroupTotals ] = useState( {} );
+	const totalsAsked = useRef( new Set() );
+	const totalsKey = report
+		? `${ filterQuery( filter ) }|${
+				Number( report.open_changes?.total ) || 0
+		  }`
+		: '';
+
+	useEffect( () => {
+		if ( ! report || ! report.next_cursor || ! mayChangeSharedCode() ) {
+			return;
+		}
+
+		const loaded = report.changes || [];
+
+		groupChanges( loaded ).forEach( ( group ) => {
+			if (
+				'package' === group.key ||
+				! group.changes.some( selectableChange ) ||
+				// The restorable total of the site is that group alone; the added
+				// total holds every added group, so that one is asked for.
+				( 'restorable' === group.key &&
+					Number.isInteger( groupCount( group, loaded, report ) ) )
+			) {
+				return;
+			}
+
+			const key = `${ totalsKey }|${ group.key }`;
+
+			if ( totalsAsked.current.has( key ) ) {
+				return;
+			}
+
+			totalsAsked.current.add( key );
+
+			apiFetch( {
+				path:
+					'/bettershield/v1/integrity/changes/matching' +
+					filterQuery( filter, { group: group.key } ),
+			} )
+				.then( ( data ) => {
+					const total = Number( data && data.total );
+
+					if ( mounted.current && Number.isInteger( total ) ) {
+						setGroupTotals( ( current ) => ( {
+							...current,
+							[ key ]: total,
+						} ) );
+					}
+				} )
+				// The button then says "Accept All" without a number, and the
+				// question counts before anything is accepted.
+				.catch( () => {} );
+		} );
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- the key holds the filter and the open total.
+	}, [ report, totalsKey ] );
+
+	/*
+	 * A group's count as the band, its box, its Show button and its Accept
+	 * All say it: the site's own count of the group once it has one. The
+	 * site stops counting a group one past what one Accept All takes, so a
+	 * count past that isn't the group's.
+	 */
+	const countOf = ( group ) => {
+		const onBand = groupCount( group, report.changes || [], report );
+		const counted = groupTotals[ `${ totalsKey }|${ group.key }` ];
+
+		// Every row loaded, or the restorable total of the site: already the count of the group.
+		if (
+			! report.next_cursor ||
+			( 'restorable' === group.key && Number.isInteger( onBand ) )
+		) {
+			return onBand;
+		}
+
+		return Number.isInteger( counted ) && counted <= MATCHING_AT_ONCE
+			? counted
+			: onBand;
+	};
+
 	// Every filter off at once; the keyboard goes to the search, since the
 	// control that was pressed goes with the filters.
 	const clearFilters = () => {
@@ -1994,10 +2089,149 @@ export default function Files() {
 		}
 	};
 
+	/*
+	 * Every change in one group, a run at a time, each run its own decision
+	 * the Accepted tab can take back. A run that fails stops there and
+	 * leaves the rest of the group open, and the notice says how many
+	 * (#3207).
+	 */
+	const markGroupExpected = ( all ) => {
+		const params = {
+			...filterParams( all.filter ),
+			group: all.group,
+			through: all.through,
+		};
+		const most = Math.ceil( all.total / GROUP_RUN ) + 1;
+		let accepted = 0;
+		let runs = 0;
+
+		const finish = ( data, failure ) => {
+			if ( ! mounted.current ) {
+				return;
+			}
+
+			if ( data && data.integrity ) {
+				takeNarrowed( data.integrity, all.filter );
+			}
+
+			setAsking( null );
+			setEverything( null );
+			setPicked( new Set() );
+			setReceipt( null );
+
+			const left = Math.max( 0, all.total - accepted );
+			const said = sprintf(
+				/* translators: %s: number of changes. */
+				_n(
+					'Accepted %s change. To undo, open the Accepted tab.',
+					'Accepted %s changes. To undo, open the Accepted tab.',
+					accepted,
+					'bettershield'
+				),
+				formatCount( accepted )
+			);
+
+			if ( ! failure || ! left ) {
+				setDone( said );
+
+				return;
+			}
+
+			const notAccepted = sprintf(
+				/* translators: %s: how many changes in the group were not accepted. */
+				_n(
+					'%s change was not accepted and is still open.',
+					'%s changes were not accepted and are still open.',
+					left,
+					'bettershield'
+				),
+				formatCount( left )
+			);
+
+			/*
+			 * After some runs went through, the refusal's own words ("Nothing
+			 * was changed") are about the run it refused and read as undoing
+			 * the ones above, so the notice says what to do instead.
+			 */
+			setNotice(
+				[
+					accepted ? said : '',
+					notAccepted,
+					accepted
+						? __( 'Press Accept All again to try the rest.', 'bettershield' )
+						: failure.message || '',
+				]
+					.filter( Boolean )
+					.join( ' ' )
+			);
+		};
+
+		const next = ( last ) => {
+			markMatchingExpected(
+				{
+					...params,
+					seen: Math.max( 1, all.total - accepted ),
+					upto: GROUP_RUN,
+				},
+				( data ) => {
+					if ( ! data || ! mounted.current ) {
+						return;
+					}
+
+					const count =
+						Number( data.expected && data.expected.count ) || 0;
+
+					accepted += count;
+					runs += 1;
+
+					// The next run waits for this one to be let go: the store
+					// sends one action at a time, and drops one sent before.
+					if ( count > 0 && accepted < all.total && runs < most ) {
+						setTimeout( () => next( data ), 0 );
+
+						return;
+					}
+
+					finish( data, null );
+				},
+				( error ) => {
+					// Nothing left to take: someone else dealt with the rest.
+					if (
+						error &&
+						'bettershield_batch_empty' === error.code &&
+						accepted
+					) {
+						finish( last, null );
+
+						return true;
+					}
+
+					// A password prompt put away before the first run leaves
+					// the question as it was asked.
+					if ( ! error && ! accepted ) {
+						return true;
+					}
+
+					finish( last, error || { message: '' } );
+
+					return true;
+				}
+			);
+		};
+
+		next( null );
+	};
+
 	// Every match marked expected as one decision, with one Undo.
 	const markEverythingExpected = ( all ) => {
 		aimAtSummary();
 		fromQuarantine.current = false;
+
+		if ( all.group ) {
+			markGroupExpected( all );
+
+			return;
+		}
 
 		markMatchingExpected(
 			{ ...filterParams( all.filter ), ...( all.group ? { group: all.group } : {} ), seen: all.total, through: all.through },
@@ -2894,7 +3128,7 @@ export default function Files() {
 		const on = everything ? ids.length : ids.filter( ( id ) => picked.has( id ) ).length;
 		// More of the group than is loaded: every loaded one picked is still
 		// not the whole group, and the box said it was (#2058).
-		const total = groupCount( group, changes, report );
+		const total = countOf( group );
 		const partial = ! everything && Number.isInteger( total ) && total > ids.length;
 
 		return {
@@ -2926,7 +3160,7 @@ export default function Files() {
 			return null;
 		}
 
-		const total = groupCount( group, changes, report );
+		const total = countOf( group );
 		const known = Number.isInteger( total );
 
 		return (
@@ -2983,7 +3217,7 @@ export default function Files() {
 					/* translators: %s: the changes by kind, e.g. "8 altered, 3 not published, 1 missing". */
 					_n(
 						'This matching change is hidden until the file changes again. You can undo it.',
-						'%s, on every page. Each is hidden until its file changes again. One Undo brings them all back.',
+						'%s, on every page. Each is hidden until its file changes again. You can undo them from the Accepted tab.',
 						all.total,
 						'bettershield'
 					),
@@ -3043,7 +3277,7 @@ export default function Files() {
 					/* translators: %s: the changes by kind, e.g. "8 altered, 3 not published, 1 missing". */
 					_n(
 						'This change is hidden until the file changes again. You can undo it.',
-						'%s. Each is hidden until its file changes again. One Undo brings them all back.',
+						'%s. Each is hidden until its file changes again. You can undo them from the Accepted tab.',
 						n,
 						'bettershield'
 					),
@@ -3113,9 +3347,10 @@ export default function Files() {
 					// Said as the single row says it (#2244).
 					code
 						? sprintf(
-								/* translators: %s: how many of the files hold changed code. */
-								_n( '%s of them contains changed code that BetterShield removed. Putting it back lets that code run again.', '%s of them contain changed code that BetterShield removed. Putting them back lets that code run again.', code, 'bettershield' ),
-								formatCount( code )
+								/* translators: 1: how many of the files hold changed code, 2: this plugin's name, or the label the site owner gave it. */
+								_n( '%1$s of them contains changed code that %2$s removed. Putting it back lets that code run again.', '%1$s of them contain changed code that %2$s removed. Putting them back lets that code run again.', code, 'bettershield' ),
+								formatCount( code ),
+								brand()
 						  )
 						: '',
 				]
@@ -3792,7 +4027,7 @@ export default function Files() {
 							<GroupBand
 								icon={ look.icon }
 								label={ look.label }
-								count={ groupCount( group, changes, report ) }
+								count={ countOf( group ) }
 								pick={ pick ? <Checkbox label={ pick.label } state={ pick.state } onChange={ pick.onChange } /> : null }
 								action={ groupAccept( group, look.label ) }
 							/>
@@ -3885,12 +4120,12 @@ export default function Files() {
 											     button says how many it opens of how many. */ }
 											{ openGroups.has( group.key )
 												? __( 'Show Fewer', 'bettershield' )
-												: Number.isInteger( groupCount( group, changes, report ) ) && groupCount( group, changes, report ) > group.changes.length
+												: Number.isInteger( countOf( group ) ) && countOf( group ) > group.changes.length
 												? sprintf(
 														/* translators: 1: number of files of the group loaded on screen, 2: number of files in the whole group. */
 														__( 'Show %1$s of %2$s', 'bettershield' ),
 														formatCount( group.changes.length ),
-														formatCount( groupCount( group, changes, report ) )
+														formatCount( countOf( group ) )
 												  )
 												: sprintf(
 														/* translators: %s: number of files in the group. */

@@ -19,18 +19,19 @@ import { isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Button from '../../ui/Button';
 import Field from '../../ui/Field';
+import brand from '../../setup/brand';
 
 const PATH = '/bettershield/v1/findings/lockouts_not_running/proxy';
 
 /** What each case means, and what it asks for. */
 const CASES = {
 	unnamed_proxy: () =>
-		__( 'BetterShield doesn’t yet trust the CDN or service in front of your site, so one visitor’s wrong passwords lock everyone out. Add the address ranges it lists.', 'bettershield' ),
+		sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s doesn’t yet trust the CDN or service in front of your site, so one visitor’s wrong passwords lock everyone out. Add the address ranges it lists.', 'bettershield' ), brand() ),
 	proxy_names_no_visitor: () =>
 		__( 'The service you added isn’t passing on visitors’ real addresses. Check its settings, or add any other service in front of it.', 'bettershield' ),
 	proxy_sends_no_header: () =>
 		__( 'The service you added doesn’t pass on visitors’ addresses. Turn that option on in its settings, or ask your host.', 'bettershield' ),
-	private_address: () => __( 'Every visitor seems to come from the same internal address, so BetterShield can’t tell them apart.', 'bettershield' ),
+	private_address: () => sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Every visitor seems to come from the same internal address, so %s can’t tell them apart.', 'bettershield' ), brand() ),
 };
 
 /** One IPv4 or IPv6 address, or a CIDR range of one, roughly; the server checks it exactly. */
@@ -114,11 +115,12 @@ export default function ProxySetup() {
 					say(
 						answer.live && answer.live.resolved && answer.live.seen_as
 							? sprintf(
-									/* translators: %s: the visitor's address with its last part hidden, e.g. 203.0.113.x. */
-									__( 'Fixed. This visit was told apart from everyone else: you appear as %s. BetterShield can now block repeated wrong passwords one visitor at a time.', 'bettershield' ),
-									answer.live.seen_as
+									/* translators: 1: the visitor's address with its last part hidden, e.g. 203.0.113.x, 2: this plugin's name, or the label the site owner gave it. */
+									__( 'Fixed. This visit was told apart from everyone else: you appear as %1$s. %2$s can now block repeated wrong passwords one visitor at a time.', 'bettershield' ),
+									answer.live.seen_as,
+									brand()
 							  )
-							: __( 'Fixed. BetterShield can now block repeated wrong passwords.', 'bettershield' )
+							: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Fixed. %s can now block repeated wrong passwords.', 'bettershield' ), brand() )
 					);
 					runAudit();
 				} else if ( answer.clearing ) {

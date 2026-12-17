@@ -14,6 +14,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { formatTime, isWorking, useResource, useStore } from '../../store';
 import Alert from '../ui/Alert';
 import Button from '../ui/Button';
+import brand from '../setup/brand';
 
 /**
  * The Overview hands it the payload it already holds, kept across a refresh,
@@ -63,11 +64,12 @@ export default function SafeMode( { note = null, safeMode: given } ) {
 				<>
 					{ safeMode.until
 						? sprintf(
-								/* translators: %s: date and time. */
-								__( 'Most of BetterShield’s protections are paused until %s so you can get back in. No settings were changed.', 'bettershield' ),
-								formatTime( safeMode.until )
+								/* translators: 1: date and time, 2: this plugin's name, or the label the site owner gave it. */
+								__( 'Most of %2$s’s protections are paused until %1$s so you can get back in. No settings were changed.', 'bettershield' ),
+								formatTime( safeMode.until ),
+								brand()
 						  )
-						: __( 'Most of BetterShield’s protections are paused so you can get back in. No settings were changed.', 'bettershield' ) }{ ' ' }
+						: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Most of %s’s protections are paused so you can get back in. No settings were changed.', 'bettershield' ), brand() ) }{ ' ' }
 					{ /* What keeps running, said the same on every screen: the
 					     Hardening tab alone said some of it (#3125). */ }
 					{ __( 'Two-factor and the sign-in limits stay on, except in the browser that used the recovery link or a code. So do the three protections kept in server files.', 'bettershield' ) }

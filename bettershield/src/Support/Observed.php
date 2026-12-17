@@ -544,6 +544,18 @@ final class Observed {
 			return $live;
 		}
 
+		/*
+		 * This run asked the site which server answers it, and got no answer
+		 * (a staging password, a firewall rule, a maintenance page). The
+		 * name on record may be a server the site has since moved off, so it
+		 * is not known in this run rather than answered for: a move from
+		 * Apache to nginx passed the quarantine finding on "Apache" while
+		 * nginx served the kept copy (#3298).
+		 */
+		if ( null === self::$answered ) {
+			return '';
+		}
+
 		$stored = get_option( self::OPTION );
 
 		return is_array( $stored ) && is_string( $stored['server_software'] ?? null ) ? $stored['server_software'] : '';

@@ -596,7 +596,7 @@ final class IntegrityController {
 			array(
 				'methods'             => \WP_REST_Server::CREATABLE,
 				'callback'            => static function ( \WP_REST_Request $request ) use ( $filtered, $grouped ) {
-					$result = Packages::expect_matching( $grouped( $request ), (int) $request['seen'], (int) $request['through'] );
+					$result = Packages::expect_matching( $grouped( $request ), (int) $request['seen'], (int) $request['through'], (int) $request['upto'] );
 
 					// The list as the screen's filter shows it, which a group
 					// never narrows.
@@ -623,6 +623,16 @@ final class IntegrityController {
 							'sanitize_callback' => 'rest_sanitize_request_arg',
 						),
 						'through' => $through,
+						// A run of the oldest this many, for a list taken a
+						// run at a time; none means every one, or none.
+						'upto'    => array(
+							'type'              => 'integer',
+							'default'           => 0,
+							'minimum'           => 0,
+							'maximum'           => Packages::MAX_BATCH,
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'rest_sanitize_request_arg',
+						),
 					)
 				),
 			)

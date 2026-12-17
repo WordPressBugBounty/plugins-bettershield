@@ -354,7 +354,7 @@ final class OfflineCodes {
 	public static function mail_used( int $remaining, int $duration, string $from = '' ): bool {
 		return RecoveryMail::send(
 			(string) get_option( 'admin_email' ),
-			\BetterShield\Alerts\Mailer::subject( __( 'Important: one of your printed recovery codes for BetterShield was used', 'bettershield' ) ),
+			\BetterShield\Alerts\Mailer::subject( __( 'Worth a look: one of your printed recovery codes for BetterShield was used', 'bettershield' ) ),
 			// The pause in the recovery link's own words, "1 hour" in both (#3271).
 			/* translators: %s: how long, e.g. "1 hour". */
 			sprintf( __( 'A printed recovery code was used. Protection is paused for %s.', 'bettershield' ), RecoveryLink::length_of( $duration ) ),
@@ -550,7 +550,10 @@ final class OfflineCodes {
 			// travels with it rather than as a second row.
 			SafeMode::enter( $duration, 'recovery_code', array( 'remaining' => count( $remaining ) ) );
 
-			self::mail_after_use( count( $remaining ), $duration );
+			// A pause already running keeps its end, so the email gives the
+			// time it has left rather than a fresh hour (#3125).
+			$ends = SafeMode::site_until( get_current_blog_id() );
+			self::mail_after_use( count( $remaining ), null !== $ends ? max( MINUTE_IN_SECONDS, $ends - time() ) : $duration );
 
 			update_option(
 				self::SPENT_OPTION,

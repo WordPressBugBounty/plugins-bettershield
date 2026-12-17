@@ -164,7 +164,7 @@ export default function SiteCard( { identity, onGone } ) {
 						<Button type="secondary" size="sm" disabled={ working } onClick={ () => done( movedUndo ) }>
 							{ __( 'Done', 'bettershield' ) }
 						</Button>
-						<Button type="ghost" size="sm" icon="undo-2" iconTone="1" disabled={ working } onClick={ () => undo( movedUndo ) }>
+						<Button type="secondary" size="sm" icon="undo-2" iconTone="1" disabled={ working } onClick={ () => undo( movedUndo ) }>
 							{ __( 'Undo', 'bettershield' ) }
 						</Button>
 					</div>

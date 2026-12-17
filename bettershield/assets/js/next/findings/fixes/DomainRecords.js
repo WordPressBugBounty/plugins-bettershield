@@ -16,6 +16,7 @@ import { isWorking, useStore } from '../../../store';
 import { announce } from '../../../ui/announce';
 import Button from '../../ui/Button';
 import CopyField from '../../ui/CopyField';
+import brand from '../../setup/brand';
 
 const PATH = '/bettershield/v1/findings/domain_mail_records/records';
 
@@ -131,7 +132,7 @@ export default function DomainRecords() {
 							<Record key={ record.family } record={ record } />
 						) ) }
 					</ul>
-					<p className="bs-ds-fix__note">{ __( 'You make these changes outside WordPress, so there is no Undo here. This finding clears once BetterShield sees the new records.', 'bettershield' ) }</p>
+					<p className="bs-ds-fix__note">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'You make these changes outside WordPress, so there is no Undo here. This finding clears once %s sees the new records.', 'bettershield' ), brand() ) }</p>
 				</>
 			) : (
 				<p className="bs-ds-fix__text">{ __( 'We couldn’t read your domain’s current settings, so we can’t suggest records yet.', 'bettershield' ) }</p>

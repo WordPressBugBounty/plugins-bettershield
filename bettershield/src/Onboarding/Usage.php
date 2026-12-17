@@ -778,7 +778,12 @@ final class Usage {
 			'can_answer' => self::may_answer(),
 			'network'    => is_multisite(),
 			'configured' => self::is_configured(),
-			'fields'     => self::described_fields(),
+			// The screens' own words: an owner's label where one is set. The
+			// list itself stays the plugin's, which the body is compared with.
+			'fields'     => array_map(
+				static fn( string $line ): string => str_replace( 'BetterShield', \BetterShield\Support\Branding::name(), $line ),
+				self::described_fields()
+			),
 			'reminder'   => self::reminder_due(),
 			'last_sent'  => $state['last_sent'] > 0 ? gmdate( 'c', $state['last_sent'] ) : null,
 			'failure'    => $state['allowed'] ? self::failure( $state ) : '',

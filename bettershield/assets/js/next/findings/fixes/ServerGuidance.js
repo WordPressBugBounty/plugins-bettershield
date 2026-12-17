@@ -13,6 +13,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { tabUrl } from '../../../nav';
 import { formatTime } from '../../../store';
 import Guidance from './Guidance';
+import brand from '../../setup/brand';
 
 /** The findings answered here. */
 export const SERVER_GUIDANCE = [
@@ -166,7 +167,7 @@ export const GUIDES = {
 	admin_user_id_one: ( evidence, address, finding ) => ( {
 		what: __( 'User ID 1, the first account made on this site, is still an administrator. Automated tools try that account first.', 'bettershield' ),
 		outside: false,
-		where: __( 'You fix this in WordPress, on the Users screen. BetterShield does not create or delete accounts for you.', 'bettershield' ),
+		where: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'You fix this in WordPress, on the Users screen. %s does not create or delete accounts for you.', 'bettershield' ), brand() ),
 		steps: [
 			__( 'Create a new administrator with its own email address, then sign in as that account.', 'bettershield' ),
 			__( 'Delete user ID 1. When WordPress asks, give its content to the new account.', 'bettershield' ),
@@ -202,7 +203,7 @@ export const GUIDES = {
 			return {
 				what,
 				outside: false,
-				where: __( 'You fix this in the backup plugin’s own settings. BetterShield only reads what it records.', 'bettershield' ),
+				where: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'You fix this in the backup plugin’s own settings. %s only reads what it records.', 'bettershield' ), brand() ),
 				steps: [
 					'last_failed' === evidence.state
 						? /* translators: %s: a backup plugin's name. */
@@ -218,7 +219,7 @@ export const GUIDES = {
 		}
 
 		return {
-			what: __( 'BetterShield found no active backup plugin it recognizes. Your host may still back up the site, but this check cannot see that.', 'bettershield' ),
+			what: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s found no active backup plugin it recognizes. Your host may still back up the site, but this check cannot see that.', 'bettershield' ), brand() ),
 			where: __( 'Backups often come from your hosting provider, outside WordPress. Ask them first; a backup plugin is the other way.', 'bettershield' ),
 			steps: [
 				__( 'Ask your hosting provider whether they back up this site, how often, where the copies are kept, and how to restore one.', 'bettershield' ),
@@ -271,10 +272,10 @@ export const GUIDES = {
 		what: evidence.refused_at
 			? sprintf(
 					/* translators: %s: a date and time. */
-					__( 'The mail server refused BetterShield’s last alert, sent %s. Until mail is delivered again, security alerts do not reach you.', 'bettershield' ),
+					__( 'The mail server refused the last alert, sent %s. Until mail is delivered again, security alerts do not reach you.', 'bettershield' ),
 					formatTime( evidence.refused_at )
 			  )
-			: __( 'The mail server refused BetterShield’s last alert. Until mail is delivered again, security alerts do not reach you.', 'bettershield' ),
+			: __( 'The mail server refused the last alert. Until mail is delivered again, security alerts do not reach you.', 'bettershield' ),
 		where: __( 'Whether this server may send mail is set up by your hosting provider, outside WordPress. Many sites send through an SMTP plugin and a mail service instead.', 'bettershield' ),
 		steps: [
 			__( 'In Settings › Alerts, check that the alert addresses are right.', 'bettershield' ),
@@ -307,7 +308,7 @@ export const GUIDES = {
 			outside: false,
 			where: __( 'You fix this in WordPress, on each site listed. That site’s administrator or a network administrator can do it.', 'bettershield' ),
 			steps: [
-				__( 'On each site listed under Evidence, open BetterShield › Protection › Recovery.', 'bettershield' ),
+				sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'On each site listed under Evidence, open %s › Protection › Recovery.', 'bettershield' ), brand() ),
 				__( 'Make a recovery link or print backup codes, and keep them somewhere safe away from the site.', 'bettershield' ),
 				__( 'Then press Check Again here, on the main site.', 'bettershield' ),
 			],

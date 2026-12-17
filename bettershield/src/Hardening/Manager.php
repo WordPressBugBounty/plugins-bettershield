@@ -493,6 +493,8 @@ final class Manager {
 			// in the browsers that saw it, and the row said "Undo never
 			// expires" all the same.
 			'reversible'        => Items::is_reversible( $id, isset( $state['options'] ) && is_array( $state['options'] ) ? $state['options'] : array() ),
+			// What undo can't reach, where it is not what a browser keeps.
+			'undo_limit'        => (string) ( $item['undo_limit'] ?? '' ),
 			// One line of live state worth reading at a glance — the address
 			// a moved sign-in page answers at. Computed rather than stored,
 			// so it stays true if the site address changes underneath it.
@@ -1444,6 +1446,10 @@ final class Manager {
 				return __( 'Needs HTTPS', 'bettershield' );
 			case 'network_admin':
 				return __( 'Managed in Network Admin', 'bettershield' );
+			case 'network':
+				// Nobody can apply it on a network, the network's own
+				// administrator included, so there is no screen to send them to.
+				return __( 'Not available on a network', 'bettershield' );
 			case 'not_needed':
 				return __( 'Not needed here', 'bettershield' );
 			case 'other_plugin':
@@ -1683,7 +1689,16 @@ final class Manager {
 		// was reached by number (no author_name in the query) is the leak; one
 		// reached by its pretty address already shows the name in the URL and
 		// discloses nothing new.
-		if ( ! is_author() || '' !== (string) get_query_var( 'author_name' ) ) {
+		if ( '' !== (string) get_query_var( 'author_name' ) ) {
+			return;
+		}
+
+		// A number no account has answers "page not found", and one that
+		// does was sent home: the difference listed which numbers are
+		// accounts. Both are sent home.
+		$missing = is_404() && absint( get_query_var( 'author' ) ) > 0;
+
+		if ( ! is_author() && ! $missing ) {
 			return;
 		}
 

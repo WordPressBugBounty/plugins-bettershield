@@ -54,6 +54,17 @@ final class Release {
 	 */
 	public static function manifest(): array {
 		return array(
+			'1.2.4' => array(
+				array(
+					'id'            => 'author_addresses',
+					'title'         => __( 'Keep login names out of author addresses', 'bettershield' ),
+					'source'        => 'hardening',
+					'setting'       => 'author_addresses',
+					'what'          => __( 'Giving each author page an address that doesn’t show their login name.', 'bettershield' ),
+					'changes'       => __( 'Off until you turn it on in Protection › Hardening. Old author addresses stop working, and it isn’t available on a network.', 'bettershield' ),
+					'on_by_default' => false,
+				),
+			),
 			// Nothing new switches itself on, or asks to be, with this update.
 			'1.2.3' => array(),
 			// Nothing new switches itself on, or asks to be, with this update.

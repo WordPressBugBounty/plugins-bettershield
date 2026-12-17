@@ -125,7 +125,7 @@ export default function FindingCard( { finding, meta, checked, icon, action, onA
 		} else {
 			control = (
 				<Button
-					type="ghost"
+					type="secondary"
 					size="md"
 					trailing={ open ? 'chevron-up' : 'chevron-down' }
 					aria-expanded={ open }

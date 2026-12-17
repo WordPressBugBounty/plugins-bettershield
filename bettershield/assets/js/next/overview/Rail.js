@@ -364,7 +364,7 @@ export function RecoveryCard( { overview } ) {
 					     set, which is what this says, and only once none are
 					     left. With codes left, reviewing recovery is the action. */ }
 					{ 0 === codes ? (
-						<Button type="ghost" size="sm" icon="printer" iconTone="1" href={ recovery }>
+						<Button type="secondary" size="sm" icon="printer" iconTone="1" href={ recovery }>
 							{ __( 'Get Recovery Codes', 'bettershield' ) }
 						</Button>
 					) : null }

@@ -16,6 +16,11 @@
  * - .htaccess differing only inside a block an active cache plugin writes
  *   under its own marker is Medium, unless the block holds a line that runs
  *   or changes PHP or sends visitors to another host.
+ * - While BlogVault or MalCare is active, its firewall's lines are Medium:
+ *   the wp-config.php line that includes its firewall file from the install
+ *   root, and its .htaccess and root .user.ini blocks, when every line in
+ *   them only denies access or prepends that same file. The file itself is
+ *   judged on its own, since its contents come from the service.
  * - A guard file a plugin writes into its own folder after install (a
  *   placeholder index, a deny-all .htaccess) is Medium when its bytes are
  *   exactly the ones that plugin writes there.
@@ -42,8 +47,20 @@ final class KnownWrites {
 	/** The hash of .htaccess without the blocks known plugins write, as last recorded. Never its contents. */
 	public const HTACCESS_OPTION = 'bettershield_integrity_htaccess_shape';
 
+	/** The hash of the root .user.ini without the firewall block a known plugin writes, as last recorded. Never its contents. */
+	public const USER_INI_OPTION = 'bettershield_integrity_user_ini_shape';
+
 	/** The name the root .htaccess is watched under. */
 	private const HTACCESS = '.htaccess';
+
+	/** The name the root .user.ini is watched under. */
+	private const USER_INI = '.user.ini';
+
+	/** The plugins whose firewall writes the lines below: BlogVault and MalCare share its code. */
+	private const FIREWALL_OWNERS = array( 'blogvault-real-time-backup/blogvault.php', 'malcare-security/malcare.php' );
+
+	/** The files at the install root the firewall's wp-config.php line includes. */
+	private const FIREWALL_FILES = array( 'malcare-waf.php', 'bv-preload.php' );
 
 	/**
 	 * Owner's main file => the `# BEGIN` markers of the .htaccess blocks it
@@ -145,11 +162,11 @@ final class KnownWrites {
 		if ( Unpublished::CONTEXT_CONFIG === $context ) {
 			$slug = (string) $target['slug'];
 
-			if ( ! in_array( $slug, array( Unpublished::SLUG_WP_CONFIG, self::HTACCESS ), true ) ) {
+			if ( ! self::keeps_shape( $slug ) ) {
 				return 0;
 			}
 
-			return self::only_known_lines_changed( $file ) ? self::EXPLAINED : 0;
+			return self::only_known_lines_changed( $file ) && self::firewall_lines_settled( $file ) ? self::EXPLAINED : 0;
 		}
 
 		if ( Manifest::CONTEXT_PLUGIN === $context ) {
@@ -242,7 +259,7 @@ final class KnownWrites {
 
 	/** Whether a configuration file has one of the shapes kept here. */
 	public static function keeps_shape( string $slug ): bool {
-		return in_array( $slug, array( Unpublished::SLUG_WP_CONFIG, self::HTACCESS ), true );
+		return in_array( $slug, array( Unpublished::SLUG_WP_CONFIG, self::HTACCESS, self::USER_INI ), true );
 	}
 
 	private static function only_known_lines_changed( string $file ): bool {
@@ -253,11 +270,23 @@ final class KnownWrites {
 	}
 
 	private static function option_for( string $file ): string {
-		return self::HTACCESS === basename( $file ) ? self::HTACCESS_OPTION : self::CONFIG_OPTION;
+		$name = basename( $file );
+
+		if ( self::USER_INI === $name ) {
+			return self::USER_INI_OPTION;
+		}
+
+		return self::HTACCESS === $name ? self::HTACCESS_OPTION : self::CONFIG_OPTION;
 	}
 
 	private static function shape_of( string $file ): ?string {
-		return self::HTACCESS === basename( $file ) ? self::htaccess_shape( $file ) : self::config_shape( $file );
+		$name = basename( $file );
+
+		if ( self::USER_INI === $name ) {
+			return self::user_ini_shape( $file );
+		}
+
+		return self::HTACCESS === $name ? self::htaccess_shape( $file ) : self::config_shape( $file );
 	}
 
 	/**
@@ -275,9 +304,17 @@ final class KnownWrites {
 			return null;
 		}
 
-		$lines = preg_split( '~\r\n|\r|\n~', $contents );
-		$kept  = array();
-		$block = null;
+		// Apache ends a line at a line feed only. A carriage return without
+		// one splits a line here that Apache reads whole, so a closing tag
+		// counted here could be one Apache never reads: no block comes out.
+		if ( 1 === preg_match( '~\r(?!\n)~', $contents ) ) {
+			return hash( 'sha256', str_replace( "\r\n", "\n", $contents ) );
+		}
+
+		$lines    = preg_split( '~\r\n|\n~', $contents );
+		$kept     = array();
+		$block    = null;
+		$firewall = self::firewall_active();
 
 		foreach ( (array) $lines as $line ) {
 			$line = (string) $line;
@@ -285,8 +322,15 @@ final class KnownWrites {
 			if ( null === $block ) {
 				if ( preg_match( '~^\s*# BEGIN (.+?)\s*$~', $line, $begin ) && self::known_marker( $begin[1] ) ) {
 					$block = array(
-						'marker' => $begin[1],
-						'lines'  => array( $line ),
+						'end'      => '~^\s*# END ' . preg_quote( $begin[1], '~' ) . '\s*$~',
+						'firewall' => false,
+						'lines'    => array( $line ),
+					);
+				} elseif ( $firewall && preg_match( '~^\s*# MalCare WAF\s*$~i', $line ) ) {
+					$block = array(
+						'end'      => '~^\s*# END MalCare WAF\s*$~i',
+						'firewall' => true,
+						'lines'    => array( $line ),
 					);
 				} elseif ( '' !== trim( $line ) ) {
 					$kept[] = rtrim( $line );
@@ -297,8 +341,8 @@ final class KnownWrites {
 
 			$block['lines'][] = $line;
 
-			if ( preg_match( '~^\s*# END (.+?)\s*$~', $line, $end ) && $end[1] === $block['marker'] ) {
-				if ( ! self::block_is_safe( $block['lines'] ) ) {
+			if ( preg_match( $block['end'], $line ) ) {
+				if ( ! ( $block['firewall'] ? self::firewall_block_is_safe( $block['lines'], 'htaccess' ) : self::block_is_safe( $block['lines'] ) ) ) {
 					foreach ( $block['lines'] as $held ) {
 						if ( '' !== trim( $held ) ) {
 							$kept[] = rtrim( $held );
@@ -307,7 +351,7 @@ final class KnownWrites {
 				}
 
 				$block = null;
-			} elseif ( preg_match( '~^\s*# BEGIN ~', $line ) ) {
+			} elseif ( preg_match( '~^\s*# (?:BEGIN |MalCare WAF\s*$)~i', $line ) ) {
 				// Another block opened inside this one: not a block a plugin wrote.
 				foreach ( $block['lines'] as $held ) {
 					if ( '' !== trim( $held ) ) {
@@ -338,6 +382,185 @@ final class KnownWrites {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether a configuration file's firewall lines may count as known: true
+	 * when it names no firewall file, or when every firewall file it names is
+	 * settled. The file the line loads runs before every request, and as a
+	 * file at the root it is graded below the email; a fresh one, or one
+	 * changed since, leaves the line that loads it as loud as any other
+	 * change, so a file planted under the firewall's name is not passed over
+	 * twice.
+	 *
+	 * Settled means only this: the file is there, its latest change was
+	 * accepted by the owner (stored as suppressed), and its bytes are still
+	 * the ones accepted, compared in the row's own algorithm (MD5 for a file
+	 * at the root, as core publishes its checksums). Anything else is not: no row yet (a configuration-
+	 * only run meets the line before the install root is walked), a row
+	 * waiting or in quarantine, one put back or replaced (the file is no
+	 * longer what was judged), bytes changed since, or no file at all (the
+	 * line would load whatever is planted there next). An open row is only
+	 * ever lowered afterwards, so the line is judged loud until then.
+	 */
+	private static function firewall_lines_settled( string $file ): bool {
+		if ( ! self::firewall_active() ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the site's own configuration, read to look at, never kept.
+		$contents = (string) \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) );
+		$named    = array_filter( self::FIREWALL_FILES, static fn( string $name ): bool => str_contains( $contents, self::firewall_root() . '/' . $name ) );
+
+		if ( array() === $named ) {
+			return true;
+		}
+
+		global $wpdb;
+
+		foreach ( $named as $name ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the latest row for one path, read during a run.
+			$latest = $wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT status, algo, hash_after FROM %i WHERE site_id = 0 AND path_hash = %s ORDER BY id DESC LIMIT 1',
+					\BetterShield\Database\Schema::table( 'integrity_changes' ),
+					hash( 'sha256', $name )
+				)
+			);
+
+			if ( ! is_object( $latest ) || 'suppressed' !== (string) $latest->status ) {
+				return false;
+			}
+
+			// In the row's own algorithm: a file at the root is hashed as core publishes its checksums.
+			$now = Manifest::hash_file( self::firewall_root() . '/' . $name, (string) $latest->algo );
+
+			if ( null === $now || ! hash_equals( (string) $latest->hash_after, $now ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/** Whether the plugin whose firewall writes the lines below is active. */
+	private static function firewall_active(): bool {
+		foreach ( self::FIREWALL_OWNERS as $owner ) {
+			if ( self::active( $owner ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** The install root as the firewall writes it, without a trailing separator. */
+	private static function firewall_root(): string {
+		return rtrim( ABSPATH, '/\\' );
+	}
+
+	/**
+	 * Whether every line of the firewall's .htaccess or .user.ini block only
+	 * denies access or prepends its firewall file from the install root.
+	 * Comments and blank lines aside, any other line keeps the block in, so
+	 * a change to it is still a change.
+	 *
+	 * In .htaccess every section the block opens is closed inside it, in
+	 * order, and a deny line stands only inside `<Files ".user.ini">`: an
+	 * unpaired tag could wrap the owner's own rules between two blocks, and a
+	 * deny at the top level takes the whole site down. No line may end in a
+	 * backslash: Apache joins it to the next line, a comment included, so a
+	 * closing tag counted here would be one Apache never reads.
+	 *
+	 * @param array<int, string> $lines The block, its markers included.
+	 * @param string             $kind  `htaccess` or `user_ini`.
+	 */
+	private static function firewall_block_is_safe( array $lines, string $kind ): bool {
+		$file    = preg_quote( self::firewall_root() . '/' . self::FIREWALL_FILES[0], '~' );
+		$prepend = 'htaccess' === $kind
+			? '~^\s*php_value\s+auto_prepend_file\s+([\'"]?)' . $file . '\1\s*$~'
+			: '~^\s*auto_prepend_file\s*=\s*([\'"]?)' . $file . '\1\s*$~';
+		$deny    = '~^\s*(?:</?IfModule\b[^>]*>|<Files\s+"?\.user\.ini"?\s*>|</Files>|Require\s+all\s+denied|Order\s+deny,\s*allow|Deny\s+from\s+all)\s*$~i';
+		$comment = 'htaccess' === $kind ? '~^\s*#~' : '~^\s*;~';
+
+		$open = array();
+
+		foreach ( $lines as $line ) {
+			if ( str_ends_with( rtrim( $line ), '\\' ) ) {
+				return false;
+			}
+
+			if ( '' === trim( $line ) || preg_match( $comment, $line ) || preg_match( $prepend, $line ) ) {
+				continue;
+			}
+
+			if ( 'htaccess' !== $kind || ! preg_match( $deny, $line ) ) {
+				return false;
+			}
+
+			if ( preg_match( '~^\s*<(IfModule|Files)\b~i', $line, $tag ) ) {
+				$open[] = strtolower( $tag[1] );
+			} elseif ( preg_match( '~^\s*</(IfModule|Files)\s*>~i', $line, $tag ) ) {
+				if ( array_pop( $open ) !== strtolower( $tag[1] ) ) {
+					return false;
+				}
+			} elseif ( ! in_array( 'files', $open, true ) ) {
+				return false;
+			}
+		}
+
+		return array() === $open;
+	}
+
+	/**
+	 * The root .user.ini's hash without the firewall block a known plugin
+	 * writes, taken out only whole and only while that plugin is active, as
+	 * the .htaccess blocks are. Blank lines are left out.
+	 */
+	private static function user_ini_shape( string $file ): ?string {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- the site's own PHP settings, hashed and never kept.
+		$contents = is_file( $file ) ? \BetterShield\Support\Quiet::run( static fn() => file_get_contents( $file, false, null, 0, self::CONFIG_MAX_BYTES + 1 ) ) : false;
+
+		if ( ! is_string( $contents ) || strlen( $contents ) > self::CONFIG_MAX_BYTES ) {
+			return null;
+		}
+
+		$kept     = array();
+		$block    = null;
+		$firewall = self::firewall_active();
+
+		foreach ( (array) preg_split( '~\r\n|\r|\n~', $contents ) as $line ) {
+			$line = (string) $line;
+
+			if ( null === $block ) {
+				if ( $firewall && preg_match( '~^\s*; MalCare WAF\s*$~i', $line ) ) {
+					$block = array( $line );
+				} elseif ( '' !== trim( $line ) ) {
+					$kept[] = rtrim( $line );
+				}
+
+				continue;
+			}
+
+			$block[] = $line;
+
+			if ( preg_match( '~^\s*; END MalCare WAF\s*$~i', $line ) ) {
+				if ( ! self::firewall_block_is_safe( $block, 'user_ini' ) ) {
+					$kept = array_merge( $kept, array_map( 'rtrim', array_filter( $block, static fn( string $held ): bool => '' !== trim( $held ) ) ) );
+				}
+
+				$block = null;
+			}
+		}
+
+		// A block never closed is not one.
+		foreach ( null === $block ? array() : $block as $held ) {
+			if ( '' !== trim( $held ) ) {
+				$kept[] = rtrim( $held );
+			}
+		}
+
+		return hash( 'sha256', implode( "\n", $kept ) );
 	}
 
 	/**
@@ -418,6 +641,18 @@ final class KnownWrites {
 		// so a change to it is still a change.
 		if ( self::active( 'xspeed/xspeed.php' ) ) {
 			$patterns[] = '~^/\* BEGIN xSpeed Object Cache \*/[ \t]*\r?\n(?:[ \t]*define\( \'XSPEED_OC_[A-Z_]+\', (?:\'(?:[^\'\\\\\r\n]|\\\\[^\r\n])*\'|-?\d+|true|false) \);[ \t]*\r?\n)+/\* END xSpeed Object Cache \*/[ \t]*\r?$\n?~m';
+		}
+
+		// BlogVault and MalCare include their firewall file from the install
+		// root with one exact line, on a line of its own or straight after
+		// the opening tag. Only that line, naming that file, comes out: the
+		// file is judged on its own.
+		if ( self::firewall_active() ) {
+			foreach ( self::FIREWALL_FILES as $name ) {
+				$include  = preg_quote( "@include '" . self::firewall_root() . '/' . $name . "';", '~' );
+				$contents = (string) preg_replace( '~\A<\?php[ \t]+' . $include . '[ \t]*~', '<?php', $contents );
+				$patterns[] = '~^[ \t]*' . $include . '[ \t]*\r?$\n?~m';
+			}
 		}
 
 		$patterns[] = '~^[ \t]*\r?\n~m';

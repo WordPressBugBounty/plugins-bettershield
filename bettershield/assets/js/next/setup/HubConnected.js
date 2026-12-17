@@ -236,7 +236,10 @@ export function SetupDoneDialog( { onClose, doneLabel = '', findings = '', summa
 				style={ assets ? { backgroundImage: `url("${ assets }setup/hero.webp")` } : undefined }
 				aria-hidden="true"
 			/>
-			<div className="bs-ds-setup-done__body">
+			{ /* Core draws the dialog at the end of the page, outside the app, so
+			   the body takes the app's scope as the buttons below do: without
+			   it, a Turn It Back On button was bare bold text. */ }
+			<div className="bs-ds-app bs-ds-setup-done__body">
 				<div className="bs-ds-setup-done__heading">
 					<h2 id={ titleId } className="bs-ds-setup-done__title">
 						{ __( 'Quick Setup Complete', 'bettershield' ) }

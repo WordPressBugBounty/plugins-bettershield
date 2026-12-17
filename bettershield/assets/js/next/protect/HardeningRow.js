@@ -32,6 +32,7 @@ import Icon from '../ui/Icon';
 import SettingRow, { Toggle } from '../ui/Setting';
 import Topics from '../ui/Topics';
 import HardeningMonitor, { hasMonitor } from './Monitor';
+import brand from '../setup/brand';
 
 /**
  * What a field that takes several choices holds now: what was picked, or the
@@ -744,7 +745,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 			{ /* Undo cannot reach a browser that already kept what it was sent.
 			     That every other one can be undone is said once above the
 			     cards, not on each row (#2606). */ }
-			{ false === item.reversible ? <span>{ __( 'Undo stops it, but browsers that already saw it remember it for a while.', 'bettershield' ) }</span> : null }
+			{ false === item.reversible ? <span>{ item.undo_limit || __( 'Undo stops it, but browsers that already saw it remember it for a while.', 'bettershield' ) }</span> : null }
 		</span>
 	) : item.in_force_elsewhere ? (
 		<span className="bs-ds-hrow__meta">
@@ -819,7 +820,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 					body: <CopyField label={ item.server_rule.label } value={ item.server_rule.text } multiline copyLabel={ __( 'Copy the Rules', 'bettershield' ) } />,
 					note: {
 						tone: 'info',
-						text: __( 'Your server ignores the rules BetterShield writes. Send these lines to your host; once added, the protection works.', 'bettershield' ),
+						text: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Your server ignores the rules %s writes. Send these lines to your host; once added, the protection works.', 'bettershield' ), brand() ),
 					},
 			  }
 			: null,
@@ -1069,7 +1070,7 @@ export default function HardeningRow( { item, sharedNote = '' } ) {
 							{ ! showing.already_active && item.in_force_elsewhere ? (
 								<>
 									<p className="bs-ds-hrow__note">{ elsewhereNote( item ) }</p>
-									<h4>{ __( 'BetterShield’s own version stays off. When it is on, it:', 'bettershield' ) }</h4>
+									<h4>{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s’s own version stays off. When it is on, it:', 'bettershield' ), brand() ) }</h4>
 								</>
 							) : null }
 							{ ! ( showing.already_active || item.in_force_elsewhere ) && false === showing.available ? <h4>{ __( 'This cannot be applied on this site:', 'bettershield' ) }</h4> : null }

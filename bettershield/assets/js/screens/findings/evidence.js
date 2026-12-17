@@ -132,7 +132,11 @@ export function evidenceLabel( key, check = '' ) {
 		unfiltered_upload: __( 'Roles that may upload any file type', 'bettershield' ),
 		// The scheduled-hook check's own count: what it looked at, not every
 		// hook the site has scheduled, which read as a wrong count.
-		scheduled: __( 'Background jobs checked (beyond WordPress and BetterShield)', 'bettershield' ),
+		scheduled: sprintf(
+			/* translators: %s: the plugin's name, or the label the site owner gave it. */
+			__( 'Background jobs checked (beyond WordPress and %s)', 'bettershield' ),
+			brand
+		),
 	};
 
 	if ( labels[ key ] ) {

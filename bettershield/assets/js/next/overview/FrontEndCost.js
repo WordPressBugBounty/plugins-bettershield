@@ -15,6 +15,7 @@ import { costHeadline } from '../../ui/cost';
 import { formatTime } from '../../store';
 import { Card, CardHead } from '../ui/Card';
 import InfoTip from '../ui/InfoTip';
+import brand from '../setup/brand';
 
 export default function FrontEndCost( { cost } ) {
 	if ( ! cost ) {
@@ -23,7 +24,7 @@ export default function FrontEndCost( { cost } ) {
 
 	return (
 		<Card className="bs-ds-cost" aria-labelledby="bs-ds-cost-title">
-			<CardHead icon="gauge" title={ __( 'BetterShield’s effect on page speed', 'bettershield' ) } id="bs-ds-cost-title" />
+			<CardHead icon="gauge" title={ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s’s effect on page speed', 'bettershield' ), brand() ) } id="bs-ds-cost-title" />
 			<div className="bs-ds-cost__body">
 				{ /* The figure stands; how it was measured is behind an ⓘ on it. */ }
 				<div className="bs-ds-cost__row">

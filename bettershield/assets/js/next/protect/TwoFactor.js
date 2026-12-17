@@ -42,6 +42,7 @@ import Passkeys from './Passkeys';
 import PeoplePicker from './PeoplePicker';
 import SafeMode from './SafeMode';
 import { listOf } from '../../setup/format';
+import brand from '../setup/brand';
 
 
 /**
@@ -546,9 +547,10 @@ function TwoFactorCard( { status, onDone } ) {
 			<div className="bs-ds-2fa__body">
 				<p className="bs-ds-2fa__lead">
 					{ sprintf(
-						/* translators: %s: the name of another security plugin. */
-						__( 'Your two-factor is set up in %s, so it isn’t set up again in BetterShield. Use that plugin’s settings to change it.', 'bettershield' ),
-						elsewhere
+						/* translators: 1: the name of another security plugin, 2: this plugin's name, or the label the site owner gave it. */
+						__( 'Your two-factor is set up in %1$s, so it isn’t set up again in %2$s. Use that plugin’s settings to change it.', 'bettershield' ),
+						elsewhere,
+						brand()
 					) }
 				</p>
 			</div>
@@ -925,9 +927,10 @@ function RolePolicy() {
 										type="primary"
 										label={ __( 'Save Requirement', 'bettershield' ) }
 										consequence={ sprintf(
-											/* translators: %s: the name of the other plugin that handles two-factor. */
-											__( '%s already handles two-factor. The added roles will also be asked to set up BetterShield’s, so people using both enter two codes.', 'bettershield' ),
-											saved.handled_by
+											/* translators: 1: the name of the other plugin that handles two-factor, 2: this plugin's name, or the label the site owner gave it. */
+											__( '%1$s already handles two-factor. The added roles will also be asked to set up %2$s’s, so people using both enter two codes.', 'bettershield' ),
+											saved.handled_by,
+											brand()
 										) }
 										confirm={ __( 'Save Anyway', 'bettershield' ) }
 										busy={ saving }

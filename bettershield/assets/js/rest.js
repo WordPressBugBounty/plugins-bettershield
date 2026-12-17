@@ -190,3 +190,72 @@ export function logQuery( filters, cursor ) {
 
 	return query ? '?' + query : '';
 }
+
+/**
+ * The routes whose answers are text for a person to read, and the fields of
+ * those answers that hold it. Everything else a route returns is left as it
+ * came: a setting the owner can edit must be saved back as it was read, and
+ * the usage report's preview must show the report exactly as it is sent.
+ */
+const PROSE_ROUTES = /\/bettershield\/v1\/(overview|findings|hardening|log|vulnerabilities|integrity|settings\/alerts|settings\/usage(?!\/preview)|quick-setup|onboarding)(\/|\?|$)/;
+const PROSE_FIELDS = new Set( [ 'title', 'why', 'why_not', 'break_note', 'description', 'summary', 'label', 'area_label', 'text', 'note', 'what', 'effect', 'changes', 'line', 'lines', 'detail', 'message', 'body', 'reason', 'headline' ] );
+
+/**
+ * Routes whose writes answer with the report the screen then shows, and hold
+ * no setting to save back: their answers are named on every method.
+ */
+const PROSE_ANY_METHOD = /\/bettershield\/v1\/integrity(\/|\?|$)/;
+
+/**
+ * The plugin's name in a line the server wrote.
+ *
+ * @param {string} line The line.
+ * @param {string} name The name to use.
+ * @return {string} The line, the paid tier's own name left alone.
+ */
+export function withName( line, name ) {
+	return line.replace( /BetterShield(?! Ultra)/g, () => name );
+}
+
+function nameProse( value, name, field = '' ) {
+	if ( 'string' === typeof value ) {
+		return PROSE_FIELDS.has( field ) ? withName( value, name ) : value;
+	}
+
+	if ( Array.isArray( value ) ) {
+		return value.map( ( item ) => nameProse( item, name, field ) );
+	}
+
+	if ( value && 'object' === typeof value ) {
+		return Object.fromEntries( Object.entries( value ).map( ( [ key, item ] ) => [ key, nameProse( item, name, key ) ] ) );
+	}
+
+	return value;
+}
+
+/**
+ * Lines the server wrote name the plugin as the owner's label (Ultra #779).
+ * The same lines feed mail and Site Health, where the plugin keeps its own
+ * name, so the screens say it here, from one place, not each line from its
+ * own spot in PHP.
+ *
+ * @param {Function} brand Returns the name the screens use.
+ * @return {Function} An apiFetch middleware.
+ */
+export function proseMiddleware( brand ) {
+	return ( options, next ) => {
+		const request = next( options );
+		const path = 'string' === typeof options.path ? options.path : '';
+
+		// A raw answer (parse: false) is a Response, not lines: left as it came.
+		if ( ! PROSE_ROUTES.test( path ) || ( 'GET' !== ( options.method || 'GET' ).toUpperCase() && ! PROSE_ANY_METHOD.test( path ) ) || false === options.parse ) {
+			return request;
+		}
+
+		return request.then( ( data ) => {
+			const name = brand();
+
+			return 'BetterShield' === name ? data : nameProse( data, name );
+		} );
+	};
+}

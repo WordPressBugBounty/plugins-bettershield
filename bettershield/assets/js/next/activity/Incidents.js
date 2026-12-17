@@ -37,6 +37,7 @@ import { formatCount } from '../../ui/count';
 import IncidentExplanation from './IncidentExplanation';
 import IncidentResponse from './IncidentResponse';
 import Part from './Part';
+import brand from '../setup/brand';
 
 const TABS_ID = 'bs-ds-incidents';
 
@@ -115,14 +116,14 @@ function TimelineComparison( { e, many = false } ) {
 		<span className="bs-ds-timeline__line">
 			{ e.snapshot.details.comparison === 'put_back'
 				? many
-					? __( 'Changed files were restored from quarantine, BetterShield’s safe storage', 'bettershield' )
-					: __( 'A changed file was restored from quarantine, BetterShield’s safe storage', 'bettershield' )
+					? sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Changed files were restored from quarantine, %s’s safe storage', 'bettershield' ), brand() )
+					: sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'A changed file was restored from quarantine, %s’s safe storage', 'bettershield' ), brand() )
 				: e.type === 'incident_code_modified'
 				? many
 					? __( 'These files’ code changed since the last check', 'bettershield' )
 					: __( 'The file’s code changed since the last check', 'bettershield' )
 				: e.snapshot.details.comparison === 'saved_baseline'
-				? __( 'New since BetterShield first scanned your files', 'bettershield' )
+				? sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'New since %s first scanned your files', 'bettershield' ), brand() )
 				: __( 'Not part of the official plugin or theme download', 'bettershield' ) }
 		</span>
 	) : null;
@@ -410,7 +411,7 @@ export function IncidentTimeline( { incident, onMore, busy } ) {
 							) }{ ' ' }
 						</>
 					) : null }
-					{ __( 'This only counts activity BetterShield still has on record.', 'bettershield' ) }
+					{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'This only counts activity %s still has on record.', 'bettershield' ), brand() ) }
 				</p>
 			) : null }
 			<p className="bs-ds-part__text">
@@ -908,7 +909,7 @@ export default function Incidents() {
 														<>
 															{ item.status === 'new' ? (
 																<Button
-																	type="ghost"
+																	type="secondary"
 																	size="sm"
 																	disabled={ working }
 																	aria-label={ sprintf(
@@ -926,7 +927,7 @@ export default function Incidents() {
 															     The name starts with the words on the button, so
 															     saying what it reads reaches it (#1929). */ }
 															<Button
-																type="ghost"
+																type="secondary"
 																size="sm"
 																disabled={ working }
 																aria-label={ sprintf(
@@ -945,7 +946,7 @@ export default function Incidents() {
 													     it with nothing that could. */ }
 													{ list.can_manage && item.status === 'resolved' ? (
 														<Button
-															type="ghost"
+															type="secondary"
 															size="sm"
 															disabled={ working }
 															aria-label={ sprintf(

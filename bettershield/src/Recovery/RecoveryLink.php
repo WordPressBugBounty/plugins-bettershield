@@ -458,7 +458,7 @@ final class RecoveryLink {
 	 * the activation email and the one sent on request say the same (#1963).
 	 */
 	public static function keep_subject(): string {
-		return \BetterShield\Alerts\Mailer::subject( __( 'Important: your emergency sign-in link for BetterShield (keep this email)', 'bettershield' ) );
+		return \BetterShield\Alerts\Mailer::subject( __( 'Action needed: your emergency sign-in link for BetterShield (keep this email)', 'bettershield' ) );
 	}
 
 	public static function keep_heading(): string {
@@ -475,6 +475,17 @@ final class RecoveryLink {
 	 */
 	public static function pause_length(): string {
 		return self::length_of( (int) apply_filters( 'bettershield_safe_mode_duration', HOUR_IN_SECONDS ) );
+	}
+
+	/**
+	 * How long the pause just entered has left, in words. Joining a pause
+	 * already running keeps its end, so the email gives the time left rather
+	 * than a fresh hour, as the printed code's email does (#3125).
+	 */
+	private static function pause_left( bool $network ): string {
+		$ends = $network ? SafeMode::network_ends() : SafeMode::site_until( get_current_blog_id() );
+
+		return null !== $ends && $ends > time() ? self::length_of( $ends - time() ) : self::pause_length();
 	}
 
 	/**
@@ -1105,10 +1116,10 @@ final class RecoveryLink {
 	private static function mail_replacement( string $url, string $from = '' ): void {
 		$sent = RecoveryMail::send(
 			(string) get_option( 'admin_email' ),
-			\BetterShield\Alerts\Mailer::subject( __( 'Important: your emergency sign-in link for BetterShield was used (keep this email)', 'bettershield' ) ),
+			\BetterShield\Alerts\Mailer::subject( __( 'Action needed: your emergency sign-in link for BetterShield was used (keep this email)', 'bettershield' ) ),
 			// What happened first, then why to keep the new link (#2843).
 			/* translators: %s: how long, e.g. "1 hour". */
-			sprintf( __( 'Your recovery link was used. Protection is paused for %s.', 'bettershield' ), self::pause_length() ),
+			sprintf( __( 'Your recovery link was used. Protection is paused for %s.', 'bettershield' ), self::pause_left( false ) ),
 			// Where from, so an owner can tell whether it was them.
 			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . self::keep_heading(),
 			$url,
@@ -1289,6 +1300,20 @@ final class RecoveryLink {
 	}
 
 	/**
+	 * Whether a value is this site's own link, on record and not expired.
+	 * Nothing is counted or spent: the confirm page asks it to decide what it
+	 * may say about the site's state.
+	 */
+	private static function is_live_token( string $token ): bool {
+		$stored = get_option( self::HASH_OPTION );
+
+		return is_string( $stored ) && '' !== $stored
+			&& 1 === preg_match( '/^[a-f0-9]{64}$/', $token )
+			&& hash_equals( $stored, hash( 'sha256', $token ) )
+			&& ! self::expired();
+	}
+
+	/**
 	 * Verify the network's token and raise network safe mode on success.
 	 *
 	 * The same shape rule, the same constant-time comparison and the same
@@ -1382,12 +1407,12 @@ final class RecoveryLink {
 			(string) get_network_option( null, 'admin_email', '' ),
 			sprintf(
 				/* translators: 1: the network's name, or its address where it has none. */
-				__( '[%s] Important: your emergency sign-in link for the BetterShield network was used (keep this email)', 'bettershield' ),
+				__( '[%s] Action needed: your emergency sign-in link for the BetterShield network was used (keep this email)', 'bettershield' ),
 				$named
 			),
 			// What happened first, then why to keep the new link (#2843).
 			/* translators: %s: how long, e.g. "1 hour". */
-			sprintf( __( 'Your network’s recovery link was used. Protection is paused on every site for %s.', 'bettershield' ), self::pause_length() ),
+			sprintf( __( 'Your network’s recovery link was used. Protection is paused on every site for %s.', 'bettershield' ), self::pause_left( true ) ),
 			trim( $from . ' ' . __( 'If it was you, no action needed.', 'bettershield' ) ) . ' ' . sprintf(
 				/* translators: %s: the network's name, or its address. */
 				__( 'Save this email. If you’re ever locked out of the %s network, this link lets you back in.', 'bettershield' ),
@@ -1496,7 +1521,7 @@ final class RecoveryLink {
 			(string) get_network_option( null, 'admin_email', '' ),
 			sprintf(
 				/* translators: 1: the network's name, or its address where it has none. */
-				__( '[%s] Important: your emergency sign-in link for the BetterShield network (keep this email)', 'bettershield' ),
+				__( '[%s] Action needed: your emergency sign-in link for the BetterShield network (keep this email)', 'bettershield' ),
 				$named
 			),
 			sprintf(
@@ -1868,7 +1893,8 @@ final class RecoveryLink {
 		 * set of their own — so what pressing the button costs is said for the
 		 * credential in hand. Told apart by shape, as handle_request() does.
 		 */
-		$spent = OfflineCodes::meant_as_code( $token ) && SafeMode::is_site_active() && SafeMode::holds_mark( false ) && SafeMode::stands_aside_here()
+		$kept  = OfflineCodes::meant_as_code( $token ) && SafeMode::is_site_active() && SafeMode::holds_mark( false ) && SafeMode::stands_aside_here();
+		$spent = $kept
 			? __( 'Protection is already paused for this browser, so pressing the button keeps this code unused. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' )
 			: ( OfflineCodes::meant_as_code( $token )
 			? __( 'Pressing the button uses up this code, not your others. Didn’t ask for this? Close this page; nothing has happened yet.', 'bettershield' )
@@ -1884,6 +1910,38 @@ final class RecoveryLink {
 			? sprintf( __( 'This pauses BetterShield protection on every site of this network for %s so you can sign in. No settings change.', 'bettershield' ), $length )
 			/* translators: %s: how long, e.g. "1 hour". */
 			: sprintf( __( 'This pauses BetterShield protection for %s so you can sign in. No settings change.', 'bettershield' ), $length );
+
+		/*
+		 * A pause already running is joined, not started again: its end stays
+		 * where it is, so the page says so rather than promising a fresh hour
+		 * (#3125).
+		 *
+		 * Said only to whoever holds this site's live link or the network's:
+		 * this page answers anyone who sends any value, and whether the
+		 * protection is down, and until when, is not a stranger's to learn. A
+		 * printed code can't be checked without spending work on every code
+		 * on file, so for one the page says how a running pause is joined
+		 * whatever the state.
+		 */
+		$code    = OfflineCodes::meant_as_code( $token );
+		$genuine = ( $network && ! self::network_expired() ) || ( ! $code && self::is_live_token( $token ) );
+		$running = ( $kept || ! $genuine ) ? null : ( $network ? SafeMode::network_ends() : SafeMode::site_until( get_current_blog_id() ) );
+
+		if ( $code && ! $kept ) {
+			$whose .= ' ' . __( 'If protection is already paused, this browser joins the pause and its end stays the same.', 'bettershield' );
+		}
+
+		if ( null !== $running ) {
+			$whose = sprintf(
+				$network
+					/* translators: 1: date, time and time zone, 2: how long from now, e.g. "1 hour". */
+					? __( 'Safe mode is already on for every site of this network until %1$s, %2$s from now. Pressing the button lets this browser in too, and the end stays the same.', 'bettershield' )
+					/* translators: 1: date, time and time zone, 2: how long from now, e.g. "1 hour". */
+					: __( 'Safe mode is already on until %1$s, %2$s from now. Pressing the button lets this browser in too, and the end stays the same.', 'bettershield' ),
+				\BetterShield\Support\Time::said( $running ),
+				human_time_diff( time(), $running )
+			);
+		}
 
 		// A site's link leaves a network administrator's checks in place.
 		if ( ! $network && ! OfflineCodes::meant_as_code( $token ) && '' !== self::network_admins_line() ) {

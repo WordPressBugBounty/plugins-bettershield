@@ -17,6 +17,7 @@ import { announce } from '../../../ui/announce';
 import Alert from '../../ui/Alert';
 import Button from '../../ui/Button';
 import CopyField from '../../ui/CopyField';
+import brand from '../../setup/brand';
 
 export default function QuarantineSeal() {
 	const { sealQuarantine, unsealQuarantine, checkQuarantineAgain, busy } = useStore();
@@ -75,7 +76,7 @@ export default function QuarantineSeal() {
 	} else if ( state.repair ) {
 		body = (
 			<>
-				<p className="bs-ds-fix__text">{ __( 'BetterShield can block this folder from the web for you, and you can undo it.', 'bettershield' ) }</p>
+				<p className="bs-ds-fix__text">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( '%s can block this folder from the web for you, and you can undo it.', 'bettershield' ), brand() ) }</p>
 				<div className="bs-ds-fix__actions">
 					<Button type="primary" size="sm" isBusy={ sealing } disabled={ sealing } onClick={ () =>
 							sealQuarantine( ( answer ) => {
@@ -92,7 +93,7 @@ export default function QuarantineSeal() {
 			</>
 		);
 	} else if ( state.custom ) {
-		body = <p className="bs-ds-fix__text">{ __( 'The folder has rules of its own, so BetterShield leaves them alone. Make sure they refuse every file in it.', 'bettershield' ) }</p>;
+		body = <p className="bs-ds-fix__text">{ sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'The folder has rules of its own, so %s leaves them alone. Make sure they refuse every file in it.', 'bettershield' ), brand() ) }</p>;
 	} else if ( state.rule ) {
 		body = (
 			<>

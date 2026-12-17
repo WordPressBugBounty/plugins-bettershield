@@ -1809,7 +1809,8 @@ final class QuickSetup {
 				'mailed_to'   => RecoveryLink::mailed_to(),
 			),
 			'two_factor'  => array(
-				'handled_by' => Coexistence::two_factor_elsewhere( $state['coexistence'] ),
+				// The same answer Protection › Two-Factor gives (#3277).
+				'handled_by' => Coexistence::two_factor_handled_by(),
 				'enrolled'   => ! empty( $factor['enabled'] ),
 				'pending'    => ! empty( $factor['pending'] ),
 				// A code verified and the backup codes never kept: the phone
@@ -2211,7 +2212,8 @@ final class QuickSetup {
 			'two_factor'  => array(
 				'enrolled'   => TwoFactor::instance()->enabled( (int) $user->ID ),
 				'unfinished' => ! TwoFactor::instance()->enabled( (int) $user->ID ) && ! empty( TwoFactor::instance()->status( (int) $user->ID )['confirmed'] ),
-				'handled_by' => Coexistence::two_factor_elsewhere( $state['coexistence'] ),
+				// The same answer Protection › Two-Factor gives (#3277).
+				'handled_by' => Coexistence::two_factor_handled_by(),
 				'required'   => $require['required'],
 				'grace_days' => $require['grace_days'],
 				'roles'      => $require['roles'],

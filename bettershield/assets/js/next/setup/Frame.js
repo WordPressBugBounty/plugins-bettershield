@@ -49,7 +49,9 @@ export function stepCount( at, total ) {
 export function stripNote( step ) {
 	switch ( step ) {
 		case 'coexistence':
-			return sprintf( /* translators: %s: the plugin's name. */ __( 'Your settings come over to %s before anything is switched off.', 'bettershield' ), brand() );
+			// True whatever comes over: the side panel said settings came over
+			// beside an info tip saying nothing did.
+			return sprintf( /* translators: %s: the plugin's name. */ __( 'Anything that comes over to %s does so before another plugin is switched off.', 'bettershield' ), brand() );
 		case 'ready':
 			return __( 'Nothing installs until you switch it on.', 'bettershield' );
 		default:

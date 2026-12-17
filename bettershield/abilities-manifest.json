@@ -1,11 +1,11 @@
 {
     "schema": "bettershield.abilities-manifest/1",
     "plugin": "bettershield",
-    "plugin_version": "1.2.3",
+    "plugin_version": "1.2.4",
     "locale": "en_US",
     "catalog_hashes": {
         "read": "sha256:025bbfec27331d6bae02ae93e708a927cd8ec9a8ab9f8507e5b3f3114e5aab9e",
-        "write": "sha256:6d741be3fc31ec4c3f8135d3f1bcc4121116b7541bf61f746344008f5f403883"
+        "write": "sha256:8c957a116a164d1fff8d86edf2a06be45e98c216029cf262fbc4ad98c061d1ba"
     },
     "limits": {
         "write_per_hour": 5,
@@ -31,6 +31,7 @@
                                 "xmlrpc",
                                 "file_editor",
                                 "user_enumeration",
+                                "author_addresses",
                                 "security_headers",
                                 "uploads_php",
                                 "directory_browsing",
@@ -6163,6 +6164,7 @@
                                 "xmlrpc",
                                 "file_editor",
                                 "user_enumeration",
+                                "author_addresses",
                                 "security_headers",
                                 "uploads_php",
                                 "directory_browsing",
@@ -8845,6 +8847,7 @@
                                 "xmlrpc",
                                 "file_editor",
                                 "user_enumeration",
+                                "author_addresses",
                                 "security_headers",
                                 "uploads_php",
                                 "directory_browsing",

@@ -16,6 +16,7 @@ import { whenPhrase } from '../../ui/when';
 import Alert from './Alert';
 import Button from './Button';
 import CopyField from './CopyField';
+import brand from '../setup/brand';
 
 /** Where the report is read from. */
 export const USAGE_PREVIEW = '/bettershield/v1/settings/usage/preview';
@@ -91,7 +92,7 @@ export function lastReportLines( preview ) {
 
 	// The same: a deactivation is reported only where reports go.
 	if ( preview.sends && preview.reference ) {
-		lines.push( __( 'If BetterShield is deactivated, one more report goes, marked Deactivated with the date.', 'bettershield' ) );
+		lines.push( sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'If %s is deactivated, one more report goes, marked Deactivated with the date.', 'bettershield' ), brand() ) );
 	}
 
 	return lines;

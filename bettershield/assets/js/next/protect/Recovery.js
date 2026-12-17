@@ -268,9 +268,10 @@ export function RecoveryLink( { exists, mailed, receipt = '', state = '', mailed
 		<SettingRow
 			title={ __( 'Recovery link', 'bettershield' ) }
 			about={ sprintf(
-				/* translators: %s: how long the pause lasts, e.g. "1 hour". */
-				__( 'If you’re locked out, open this link and press the button. BetterShield’s protections pause for %s so you can sign in. No settings change.', 'bettershield' ),
-				pauseLength()
+				/* translators: 1: how long the pause lasts, e.g. "1 hour", 2: this plugin's name, or the label the site owner gave it. */
+				__( 'If you’re locked out, open this link and press the button. %2$s’s protections pause for %1$s so you can sign in. No settings change.', 'bettershield' ),
+				pauseLength(),
+				brand()
 			) }
 			control={
 				// Replacing a link retires the one the owner holds at once, so
@@ -612,7 +613,7 @@ export function RecoveryCodes( { remaining, issued = false, older = false } ) {
 						tone="warning"
 						desc={
 							older
-								? __( 'These codes are from an older version of BetterShield. Issue a new set, so a code still works after many wrong tries here.', 'bettershield' )
+								? sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'These codes are from an older version of %s. Issue a new set, so a code still works after many wrong tries here.', 'bettershield' ), brand() )
 								: __( '1 unused code left. Issue a new set before it runs out.', 'bettershield' )
 						}
 					/>

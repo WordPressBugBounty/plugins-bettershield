@@ -4,11 +4,11 @@ Tags: 2fa, passkeys, hardening, activity log, two factor authentication
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.3
+Stable tag: 1.2.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free WordPress security audit with 30 hardening fixes you can undo, 2FA, passkeys, login protection, an activity log and file integrity checks.
+Free WordPress security audit with 31 hardening fixes you can undo, 2FA, passkeys, login protection, an activity log and file integrity checks.
 
 == Description ==
 
@@ -18,7 +18,7 @@ It is made by WPDeveloper, whose WordPress products are used on more than 6 mill
 
 = What you get =
 
-* **A security audit and hardening you can undo.** A *77-check audit* scores your site, and thirty one-click hardening fixes close the gaps.
+* **A security audit and hardening you can undo.** A *77-check audit* scores your site, and thirty-one one-click hardening fixes close the gaps.
 * **Two-factor authentication and passkeys.** Any authenticator app plus ten backup codes, or a passkey (fingerprint, face or device PIN). Require either by role.
 * **Login protection.** Limit login attempts, a hidden bot check on the sign-in, registration and comment forms, and a custom login URL.
 * **An activity log and a file check.** Who did what and when, with a CSV export, and core and plugin files compared with WordPress.org's copies.
@@ -26,7 +26,7 @@ It is made by WPDeveloper, whose WordPress products are used on more than 6 mill
 * **Outside connections.** Out of the box, the only outside services contacted are WordPress.org's own and, when checking our Pro plugins or Ultra, WPDeveloper's checksum servers. Usage sharing, vulnerability checks, the leaked-password check, your AI provider and BetterShield Hub stay off until you turn them on.
 * **Skipped checks.** A file it never compared, or a check that couldn't run, is never reported as clean.
 * **Performance.** The Overview shows the queries and milliseconds BetterShield added to real page views.
-* **What's free.** The full audit, all 30 fixes with undo, 2FA, passkeys, the activity log, the file integrity check and alerts.
+* **What's free.** The full audit, all 31 fixes with undo, 2FA, passkeys, the activity log, the file integrity check and alerts.
 
 = Quick Setup =
 
@@ -49,14 +49,14 @@ Seventy-seven read-only checks, including:
 
 Each finding explains what it is, why it matters and what acting on it could break. Snooze a finding for 7 or 30 days.
 
-= One-click hardening: 30 fixes, each with a permanent undo =
+= One-click hardening: 31 fixes, each with a permanent undo =
 
-Each hardening fix shows what it changes and stays off until applied, except the cloud-metadata block. A fix that cannot work on your site stays off and says why.
+Each hardening fix shows what it changes and stays off until applied, except the cloud-metadata block. A fix that can't work here stays off and says why.
 
-The thirty one-click fixes:
+The thirty-one one-click fixes:
 
 * **Sign-in:** custom sign-in address, app password block, leaked password check, short reset links and email change confirmation for admins and editors, sign-in page cache protection, sign everyone out on demand.
-* **What your site reveals:** usernames, the WordPress version, error messages, folder listings, the dashboard.
+* **What your site reveals:** usernames, author addresses, the WordPress version, error messages, folder listings, the dashboard.
 * **Files and uploads:** file editor lock, uploads code block, private file protection, admin-only script, file, SVG and code uploads, and admin-only plugin actions.
 * **Roles and settings:** dashboard lock for customers and subscribers, subscriber role for new sign-ups, admin-only key settings.
 * **HTTPS and headers:** HTTPS site address with a 5-minute way back, HTTPS redirect, strict HTTPS (HSTS), content security policy in test mode, cross-site data protection, browser security headers.
@@ -169,7 +169,7 @@ BetterShield is made by [WPDeveloper](https://wpdeveloper.com/). For help, use t
 
 = Is BetterShield free? =
 
-Yes. The audit, every plain-language explanation, all 30 fixes and their undo, two-factor authentication, passkeys, login protection, the recovery link, the activity log, incident response, the file check and the MCP server are free. BetterShield Ultra, for agencies, adds extras such as two-factor setup at sign-in for the roles you choose, a scheduled client report and longer history: https://bettershield.ai/ultra/
+Yes. The audit, every plain-language explanation, all 31 fixes and their undo, two-factor authentication, passkeys, login protection, the recovery link, the activity log, incident response, the file check and the MCP server are free. BetterShield Ultra, for agencies, adds extras such as two-factor setup at sign-in for the roles you choose, a scheduled client report and longer history: https://bettershield.ai/ultra/
 
 = Does BetterShield include a firewall or malware scanner? =
 
@@ -370,6 +370,17 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 
 == Changelog ==
 
+= 1.2.4 - 17/12/2026 =
+
+- Added: Hardening | Author address privacy keeps login names out of author page addresses, off until you turn it on
+- Improved: File Integrity | Accept all handles long lists with counts, other firewalls' files count as known, and sitemaps are skipped only when fully checked
+- Improved: Email Alerts | One email per new vulnerability, no repeat for a critical finding emailed in the last two weeks, and add-ons can join the weekly summary
+- Improved: White Label | Your label now appears on every line of the plugin's screens, including File Changes notes and alert areas
+- Fixed: Recovery | A recovery link or code used during a running pause joins it, and its emails say how much time is left
+- Fixed: Login Protection | Sign-in limits brought over from another security plugin never loosen the ones this site already uses
+- Fixed: Audit | A scheduled or WP-CLI audit that can't reach the site no longer reports an old web server reading
+- Fixed: Activity | A deleted account leaves the suspensions list, and a deleted quarantine copy says the live file stays
+
 = 1.2.3 - 14/12/2026 =
 
 - Added: AI Agents | Assistants can apply the remaining one-press fixes, restore or quarantine files in bulk, and tighten sign-in and alert settings, with your confirmation
@@ -459,6 +470,10 @@ Everything that runs is readable in the plugin folder. The PHP in `src/` is not 
 [See changelog for all versions](https://bettershield.ai/changelog/).
 
 == Upgrade Notice ==
+
+= 1.2.4 =
+
+A new Author address privacy setting keeps login names out of author page addresses. Alerts send fewer repeat emails, and recovery during a pause is more reliable. Using BetterShield Ultra? Update it to 1.1.6 too. Recommended for all sites.
 
 = 1.2.3 =
 

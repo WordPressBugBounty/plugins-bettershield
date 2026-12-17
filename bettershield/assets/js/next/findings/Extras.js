@@ -22,6 +22,7 @@ import Table, { Cell, Row, TitleMeta } from '../ui/Table';
 import { severityName } from '../data/severity';
 import { providerCredit, unreachedText, unreachedWithoutResults } from '../data/vulnerabilities';
 import { sectionUrl } from '../../nav';
+import brand from '../setup/brand';
 
 /** A finding's severity, with its word. */
 function Severity( { severity } ) {
@@ -518,7 +519,7 @@ export function VulnerabilityNote( { feed } ) {
 	const settings = sectionUrl( 'bettershield-settings' );
 	let turnOn = null;
 	if ( ! feed.feed_bound ) {
-		text = __( 'This version of BetterShield doesn’t check plugins against a list of known security issues. It only tells you about available updates.', 'bettershield' );
+		text = sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'This version of %s doesn’t check plugins against a list of known security issues. It only tells you about available updates.', 'bettershield' ), brand() );
 	} else if ( ! feed.enabled ) {
 		text = __( 'Vulnerability checks are off, so nothing was checked for known vulnerabilities.', 'bettershield' );
 		turnOn = settings ? (

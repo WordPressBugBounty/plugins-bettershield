@@ -398,15 +398,21 @@ final class Packages {
 	 * is refused rather than marked. Bounded as one plugin's marking is, in
 	 * bounded statements. One undo record, one log line.
 	 *
+	 * With `$upto`, only the oldest that many of them are marked, as their
+	 * own decision, so a long list can be taken a run at a time: what one
+	 * run doesn't reach, or one that fails leaves, stays open.
+	 *
 	 * @param array<string, string> $filter  See Report::filter_of().
 	 * @param int                   $seen    How many the owner was shown.
 	 * @param int                   $through The newest row counted.
+	 * @param int                   $upto    The most this run marks, or 0 for every one.
 	 * @return array{undo: string, count: int, skipped: int}|\WP_Error
 	 */
-	public static function expect_matching( array $filter, int $seen, int $through ) {
-		$ids = Report::matching_ids( $filter, 0, $through, self::MAX_BATCH + 1 );
+	public static function expect_matching( array $filter, int $seen, int $through, int $upto = 0 ) {
+		$run = $upto > 0 ? min( $upto, self::MAX_BATCH ) : 0;
+		$ids = Report::matching_ids( $filter, 0, $through, $run > 0 ? $run : self::MAX_BATCH + 1 );
 
-		if ( count( $ids ) > self::MAX_BATCH ) {
+		if ( 0 === $run && count( $ids ) > self::MAX_BATCH ) {
 			return new \WP_Error(
 				'bettershield_selection_size',
 				sprintf(
@@ -452,7 +458,10 @@ final class Packages {
 
 		$marked = self::mark_selection( $rows, $filter );
 
-		return is_wp_error( $marked ) ? $marked : $marked + array( 'skipped' => max( 0, $seen - $marked['count'] ) );
+		// A run is held to what it read; the whole list to what was counted.
+		$skipped = $run > 0 ? count( $ids ) - count( $rows ) : $seen - ( is_wp_error( $marked ) ? 0 : $marked['count'] );
+
+		return is_wp_error( $marked ) ? $marked : $marked + array( 'skipped' => max( 0, $skipped ) );
 	}
 
 	/**

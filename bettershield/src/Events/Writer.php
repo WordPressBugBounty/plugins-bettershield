@@ -286,10 +286,12 @@ final class Writer {
 		'quarantine_downloaded',
 		'safe_mode_entered',
 		'safe_mode_exited',
+		'safe_mode_joined',
 		// The same pair for a whole network, which stands every site of it
 		// down at once — a wider act than the one above and no more droppable.
 		'network_safe_mode_entered',
 		'network_safe_mode_exited',
+		'network_safe_mode_joined',
 		// The log's own seals taken again, and a reseal nobody here asked for
 		// refused: the record of the record being rewritten, which is exactly
 		// what an investigation of an edited log reads first.

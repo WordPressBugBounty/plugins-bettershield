@@ -1336,9 +1336,14 @@ final class Migrate {
 	 * @return string[] Those rows' settings, in the order given.
 	 */
 	public static function sign_in_rules_left( array $left ): array {
+		/*
+		 * Usernames never locked out are not here: losing them makes signing
+		 * in stricter. Nor is a longer lockout after repeats: lockouts here
+		 * double for each repeat within a day (#3119).
+		 */
 		$rules = array(
 			self::only_listed_addresses()['setting'],
-			__( 'Usernames that are never locked out', 'bettershield' ),
+			self::unknown_username_locked_at_once()['setting'],
 			__( 'A challenge on the sign-in form', 'bettershield' ),
 			self::per_username_limit()['setting'],
 			self::usernames_locked_at_once()['setting'],

@@ -336,6 +336,9 @@ export function chunk( list, size ) {
 /** The most changes one marking of every match takes: the server's own bound. */
 export const MATCHING_AT_ONCE = 5000;
 
+/** How many of a group's changes one run of its Accept All takes, each run its own decision. */
+export const GROUP_RUN = 500;
+
 /** No filter: every open change. */
 export const NO_FILTER = Object.freeze( { place: '', change_type: '', severity: '', search: '' } );
 

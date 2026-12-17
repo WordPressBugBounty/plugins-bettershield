@@ -8,7 +8,7 @@ import './IncidentExplanation.css';
 
 import apiFetch from '@wordpress/api-fetch';
 import { useEffect, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { formatTime, useStore } from '../../store';
 import { download } from '../../ui/download';
 import Alert from '../ui/Alert';
@@ -16,6 +16,7 @@ import Button from '../ui/Button';
 import { KeyValue, KeyValues } from '../ui/KeyValue';
 import Skeleton, { Bone } from '../ui/Skeleton';
 import Part from './Part';
+import brand from '../setup/brand';
 
 /**
  * The explanation's body before what it would send has been read: the
@@ -161,7 +162,7 @@ export default function IncidentExplanation( { incident } ) {
 								iconTone="2"
 								onClick={ () => {
 									const text = [
-										__( 'Draft for review. Based only on what BetterShield recorded; it doesn’t confirm the cause or that the site is clean.', 'bettershield' ),
+										sprintf( /* translators: %s: the plugin's name, or the label the site owner gave it. */ __( 'Draft for review. Based only on what %s recorded; it doesn’t confirm the cause or that the site is clean.', 'bettershield' ), brand() ),
 										...draft.paragraphs.map( ( p ) => p.map( ( s ) => `${ s.text } [${ s.evidence_ids.join( ', ' ) }]` ).join( ' ' ) ),
 										JSON.stringify( draft.evidence, null, 2 ),
 									].join( '\n\n' );
